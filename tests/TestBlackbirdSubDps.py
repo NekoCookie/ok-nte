@@ -6,7 +6,7 @@ from src.char.BaseChar import BaseChar
 from src.char.core.CharRegistry import char_registry
 from src.char.Requiem import Requiem
 from src.combat.BaseCombatTask import BaseCombatTask
-from src.combat.planner import ActionSlot
+from src.combat.planner import ActionSlot, CombatPlanner
 from src.combat.planner.types import ActionIntent
 from src.lw.blackbird_sub_dps import (
     MODE,
@@ -34,6 +34,7 @@ from src.lw.blackbird_sub_dps import (
     round_allows_switch_in,
 )
 from src.lw.combat_templates import SakiriBuffSupport
+from src.lw.field_claim_ext import lw_preemptive_field_claim
 from src.lw.requiem_zankou_axis import (
     REQUIEM_IMPL_ID,
     ZANKOU_MAIN_DPS_IMPL_ID,
@@ -42,6 +43,7 @@ from src.lw.requiem_zankou_axis import (
 )
 from src.lw.zankou_main_dps import ZankouMainDps
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
+from tests.TestCombatPlanner import FakeChar
 from tests.TestRequiemZankouAxis import (
     FakeCombatChar,
     FakeOpeningTask,
@@ -80,6 +82,7 @@ def _make_blackbird(task=None, ult_ready=True, second_ult_ready=True, skill_read
     char.in_ult = False
     char.is_current_char = True
     char.is_dead = False
+    char.has_intro = False
     char._reset_dark_star_state()
     char.lw_skills_disabled_for_test = lambda: False
     char._lw_config = lambda: None
@@ -329,6 +332,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.team.state["main_ult"] = False
         self.blackbird.stint_opens_dark_star = True
         self.blackbird.switch_out()
+        self.blackbird.lw_on_element_reaction(self.team.requiem)
 
         self.assertTrue(self.blackbird.dark_star_opened)
         self.assertIs(self.blackbird.dark_star_step(), Step.WINDOW)
@@ -337,6 +341,30 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertIs(self.blackbird.dark_star_step(), Step.WINDOW)
         _Clock.now += 4.0
         self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)
+
+    def test_skill_then_ordinary_switch_does_not_open_a_window(self):
+        self.team.state["main_ult"] = False
+        self.blackbird.stint_opens_dark_star = True
+        self.blackbird.switch_out()
+
+        self.assertFalse(self.blackbird.dark_star_opened)
+        self.assertEqual(self.blackbird.left_field_time, -1.0)
+        self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)
+
+    def test_reaction_with_sakiri_does_not_open_dark_star(self):
+        self.blackbird.lw_on_element_reaction(self.team.sakiri)
+
+        self.assertFalse(self.blackbird.dark_star_opened)
+        self.assertEqual(self.blackbird.left_field_time, -1.0)
+
+    def test_requiem_ring_entry_opens_dark_star_without_blackbird_skill(self):
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.element_reaction_counts = {}
+        task._update_element_reaction_info = lambda: None
+
+        self.assertTrue(task.record_element_reaction(self.team.requiem, self.blackbird))
+        self.assertTrue(self.blackbird.dark_star_opened)
+        self.assertEqual(self.blackbird.left_field_time, _Clock.now)
 
     def test_leaving_without_skill_does_not_open_a_window(self):
         self.team.state["main_ult"] = False
@@ -482,6 +510,96 @@ class TestDarkStarRoundRouting(unittest.TestCase):
         self.assertFalse(self.team.zankou.lw_stored_flame)
         self.assertTrue(task.record_element_reaction(self.team.zankou, self.team.requiem))
         self.assertTrue(self.team.zankou.lw_stored_flame)
+
+
+class TestBlackbirdReactionHandoff(unittest.TestCase):
+    def setUp(self):
+        _Clock.now = 100.0
+        self.team = _team()
+        self.team.put_on_field(self.team.blackbird)
+        self.team.state["main_ult"] = False
+        self.team.state["ult"] = False
+        self.cycle_full = False
+        self.team.blackbird.is_cycle_full = lambda: self.cycle_full
+        self.team.task.find_element_reaction_target = preferred_reaction_target
+        for index, char in enumerate(self.team.task.chars):
+            char.index = index
+            char.last_perform = 0
+            char.last_switch_time = -1
+        self.team.requiem.combat_plan = lambda _: self.team.requiem.plan()
+        self.support = FakeChar(0, "support", claims=[lw_preemptive_field_claim()])
+        self.team.task.chars[0] = self.support
+        self.team.task.chars.remove(self.team.zankou)
+        self.planner = CombatPlanner(self.team.task)
+        self.planner.reset(self.team.task.chars)
+
+    def test_skill_waits_for_cycle_then_switches_to_requiem_before_support(self):
+        self.planner.perform_current_char(self.team.blackbird)
+
+        waiting = self.planner.decide_switch(self.team.blackbird)
+        self.assertIs(waiting.target, self.team.blackbird)
+        self.assertFalse(waiting.has_intro)
+        self.assertFalse(self.team.blackbird.dark_star_opened)
+
+        self.planner.perform_current_char(self.team.blackbird)
+        self.assertIs(
+            self.planner.decide_switch(self.team.blackbird).target, self.team.blackbird
+        )
+        self.assertTrue(self.team.blackbird.stint_opens_dark_star)
+        self.cycle_full = True
+        decision = self.planner.decide_switch(self.team.blackbird)
+        self.assertIs(decision.target, self.team.requiem)
+        self.assertTrue(decision.has_intro)
+
+        self.team.blackbird.switch_out()
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.element_reaction_counts = {}
+        task._update_element_reaction_info = lambda: None
+        self.assertTrue(task.record_element_reaction(self.team.blackbird, self.team.requiem))
+        self.planner.record_entry_reaction(self.team.blackbird, self.team.requiem)
+        self.planner.record_switch(self.team.requiem)
+
+        self.assertTrue(self.team.blackbird.dark_star_opened)
+        self.assertEqual(self.team.blackbird.left_field_time, _Clock.now)
+        self.assertFalse(self.planner.has_strict_route(self.team.requiem))
+
+    def test_dead_requiem_releases_support_without_opening_dark_star(self):
+        self.planner.perform_current_char(self.team.blackbird)
+        self.team.requiem.is_dead = True
+
+        decision = self.planner.decide_switch(self.team.blackbird)
+
+        self.assertIs(decision.target, self.support)
+        self.assertFalse(self.team.blackbird.dark_star_opened)
+        self.assertFalse(self.team.blackbird.stint_opens_dark_star)
+
+    def test_missing_cycle_times_out_and_releases_support(self):
+        self.planner.perform_current_char(self.team.blackbird)
+        _Clock.now += self.team.blackbird.DARK_STAR_REACTION_WAIT + 0.1
+
+        decision = self.planner.decide_switch(self.team.blackbird)
+
+        self.assertIs(decision.target, self.support)
+        self.assertFalse(decision.has_intro)
+        self.assertFalse(self.team.blackbird.dark_star_opened)
+        self.assertFalse(self.team.blackbird.stint_opens_dark_star)
+
+    def test_failed_skill_does_not_hold_support(self):
+        self.team.state["skill"] = False
+        self.team.blackbird.continues_normal_attack = mock.Mock()
+        self.planner.perform_current_char(self.team.blackbird)
+
+        decision = self.planner.decide_switch(self.team.blackbird)
+
+        self.assertIs(decision.target, self.support)
+        self.assertFalse(self.team.blackbird.dark_star_opened)
+
+    def test_pending_skill_reaction_allows_requiem_during_sakiri_setup(self):
+        self.team.blackbird.stint_opens_dark_star = True
+        self.team.blackbird.dark_star_step = lambda: Step.SAKIRI
+
+        self.assertTrue(round_allows_switch_in(self.team.requiem))
+        self.assertIs(preferred_reaction_target(self.team.blackbird), self.team.requiem)
 
 
 class TestDarkStarRoundHolds(unittest.TestCase):

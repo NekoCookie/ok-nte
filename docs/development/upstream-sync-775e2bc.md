@@ -35,6 +35,7 @@ baseline rather than retaining duplicate old paths.
 | B-05 | LW combat and planner behavior | Enter combat, switch characters, use skill/ultimate, strict route, or entry flow | Current RU planner/action contracts work with LW custom characters and handoffs | No duplicate input, stale request, lost switch, or private planner access | Combat planner and character tests | One real combat with skill, ultimate, and switch | open |
 | B-06 | Sound-trigger and input safety | Background game output produces dodge/trigger cue | WASAPI/system-output capture remains restartable and inputs release on exit | No process injection, stuck key, or audio-thread death | Sound capture/trigger tests | Known cue smoke check if available | open |
 | B-07 | Existing LW tasks and resources | Launch configured daily, heist, activity, or custom character task | Local extensions remain available on the new RU module layout | No user config, templates, or custom code is lost | Full suite and resource/config scans | Smoke test each configured changed task | open |
+| B-08 | Blackbird E and Dark Star handoff | Blackbird finishes E while the ring indicator is delayed and support wants field time | Wait at most 3 unfrozen seconds for the ring, then switch to Requiem before support; timeout or dead Requiem releases the route | Only a recorded Blackbird/Requiem reaction opens Dark Star; ordinary switches keep the opening and ultimate holds intact | `TestBlackbirdReactionHandoff`, `TestDarkStarRoundSteps` | Real-window E with delayed ring: Requiem receives the reaction within 3s, or route expires without a false Dark Star window | auto pass; manual open |
 
 ## RU-to-LW contract migration matrix
 
@@ -46,6 +47,7 @@ baseline rather than retaining duplicate old paths.
 | C-04 | Character and combat modules were reorganized | LW combat/character callers | Imports and lifecycle hooks from pre-refactor modules | Current BaseChar/BaseCombatTask and planner lifecycle | Reconnect LW adapters without copied RU implementations | Combat tests | open |
 | C-05 | Task/UI modules and startup/runtime lifecycle changed | LW task/UI/startup hooks | Old registration and cleanup locations | Current task registration and runtime service contracts | Keep one production path and preserve LW extensions | Task/UI tests | open |
 | C-06 | Resources, labels, templates, and i18n changed | LW visual/resource callers | Previous labels and asset paths | Current label/template/resource contract | Union required LW resources with current RU assets | Resource/config tests | open |
+| C-07 | Follow-up correction on the current reaction contract | `BlackbirdSubDps` | E success followed by any switch-out was treated as Dark Star | `for_entry_reaction()` waits for ring readiness; `lw_on_element_reaction(other)` runs after a confirmed reaction, in either direction | Publish a bounded route after the complete Q/E entry; repeated planner passes retain the pending handoff; confirmed reaction alone updates the window consumed by main DPS holds | `TestBlackbirdReactionHandoff`, `TestDarkStarRoundSteps` | auto pass; manual open |
 
 ## Implementation decisions
 
@@ -84,6 +86,18 @@ on LW-owned tasks. Pre-existing, not merge-caused: boss fights retarget for up t
 | V-03 | B-01 to B-07 | `.\\.venv\\Scripts\\python.exe -m compileall -q src tests`; `git -c core.whitespace=cr-at-eol diff --check`; provenance audit for `M` | All commands passed; audit classified local merge decisions and upstream removals | pass |
 | V-04 | B-01, B-02, B-03, B-05 | De-identified real-window smoke scenarios | Not run in this environment; requires the updated game UI and manual interaction | open |
 | V-05 | D-01 to D-07 | Full suite, `compileall`, and `git diff --check` after the post-merge fixes | 1017 tests passed; new regressions for D-01, D-02, D-06 and D-07 failed before their fixes | pass |
+
+## 2026-10-08 Blackbird handoff correction
+
+This is a local behavior correction on the recorded RU baseline, not a new upstream merge.
+The previous E entry left the next target to normal scoring, while `switch_out()` marked
+Dark Star open even without a reaction. B-08 and C-07 record the corrected acceptance
+and side-effect contract. The production path uses RU's public bounded reaction route
+and the existing confirmed-reaction hook; no planner API or alternate runtime was added.
+
+Verification: `.\.venv\Scripts\python.exe -m unittest tests.TestBlackbirdSubDps
+tests.TestCombatPlanner tests.TestRequiemZankouAxis tests.TestBuffSupportPlan -q`
+passed 288 tests. Real-window verification of the new code remains open.
 
 ## Closure gate
 

@@ -33,7 +33,7 @@ import time
 from enum import Enum
 
 from src.char.Blackbird import Blackbird
-from src.combat.planner import FieldClaim, Planner
+from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 
 MODE = "黑羽副C打法"
@@ -199,6 +199,8 @@ def preferred_reaction_target(source):
     """
 
     blackbird = team_blackbird(source)
+    if blackbird is source and blackbird.stint_opens_dark_star:
+        return blackbird.team_requiem()
     if blackbird is None or source is not blackbird.team_requiem():
         return None
     step = blackbird.dark_star_step()
@@ -223,6 +225,12 @@ def round_allows_switch_in(char) -> bool:
 
     blackbird = team_blackbird(char)
     if blackbird is None or char is blackbird or getattr(char, "is_current_char", False):
+        return True
+    if (
+        blackbird.is_current_char
+        and blackbird.stint_opens_dark_star
+        and char is blackbird.team_requiem()
+    ):
         return True
     step = blackbird.dark_star_step()
     if step not in ROUTED_STEPS:
@@ -249,6 +257,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     cn_name = "黑羽副C"
     SECOND_ULTIMATE_WAIT = 1.5
     SECOND_ULTIMATE_POLL_INTERVAL = 0.1
+    DARK_STAR_REACTION_WAIT = 3.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -299,12 +308,29 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.perform_in_ult(context, skill)
 
         def entry():
+            if (
+                self.stint_opens_dark_star
+                and context is not None
+                and context.has_strict_route()
+            ):
+                self.sleep(0.05)
+                return
             self.stint_opens_dark_star = False
             if self.dark_star_step() is Step.SAKIRI:
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
                 return
             yield from (witch_turn() if self.witch_mode() else quick_turn())
+            if self.stint_opens_dark_star and context is not None:
+                requiem = self.team_requiem()
+                if requiem is not None:
+                    started = self._stamp()
+                    context.request_route(
+                        [FollowupStep.for_entry_reaction(requiem)],
+                        reason="blackbird cycle opens dark star with requiem",
+                        until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
+                        on_finish=self._finish_dark_star_relay,
+                    )
 
         return self.plan(skill, ultimate, claims=claims, entry=entry)
 
@@ -491,14 +517,21 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     def switch_out(self):
         super().switch_out()
-        if self.stint_opens_dark_star:
-            # E filled the cycle and the swap into Requiem triggered Dark Star.
-            self.left_field_time = self._stamp()
-            self.round_start = -1.0
-            if not self.dark_star_opened:
-                self.logger.info("first dark star of the combat opened")
-            self.dark_star_opened = True
+        self._finish_dark_star_relay()
+
+    def _finish_dark_star_relay(self):
         self.stint_opens_dark_star = False
+
+    def lw_on_element_reaction(self, other):
+        """Open the window only after a confirmed ring reaction with Requiem."""
+
+        if other is not self.team_requiem():
+            return
+        self.left_field_time = self._stamp()
+        self.round_start = -1.0
+        if not self.dark_star_opened:
+            self.logger.info("first dark star of the combat opened")
+        self.dark_star_opened = True
 
     def reset_state(self):
         super().reset_state()
