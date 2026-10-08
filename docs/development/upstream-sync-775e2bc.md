@@ -1,110 +1,95 @@
-# Upstream Sync Ledger: 775e2bc
+# 上游同步账本: 775e2bc
 
-## Status
+## 状态
 
-**Open.** This ledger covers synchronization from `U=775e2bc` and must remain
-open until the current RU baseline and local LW behavior have both been
-verified.
+**待完成 (`open`)。** 本账本覆盖从 `U=775e2bc` 同步的范围。当前 RU 基线和本地 LW 行为均完成验证后, 才能关闭账本。
 
-## Scope and provenance
+## 范围与溯源
 
-| Field | Value |
+| 字段 | 值 |
 | --- | --- |
-| Merge base `B` | `7eee27f1b971e163e5aa20a051044bfd3d2d53fd` |
-| Local parent `L` | `2088fd047aab6bbb545b9903dea76e6b013fc836` |
-| Upstream parent `U` | `775e2bcfd7d54ea7d65576fd5a19abec2106db01` |
-| Merge result `M` | `8479c315106d7c4bfecc0bd08ca4d77b347562b2` |
-| Audit command | `.\\.venv\\Scripts\\python.exe tools\\audit_merge_provenance.py <M>` |
-| Audit result | `101` local-only paths preserved; 3 local-only paths modified by explicit merge decisions; 0 local changes lost; 12 upstream removals from the merge base; 60 paths changed on both sides |
-| Sync status | `open` |
+| 合并基点 `B` | `7eee27f1b971e163e5aa20a051044bfd3d2d53fd` |
+| 本地父提交 `L` | `2088fd047aab6bbb545b9903dea76e6b013fc836` |
+| 上游父提交 `U` | `775e2bcfd7d54ea7d65576fd5a19abec2106db01` |
+| 合并结果 `M` | `8479c315106d7c4bfecc0bd08ca4d77b347562b2` |
+| 审计命令 | `.\\.venv\\Scripts\\python.exe tools\\audit_merge_provenance.py <M>` |
+| 审计结果 | `101` 个本地独有路径保持不变; 3 个本地独有路径由显式合并决策修改; 0 个本地改动丢失; 12 个路径从合并基点被上游删除; 60 个路径双方均有修改 |
+| 同步状态 | `open` |
 
-The upstream range includes scene coordinate mapping and new panel position
-structures, gift menu reordering and OCR changes, the Abyss task, task/UI
-module refactors, Planner and character contract changes, and the v1.4.0
-release updates. Local LW behavior must be re-expressed on the current RU
-baseline rather than retaining duplicate old paths.
+本次上游范围包括场景坐标映射与新的面板位置结构, 礼物菜单重排与 OCR 调整, 深渊任务, 任务/UI 模块重构, Planner 与角色契约变更, 以及 v1.4.0 发布更新。本地 LW 行为必须在当前 RU 基线上重新表达, 不保留重复的旧运行路径。
 
-## Pre-merge behavior manifest
+## 合并前行为验收清单
 
-| ID | LW behavior | Trigger and input | Required result or timing | Required state and side effects | Automated regression | Real-window scenario | Status |
+| 编号 | LW 行为 | 触发条件与输入 | 预期结果或时序 | 必须保留的状态与副作用 | 自动回归 | 真实窗口场景 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | Scene and panel coordinate mapping | Open main view, map, gift, team, or task panel at supported resolution | Relative panel clicks land on the intended control after the new UI layout | No hard-coded single-resolution coordinates or stale PositionMap state | Scene/position and affected task tests | 1080p/1440p panel smoke check | open |
-| B-02 | Gift menu and name recognition | Open phone menu and gift flow after game UI update | Gift entry is found despite reordered menu; recipient/name OCR selects the intended character | No duplicate clicks, wrong recipient, or stale layout constants | Gift/layout and gift task tests | One real gift flow with reordered menu | open |
-| B-03 | Abyss task and recovery | Start, pause, resume, teleport, or complete an Abyss stage | Correct station/route progression, confirmation handling, and reward collection | Stage state survives menu/teleport interruptions and exits cleanly | Abyss task tests | One configured Abyss route smoke run | open |
-| B-04 | Daily task failure isolation | A daily subtask fails while other subtasks remain | Failure is recorded without rerunning or aborting unrelated subtasks | Per-task result and retry state remain accurate | Daily routine tests | One daily run containing a recoverable failure | open |
-| B-05 | LW combat and planner behavior | Enter combat, switch characters, use skill/ultimate, strict route, or entry flow | Current RU planner/action contracts work with LW custom characters and handoffs | No duplicate input, stale request, lost switch, or private planner access | Combat planner and character tests | One real combat with skill, ultimate, and switch | open |
-| B-06 | Sound-trigger and input safety | Background game output produces dodge/trigger cue | WASAPI/system-output capture remains restartable and inputs release on exit | No process injection, stuck key, or audio-thread death | Sound capture/trigger tests | Known cue smoke check if available | open |
-| B-07 | Existing LW tasks and resources | Launch configured daily, heist, activity, or custom character task | Local extensions remain available on the new RU module layout | No user config, templates, or custom code is lost | Full suite and resource/config scans | Smoke test each configured changed task | open |
-| B-08 | Blackbird E and Dark Star handoff | Blackbird finishes E while the ring indicator is delayed and support wants field time | Wait at most 3 unfrozen seconds for the ring, then switch to Requiem before support; timeout or dead Requiem releases the route | Only a recorded Blackbird/Requiem reaction opens Dark Star; ordinary switches keep the opening and ultimate holds intact | `TestBlackbirdReactionHandoff`, `TestDarkStarRoundSteps` | Real-window E with delayed ring: Requiem receives the reaction within 3s, or route expires without a false Dark Star window | auto pass; manual open |
+| B-01 | 场景与面板坐标映射 | 在支持的分辨率下打开主界面、地图、礼物、队伍或任务面板 | 新 UI 布局下, 相对坐标点击落到预期控件 | 不使用单一分辨率的硬编码坐标, 不残留过期 PositionMap 状态 | 场景/位置及相关任务测试 | 1080p/1440p 面板冒烟验证 | 待验证 |
+| B-02 | 礼物菜单与姓名识别 | 游戏 UI 更新后打开手机菜单并执行送礼流程 | 菜单重排后仍能找到礼物入口; 收礼人/姓名 OCR 选中正确角色 | 不重复点击、不选错收礼人、不残留旧布局常量 | 礼物/布局及礼物任务测试 | 在重排菜单下完成一次真实送礼 | 待验证 |
+| B-03 | 深渊任务与恢复 | 启动、暂停、恢复、传送或完成深渊关卡 | 站点/路线推进、确认处理和奖励领取正确 | 菜单/传送中断后保留关卡状态, 并正常退出 | 深渊任务测试 | 对一条已配置深渊路线进行冒烟验证 | 待验证 |
+| B-04 | 日常任务失败隔离 | 某个日常子任务失败, 其他子任务尚未完成 | 记录失败, 不重跑或终止无关子任务 | 各任务结果与重试状态保持准确 | 日常流程测试 | 执行一次包含可恢复失败的日常流程 | 待验证 |
+| B-05 | LW 战斗与 planner 行为 | 入战、切人、使用技能/终结技、严格路线或入场流程 | 当前 RU planner/动作契约与 LW 自定义角色和接力流程正常配合 | 不重复输入、不残留旧请求、不丢失切人、不访问 planner 私有状态 | 战斗 planner 与角色测试 | 完成一场包含技能、终结技和切人的实战 | 待验证 |
+| B-06 | 声音触发与输入安全 | 后台游戏输出闪避/触发提示音 | WASAPI/系统输出捕获可重启, 退出时释放输入 | 不注入进程、不粘键、不让音频线程意外死亡 | 声音捕获/触发测试 | 有已知提示音时进行冒烟验证 | 待验证 |
+| B-07 | 现有 LW 任务与资源 | 启动已配置的日常、粉爪、活动或自定义角色任务 | 本地扩展在新的 RU 模块布局下仍可用 | 不丢失用户配置、模板或自定义代码 | 全量测试及资源/配置扫描 | 对每个已配置且受改动影响的任务进行冒烟验证 | 待验证 |
+| B-08 | 黑羽 E 与黯星接力 | 黑羽完成 E, 环合指示延迟, 辅助同时请求上场 | 最多等待 3 秒非时停时间, 环合就绪后优先切安魂曲; 超时或安魂曲死亡时解除路线 | 只有记录到黑羽/安魂曲环合才开启黯星; 普通切人不解除开局及终结技保留条件 | `TestBlackbirdReactionHandoff`, `TestDarkStarRoundSteps` | 实机 E 后环合指示延迟: 3 秒内安魂曲接到环合, 或路线超时且不误记黯星窗口 | 自动通过; 人工待验证 |
 
-## RU-to-LW contract migration matrix
+## RU 到 LW 契约迁移矩阵
 
-| ID | RU change | Local caller | Old contract | New contract | LW migration on current RU base | Regression | Status |
+| 编号 | RU 变更 | 本地调用点 | 旧契约 | 新契约 | 在当前 RU 基线上的 LW 迁移 | 回归 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| C-01 | Scene coordinate mapping moved to `PositionMap`/`PanelPosition` | LW scene/task/UI callers | Direct screen coordinates and old scene helpers | Structured panel positions with current screen-ratio mapping | Migrate callers to public position objects; remove stale coordinate copies | Scene/task tests | open |
-| C-02 | Gift layout/OCR and phone menu flow changed | `src/lw` gift/task hooks and gift callers | Old menu order and recipient box assumptions | Current icon/text anchor and layout contract | Retain LW behavior through current gift APIs only | Gift tests | open |
-| C-03 | Planner action tags and request lifecycle changed | LW planner/character extensions | Prior coordination tags and request collection timing | Current `HIGH_PRIORITY`, `FieldClaim.strict`, and entry-flow result contract | Update all LW call sites and consumers to current public API | Planner/character tests | open |
-| C-04 | Character and combat modules were reorganized | LW combat/character callers | Imports and lifecycle hooks from pre-refactor modules | Current BaseChar/BaseCombatTask and planner lifecycle | Reconnect LW adapters without copied RU implementations | Combat tests | open |
-| C-05 | Task/UI modules and startup/runtime lifecycle changed | LW task/UI/startup hooks | Old registration and cleanup locations | Current task registration and runtime service contracts | Keep one production path and preserve LW extensions | Task/UI tests | open |
-| C-06 | Resources, labels, templates, and i18n changed | LW visual/resource callers | Previous labels and asset paths | Current label/template/resource contract | Union required LW resources with current RU assets | Resource/config tests | open |
-| C-07 | Follow-up correction on the current reaction contract | `BlackbirdSubDps` | E success followed by any switch-out was treated as Dark Star | `for_entry_reaction()` waits for ring readiness; `lw_on_element_reaction(other)` runs after a confirmed reaction, in either direction | Publish a bounded route after the complete Q/E entry; repeated planner passes retain the pending handoff; confirmed reaction alone updates the window consumed by main DPS holds | `TestBlackbirdReactionHandoff`, `TestDarkStarRoundSteps` | auto pass; manual open |
+| C-01 | 场景坐标映射迁移到 `PositionMap`/`PanelPosition` | LW 场景/任务/UI 调用点 | 直接屏幕坐标和旧场景辅助方法 | 结构化面板位置及当前屏幕比例映射 | 调用点迁移到公开位置对象; 删除旧坐标副本 | 场景/任务测试 | 待验证 |
+| C-02 | 礼物布局/OCR 和手机菜单流程变更 | `src/lw` 礼物/任务钩子及礼物调用点 | 旧菜单顺序和收礼人区域假设 | 当前图标/文本锚点及布局契约 | 仅通过当前礼物 API 保留 LW 行为 | 礼物测试 | 待验证 |
+| C-03 | Planner 动作标签与请求生命周期变更 | LW planner/角色扩展 | 旧协作标签和请求收集时机 | 当前 `HIGH_PRIORITY`、`FieldClaim.strict` 及入场流程结果契约 | 所有 LW 调用点与消费者迁移到当前公开 API | Planner/角色测试 | 待验证 |
+| C-04 | 角色与战斗模块重组 | LW 战斗/角色调用点 | 重构前的导入和生命周期钩子 | 当前 BaseChar/BaseCombatTask 与 planner 生命周期 | 重新接入 LW 适配器, 不复制 RU 实现 | 战斗测试 | 待验证 |
+| C-05 | 任务/UI 模块与启动/运行时生命周期变更 | LW 任务/UI/启动钩子 | 旧注册和清理位置 | 当前任务注册与运行时服务契约 | 保留单一生产路径及 LW 扩展 | 任务/UI 测试 | 待验证 |
+| C-06 | 资源、标签、模板与 i18n 变更 | LW 视觉/资源调用点 | 旧标签和资源路径 | 当前标签/模板/资源契约 | 合并必要的 LW 资源与当前 RU 资源 | 资源/配置测试 | 待验证 |
+| C-07 | 当前环合契约上的后续修正 | `BlackbirdSubDps` | E 成功后只要下场就算开启黯星 | `for_entry_reaction()` 等待环合就绪; `lw_on_element_reaction(other)` 在确认环合后执行, 支持双向触发 | 完整 Q/E 入场动作结束后发布有时限的路线; planner 重复调度时保留待完成接力; 只有确认环合才更新主C终结技保留逻辑使用的窗口 | `TestBlackbirdReactionHandoff`, `TestDarkStarRoundSteps` | 自动通过; 人工待验证 |
 
-## Implementation decisions
+## 实现决策
 
-| ID | Changed path | RU baseline retained | LW behavior re-expressed | Why no duplicate path remains | Commit | Status |
+| 编号 | 修改路径 | 保留的 RU 基线 | 重新表达的 LW 行为 | 未保留重复路径的依据 | 提交 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
-| I-01 | `src/scene`, task/UI, planner, character, runtime, and resource paths | Current `PositionMap`/`PanelPosition`, task/UI module layout, planner/action lifecycle, character registry, runtime services, and `ok-script>=2.0.4` | Reconnected LW hooks in `src/lw`, preserved LW combat/daily/gift/globals behavior, and made Requiem's fixed handoff explicitly non-waiting while retaining RU `for_switch()` wait semantics | No old RU implementation or A/B path restored; the three local-only modified files are documented merge decisions | `8479c315106d7c4bfecc0bd08ca4d77b347562b2` | done |
+| I-01 | `src/scene`、任务/UI、planner、角色、运行时及资源路径 | 当前 `PositionMap`/`PanelPosition`、任务/UI 模块布局、planner/动作生命周期、角色注册表、运行时服务及 `ok-script>=2.0.4` | 在 `src/lw` 重新接入 LW 钩子, 保留 LW 战斗/日常/礼物/globals 行为; 安魂曲固定接力显式设为无需等待, 同时保留 RU `for_switch()` 的等待语义 | 未恢复旧 RU 实现或 A/B 路径; 3 个本地独有文件的修改已记录为合并决策 | `8479c315106d7c4bfecc0bd08ca4d77b347562b2` | 已完成 |
 
-## Post-merge defects
+## 合并后缺陷
 
-Found by a post-merge review on 2026-09-27 using real combat logs, a signature
-compatibility scan of RU methods changed by LW, a scan for RU class members
-removed upstream but still referenced, and a scan for upstream hunks reverted
-by `M`. These rows supersede the I-01 claim that no old RU path remained.
+2026-09-27 的合并后审查通过真实战斗日志、LW 修改的 RU 方法签名兼容性扫描、上游已移除但本地仍引用的 RU 类成员扫描, 以及被 `M` 回退的上游代码块扫描, 发现以下问题。这些记录修正了 I-01 中“未残留旧 RU 路径”的结论。
 
-| ID | Rows | Defect | Root cause | Fix on current RU base | Regression | Status |
+| 编号 | 关联行 | 缺陷 | 根因 | 当前 RU 基线上的修复 | 回归 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
-| D-01 | B-05, C-05 | OpenVINO runtime services never started; daily routine hung in `openvino_clear_cache()` | `Globals` inherited `QObject` without initializing it; the ok-script 2 Qt event dispatcher silently drops callbacks owned by invalid QObjects | `Globals` no longer inherits `QObject`, matching RU | `TestGlobalsRuntimeStart` | fixed |
-| D-02 | B-05, C-04 | `AutoCombatTask` stopped with `TypeError` at combat start whenever the LW opening declined | LW had added `lw_opening_checked` to RU `switch_to_combat_start_char()`; upstream then added a no-argument `AutoCombatTask` override | RU signature restored; `begin_combat_session()` alone gates the one-shot LW opening | `TestUseUltimateConfig.test_combat_start_reaches_auto_combat_start_priority_override` | fixed |
-| D-03 | B-05, C-03 | Duplicate strict-route switch path | LW `requires_switch` was kept beside RU `switch_step` with `wait_for_turn=False`, which already completes on arrival | LW field, `wants_switch()` and all duplicate branches removed; Requiem uses RU `for_switch(..., wait_for_turn=False)` | `TestRequiemZankouAxis`, planner suite | fixed |
-| D-04 | B-05 | Upstream Nanally delay removal (`ad49604`) lost | Merge kept the base entry flow in that hunk | RU entry restored; LW ultimate-landing hooks retained | None beyond RU parity; covered by V-04 real combat | fixed |
-| D-05 | B-05, C-04 | Unmarked compatibility fallbacks in RU code (`Zankou` mouse hold, `switch_next_char` strict flag, coffee entry) | Added during the merge to keep incomplete test fakes passing; the coffee fallback coordinate targeted the restock button | RU code restored; test fakes completed with the current contract | `TestZankou`, `TestCombatStartSupport`, `TestDailyCoffee` | fixed |
-| D-06 | B-01, B-07, C-01 | `lw_find_confirm()` without a box and the 999 volcano bonfire search raised `AttributeError` | RU removed `BaseNTETask.main_viewport`; two LW callers were not migrated | LW callers use `self.pos.screen.main_viewport.to_box()` | `test_find_confirm` | fixed |
-| D-07 | B-07 | Heist path 1 ran the wrong WP5 route for "no avoider" and the G strategy | Upstream renumbered routes (`f32d585`); the merged dispatch and LW G route kept old numbers | User chose the RU G route: `HeistPathA` and `AutoHeistTask.perform_avoidance_action()` restored to RU, LW G-then-Shift route retired | `TestHeistPathA.test_run_path_maps_each_avoider_strategy_to_its_route` | fixed |
+| D-01 | B-05, C-05 | OpenVINO 运行时服务从未启动; 日常流程卡在 `openvino_clear_cache()` | `Globals` 继承 `QObject` 却未初始化; ok-script 2 的 Qt 事件分发器静默丢弃无效 QObject 所属回调 | `Globals` 与 RU 一致, 不再继承 `QObject` | `TestGlobalsRuntimeStart` | 已修复 |
+| D-02 | B-05, C-04 | LW 开局流程未接管时, `AutoCombatTask` 在入战时因 `TypeError` 停止 | LW 给 RU `switch_to_combat_start_char()` 增加了 `lw_opening_checked`; 上游随后增加了无参数的 `AutoCombatTask` 重写 | 恢复 RU 签名; 仅由 `begin_combat_session()` 控制一次性 LW 开局流程 | `TestUseUltimateConfig.test_combat_start_reaches_auto_combat_start_priority_override` | 已修复 |
+| D-03 | B-05, C-03 | 严格路线切人存在重复运行路径 | RU `switch_step` 配合 `wait_for_turn=False` 已支持切入即完成, LW 仍保留 `requires_switch` | 删除 LW 字段、`wants_switch()` 和全部重复分支; 安魂曲使用 RU `for_switch(..., wait_for_turn=False)` | `TestRequiemZankouAxis`、planner 测试集 | 已修复 |
+| D-04 | B-05 | 上游娜娜莉移除延迟的修改 (`ad49604`) 丢失 | 合并时该代码块保留了合并基点的入场流程 | 恢复 RU 入场流程; 保留 LW 终结技落地钩子 | 除 RU 一致性检查外暂无额外回归; 由 V-04 实战覆盖 | 已修复 |
+| D-05 | B-05, C-04 | RU 代码中出现未标记的兼容回退 (`Zankou` 鼠标长按、`switch_next_char` 严格标记、咖啡入口) | 合并时为让不完整的测试替身通过而加入; 咖啡回退坐标实际指向补货按钮 | 恢复 RU 代码; 按当前契约补全测试替身 | `TestZankou`, `TestCombatStartSupport`, `TestDailyCoffee` | 已修复 |
+| D-06 | B-01, B-07, C-01 | 不传区域的 `lw_find_confirm()` 与 999 火山篝火搜索抛出 `AttributeError` | RU 移除了 `BaseNTETask.main_viewport`; 两个 LW 调用点未迁移 | LW 调用点使用 `self.pos.screen.main_viewport.to_box()` | `test_find_confirm` | 已修复 |
+| D-07 | B-07 | 粉爪路线 1 在“不使用避战角色”及 G 策略下执行了错误的 WP5 路线 | 上游重新编号路线 (`f32d585`); 合并后的分发和 LW G 路线仍使用旧编号 | 用户选择 RU G 路线: `HeistPathA` 与 `AutoHeistTask.perform_avoidance_action()` 恢复为 RU; 退役 LW G 后接 Shift 的路线 | `TestHeistPathA.test_run_path_maps_each_avoider_strategy_to_its_route` | 已修复 |
 
-Reviewed and intentionally kept: LW gift entry OCR instead of the RU coordinate,
-LW volleyball rally/position logic superseding upstream `dcacb83`, and task icons
-on LW-owned tasks. Pre-existing, not merge-caused: boss fights retarget for up to
-3 seconds when the boss bar briefly disappears, which can void an ultimate.
+已审查并明确保留: LW 礼物入口 OCR 方案替代 RU 坐标方案, LW 排球回合/定位逻辑替代上游 `dcacb83`, 以及 LW 自有任务的图标。已存在且并非合并引入的问题: boss 血条短暂消失时, 战斗会重新锁定目标最多 3 秒, 可能使终结技落空。
 
-## Verification evidence
+## 验证证据
 
-| ID | Behavior rows | Command or scenario | Evidence | Result | Status |
-| --- | --- | --- | --- | --- | --- |
-| V-01 | B-04, B-05, B-07 | `.\\.venv\\Scripts\\python.exe -m unittest tests.TestCharImplDb tests.TestCombatPlanner tests.TestRequiemZankouAxis tests.TestSwitchNextDispatch` | 190 tests passed | pass |
-| V-02 | B-01 to B-07 | `.\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p "*.py" -q` | 1015 tests passed in 25.069s | pass |
-| V-03 | B-01 to B-07 | `.\\.venv\\Scripts\\python.exe -m compileall -q src tests`; `git -c core.whitespace=cr-at-eol diff --check`; provenance audit for `M` | All commands passed; audit classified local merge decisions and upstream removals | pass |
-| V-04 | B-01, B-02, B-03, B-05 | De-identified real-window smoke scenarios | Not run in this environment; requires the updated game UI and manual interaction | open |
-| V-05 | D-01 to D-07 | Full suite, `compileall`, and `git diff --check` after the post-merge fixes | 1017 tests passed; new regressions for D-01, D-02, D-06 and D-07 failed before their fixes | pass |
+| 编号 | 行为行 | 命令或场景 | 证据 | 结果/状态 |
+| --- | --- | --- | --- | --- |
+| V-01 | B-04, B-05, B-07 | `.\\.venv\\Scripts\\python.exe -m unittest tests.TestCharImplDb tests.TestCombatPlanner tests.TestRequiemZankouAxis tests.TestSwitchNextDispatch` | 190 项测试通过 | 通过 |
+| V-02 | B-01 至 B-07 | `.\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p "*.py" -q` | 1015 项测试通过, 耗时 25.069 秒 | 通过 |
+| V-03 | B-01 至 B-07 | `.\\.venv\\Scripts\\python.exe -m compileall -q src tests`; `git -c core.whitespace=cr-at-eol diff --check`; 对 `M` 执行溯源审计 | 所有命令通过; 审计已分类本地合并决策与上游删除 | 通过 |
+| V-04 | B-01, B-02, B-03, B-05 | 脱敏的真实窗口冒烟场景 | 当前环境尚未执行; 需要更新后的游戏 UI 和人工交互 | 待验证 |
+| V-05 | D-01 至 D-07 | 合并后修复完成后运行全量测试、`compileall` 和 `git diff --check` | 1017 项测试通过; D-01、D-02、D-06、D-07 的新增回归在修复前均失败 | 通过 |
 
-## 2026-10-08 Blackbird handoff correction
+## 2026-10-08 黑羽接力修正
 
-This is a local behavior correction on the recorded RU baseline, not a new upstream merge.
-The previous E entry left the next target to normal scoring, while `switch_out()` marked
-Dark Star open even without a reaction. B-08 and C-07 record the corrected acceptance
-and side-effect contract. The production path uses RU's public bounded reaction route
-and the existing confirmed-reaction hook; no planner API or alternate runtime was added.
+本次在已记录的 RU 基线上修正本地行为。原 E 入场流程把后续目标交给普通评分选择, `switch_out()` 则在未发生环合时也把黯星记为已开启。B-08 与 C-07 记录修正后的验收条件和副作用契约。生产路径使用 RU 公开的有时限环合路线与既有确认环合钩子, 未新增 planner API 或另一套运行路径。
 
-Verification: `.\.venv\Scripts\python.exe -m unittest tests.TestBlackbirdSubDps
+验证命令: `.\.venv\Scripts\python.exe -m unittest tests.TestBlackbirdSubDps
 tests.TestCombatPlanner tests.TestRequiemZankouAxis tests.TestBuffSupportPlan -q`
-passed 288 tests. Real-window verification of the new code remains open.
 
-## Closure gate
+288 项测试通过。新代码的真实窗口验证仍待完成。
 
-- Four-tree provenance audit is attached and all local merge decisions are classified.
-- Every behavior row has a current-API regression or documented real-window limitation.
-- Every affected LW caller has a contract-migration row.
-- No stale API, copied RU implementation, compatibility alias, or A/B path remains.
-- Focused tests, full tests, syntax checks, and `git diff --check` pass.
-- Real-window rows are recorded as pass or explicitly blocked with evidence.
-- Sync status remains `open` until every required row is verified.
+## 完成门禁
+
+- 已附四树溯源审计, 且所有本地合并决策均已分类。
+- 每条行为验收行都有当前 API 上的回归测试, 或明确记录真实窗口验证限制。
+- 每个受影响的 LW 调用点都有契约迁移记录。
+- 不残留旧 API、复制的 RU 实现、兼容别名或 A/B 路径。
+- 聚焦测试、全量测试、语法检查及 `git diff --check` 均通过。
+- 真实窗口验收行已记录为通过, 或附证据明确记录为阻塞。
+- 所有必要验收行完成验证前, 同步状态保持 `open`。
