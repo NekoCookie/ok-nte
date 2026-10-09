@@ -382,5 +382,45 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertFalse(VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).grid_valid)
 
 
+    def test_championship_actions_require_header_and_button(self):
+        header = self.task.WEEKLY_CHAMPIONSHIP_ROI
+        actions = self.task.WEEKLY_CHAMPIONSHIP_ACTION_ROI
+        for name in ("开始比赛", "继续比赛"):
+            with self.subTest(action=name):
+                self.task.texts[header] = [Box(120, 80, 160, 40, name="冠军赛1/3")]
+                button = Box(870, 985, 160, 30, name=name)
+                self.task.texts[actions] = [button]
+                screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+                self.assertEqual(screen.page, WeeklyPage.CHAMPIONSHIP)
+                self.assertEqual(screen.button, button)
+                self.task.texts.pop(header)
+                self.assertEqual(
+                    VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+                )
+        self.task.texts[header] = [Box(120, 80, 160, 40, name="冠军赛")]
+        self.task.texts.pop(actions)
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+
+    def test_championship_starts_without_selecting_or_counting_players(self):
+        for name in ("开始比赛", "继续比赛"):
+            with self.subTest(action=name):
+                self.now.return_value = 0
+                self.task.lw_reset_weekly_flow()
+                self.task.operate_click.reset_mock()
+                button = Box(870, 985, 160, 30, name=name)
+                screen = WeeklyScreen(WeeklyPage.CHAMPIONSHIP, button=button)
+                for now in (0, 0.5, 2, 4):
+                    self.tick(screen, now)
+                self.assertEqual(self.task.operate_click.call_count, 3)
+                for call in self.task.operate_click.call_args_list:
+                    self.assertEqual(call.args[0], button)
+                self.task.get_match_outcome.assert_not_called()
+                self.assertEqual(self.task.match_count, 0)
+                with self.assertRaises(RuntimeError):
+                    self.tick(screen, 6)
+
+
 if __name__ == "__main__":
     unittest.main()

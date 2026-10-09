@@ -143,6 +143,15 @@ tests.TestCombatPlanner tests.TestRequiemZankouAxis tests.TestBuffSupportPlan -q
 晋级离线动作的点击中心均落在右上角叉号, 比赛计数保持零。截图只用于本地验证,
 未提交。未操作真实游戏窗口, 本次未重跑全量测试, ruff 未安装。
 
+### 冠军赛对阵页补充
+
+W-07: 用户补充冠军赛 1/3 对阵页, 左上冠军赛标题加底部开始比赛/继续比赛文本作为
+门禁, 直接推进比赛, 不进入小组赛选人或增加结算计数; 复用当前有限重试与比赛输入。
+`test_championship_actions_require_header_and_button` 与
+`test_championship_starts_without_selecting_or_counting_players` 覆盖门禁、点击目标、
+计数和有限重试。专项 74 项及语法、差异检查通过; 新截图离线 OCR 通过。
+真实点击和最终结算仍待验证, 本次不重跑全量测试, 未提交截图。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

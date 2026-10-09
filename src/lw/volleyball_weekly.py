@@ -15,6 +15,7 @@ class WeeklyPage(StrEnum):
     RESULT = "result"
     PROGRESSION = "progression"
     PROMOTION = "promotion"
+    CHAMPIONSHIP = "championship"
     PREPARATION = "preparation"
     PICKER = "picker"
 
@@ -65,6 +66,8 @@ class VolleyballWeeklyMixin:
     WEEKLY_TIMEOUT_SECONDS = 45.0
     WEEKLY_ACTIONS_ROI = (0.02, 0.78, 0.26, 0.96)
     WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.14)
+    WEEKLY_CHAMPIONSHIP_ROI = (0.045, 0.055, 0.195, 0.16)
+    WEEKLY_CHAMPIONSHIP_ACTION_ROI = (0.44, 0.885, 0.565, 0.95)
     WEEKLY_PROMOTION_ROI = (0.35, 0.30, 0.575, 0.425)
     WEEKLY_CLOSE_ROI = (0.94, 0.03, 0.972, 0.087)
     WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.91)
@@ -112,6 +115,13 @@ class VolleyballWeeklyMixin:
                 return WeeklyScreen(
                     WeeklyPage.PROMOTION, button=self.box_of_screen(*self.WEEKLY_CLOSE_ROI)
                 )
+            championship = self.lw_weekly_ocr(self.WEEKLY_CHAMPIONSHIP_ROI)
+            if any("冠军赛" in weekly_text(b) for b in championship):
+                buttons = self.lw_weekly_ocr(self.WEEKLY_CHAMPIONSHIP_ACTION_ROI)
+                if button := next(
+                    (b for b in buttons if weekly_text(b) in {"开始比赛", "继续比赛"}), None
+                ):
+                    return WeeklyScreen(WeeklyPage.CHAMPIONSHIP, button=button)
             return WeeklyScreen(WeeklyPage.UNKNOWN)
         starts = self.lw_weekly_ocr(self.WEEKLY_START_ROI)
         start = next((b for b in starts if weekly_text(b) in {"开始比赛", "继续比赛"}), None)
@@ -199,7 +209,7 @@ class VolleyballWeeklyMixin:
         if now - self._lw_weekly_progress_at >= self.WEEKLY_TIMEOUT_SECONDS:
             raise RuntimeError(
                 "周赛页面或选人结果识别超时, 已停止; 请从小组赛准备页或比赛中启动, "
-                "未提供的冠军赛及最终结算页面需后续补充"
+                "未提供的入口及最终结算页面需后续补充"
             )
         if screen.page == WeeklyPage.UNKNOWN:
             return not self._lw_weekly_in_match
@@ -224,6 +234,17 @@ class VolleyballWeeklyMixin:
             self._lw_weekly_roles_verified = False
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 关闭晋级冠军赛提示")
             self.lw_weekly_click(WeeklyAction.DISMISS_PROMOTION, screen.button, now)
+            return True
+
+        if screen.page == WeeklyPage.CHAMPIONSHIP:
+            self._lw_weekly_roles_verified = False
+            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 冠军赛")
+            action = (
+                WeeklyAction.START
+                if weekly_text(screen.button) == "开始比赛"
+                else WeeklyAction.ADVANCE
+            )
+            self.lw_weekly_click(action, screen.button, now)
             return True
 
         if None in screen.slots:

@@ -120,7 +120,7 @@ class VolleyballTask(
                 # [lw] Weekly navigation starts at the supplied middle-of-event screens.
                 self.CONF_MODE: "自动周赛: 从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
-                "适配图示7人选人布局, 晋级提示自动关闭; 入口、冠军赛及最终结算待补充",
+                "适配图示7人选人布局, 晋级提示自动关闭并进入冠军赛; 入口及最终结算待补充",
                 self.CONF_SERVE_DELAY: "抛球后等待多久再按发球键, 可设置0.5到5.0秒, 默认2.5秒. 运行中修改会在下一次发球时生效",
                 self.CONF_PLAY_INTERVAL: "普通回合 J/K 的最短按键间隔, 可设置0.1到2.0秒, 默认0.5秒. 运行中修改会在下一次按键时生效",
                 self.CONF_RALLY_KEY_MODE: "普通接球/进攻阶段可选择 J/K 交替、全部使用 J 或全部使用 K. 单键模式保持原按键频率, 不影响发球和蓝色扣球",
