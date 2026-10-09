@@ -45,7 +45,7 @@ class WeeklyScreen:
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組晉級軍", "残选择赛员队继续组晋级军")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍決", "残选择赛员队继续组晋级军决")
     )
 
 
@@ -65,12 +65,13 @@ class VolleyballWeeklyMixin:
     WEEKLY_MAX_ATTEMPTS = 3
     WEEKLY_TIMEOUT_SECONDS = 45.0
     WEEKLY_ACTIONS_ROI = (0.02, 0.78, 0.26, 0.96)
-    WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.14)
+    WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.18)
+    WEEKLY_PREPARATION_TITLES = {"小组赛排名", "四分之一决赛", "半决赛", "决赛"}
     WEEKLY_CHAMPIONSHIP_ROI = (0.045, 0.055, 0.195, 0.16)
     WEEKLY_CHAMPIONSHIP_ACTION_ROI = (0.44, 0.885, 0.565, 0.95)
     WEEKLY_PROMOTION_ROI = (0.35, 0.30, 0.575, 0.425)
     WEEKLY_CLOSE_ROI = (0.94, 0.03, 0.972, 0.087)
-    WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.91)
+    WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.95)
     WEEKLY_SLOT_ROIS = ((0.22, 0.723, 0.325, 0.767), (0.33, 0.723, 0.43, 0.767))
     WEEKLY_PICKER_ROI = (0.555, 0.095, 0.842, 0.61)
     # Supplied seven-player layout: Canhong is row 2 / column 3, Mint row 1 / column 2.
@@ -108,7 +109,7 @@ class VolleyballWeeklyMixin:
             return WeeklyScreen(WeeklyPage.RESULT, button=button)
 
         titles = self.lw_weekly_ocr(self.WEEKLY_TITLE_ROI)
-        if not any("小组赛排名" in weekly_text(b) for b in titles):
+        if not any(weekly_text(b) in self.WEEKLY_PREPARATION_TITLES for b in titles):
             promotion = self.lw_weekly_ocr(self.WEEKLY_PROMOTION_ROI)
             if any(weekly_text(b) == "晋级冠军赛" for b in promotion):
                 # This banner is dismissed with its top-right X, not a background click.
@@ -117,6 +118,15 @@ class VolleyballWeeklyMixin:
                 )
             championship = self.lw_weekly_ocr(self.WEEKLY_CHAMPIONSHIP_ROI)
             if any("冠军赛" in weekly_text(b) for b in championship):
+                # A round title or player slots mean preparation, never bracket progression.
+                slots = [weekly_slot(self.lw_weekly_ocr(roi)) for roi in self.WEEKLY_SLOT_ROIS]
+                picker = self.lw_weekly_ocr(self.WEEKLY_PICKER_ROI)
+                if (
+                    any("决赛" in weekly_text(b) for b in titles)
+                    or any(slot is not None for slot in slots)
+                    or any(weekly_text(b) == "选择参赛球员" for b in picker)
+                ):
+                    return WeeklyScreen(WeeklyPage.UNKNOWN)
                 buttons = self.lw_weekly_ocr(self.WEEKLY_CHAMPIONSHIP_ACTION_ROI)
                 if button := next(
                     (b for b in buttons if weekly_text(b) in {"开始比赛", "继续比赛"}), None
