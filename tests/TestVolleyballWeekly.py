@@ -26,6 +26,7 @@ class WeeklyHarness(VolleyballWeeklyMixin):
         self.match_count = self.win_count = self.loss_count = 0
         self._match_result_recorded = False
         self.operate_click = Mock(return_value=True)
+        self.find_one = Mock(return_value=None)
         self.info_set = Mock()
         self.reset_match_state = Mock()
         self.get_match_outcome = Mock(return_value=True)
@@ -467,6 +468,17 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertEqual(screen.page, WeeklyPage.UNKNOWN)
         self.tick(screen, 0)
         self.task.operate_click.assert_not_called()
+
+    def test_intro_uses_real_skip_icon_and_does_not_count_or_select_players(self):
+        skip = Box(2454, 71, 42, 28)
+        self.task.find_one.return_value = skip
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual((screen.page, screen.button), (WeeklyPage.INTRO, skip))
+        self.task.ocr.assert_not_called()
+        self.tick(screen, 0)
+        self.task.operate_click.assert_called_once_with(skip, after_sleep=0.2)
+        self.task.get_match_outcome.assert_not_called()
+        self.assertEqual(self.task.match_count, 0)
 
 
 if __name__ == "__main__":

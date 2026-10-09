@@ -9,9 +9,12 @@ from enum import StrEnum
 
 from ok import Box
 
+from src.Labels import Labels
+
 
 class WeeklyPage(StrEnum):
     UNKNOWN = "unknown"
+    INTRO = "intro"
     RESULT = "result"
     PROGRESSION = "progression"
     PROMOTION = "promotion"
@@ -22,6 +25,7 @@ class WeeklyPage(StrEnum):
 
 class WeeklyAction(StrEnum):
     CONTINUE = "continue"
+    SKIP_INTRO = "skip_intro"
     ADVANCE = "advance"
     DISMISS_PROMOTION = "dismiss_promotion"
     OPEN = "open"
@@ -71,6 +75,7 @@ class VolleyballWeeklyMixin:
     WEEKLY_CHAMPIONSHIP_ACTION_ROI = (0.44, 0.885, 0.565, 0.95)
     WEEKLY_PROMOTION_ROI = (0.35, 0.30, 0.575, 0.425)
     WEEKLY_CLOSE_ROI = (0.94, 0.03, 0.972, 0.087)
+    WEEKLY_INTRO_SKIP_ROI = (0.94, 0.02, 1.0, 0.11)
     WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.95)
     WEEKLY_SLOT_ROIS = ((0.22, 0.723, 0.325, 0.767), (0.33, 0.723, 0.43, 0.767))
     WEEKLY_PICKER_ROI = (0.555, 0.095, 0.842, 0.61)
@@ -104,6 +109,12 @@ class VolleyballWeeklyMixin:
         return self.ocr(box=self.box_of_screen(*roi), threshold=0.75)
 
     def lw_read_weekly_screen(self) -> WeeklyScreen:
+        if skip := self.find_one(
+            Labels.skip_dialog,
+            box=self.box_of_screen(*self.WEEKLY_INTRO_SKIP_ROI),
+            threshold=0.8,
+        ):
+            return WeeklyScreen(WeeklyPage.INTRO, button=skip)
         actions = self.lw_weekly_ocr(self.WEEKLY_ACTIONS_ROI)
         if button := next((b for b in actions if weekly_text(b) == "继续比赛"), None):
             return WeeklyScreen(WeeklyPage.RESULT, button=button)
@@ -226,6 +237,10 @@ class VolleyballWeeklyMixin:
 
         self._lw_weekly_in_match = False
         self.reset_match_state()
+        if screen.page == WeeklyPage.INTRO:
+            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 跳过赛前展示")
+            self.lw_weekly_click(WeeklyAction.SKIP_INTRO, screen.button, now)
+            return True
         if screen.page == WeeklyPage.RESULT:
             self._lw_weekly_roles_verified = False
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 继续比赛")

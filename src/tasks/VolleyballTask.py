@@ -4,7 +4,15 @@ from enum import StrEnum
 
 from ok import TaskDisabledException
 
-from src.lw.volleyball_ext import VolleyballSpikeExtMixin  # [lw]
+from src.lw.volleyball_diagnostics import (  # [lw]
+    VolleyballDiagnosticsMixin,
+    record_volleyball_frame,
+)
+from src.lw.volleyball_ext import (  # [lw]
+    VolleyballSpikeExtMixin,
+    recover_volleyball_service,
+    reset_volleyball_service_recovery,
+)
 from src.lw.volleyball_weekly import VolleyballWeeklyMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
@@ -26,7 +34,11 @@ class VolleyballMatchState(StrEnum):
 
 
 class VolleyballTask(
-    VolleyballWeeklyMixin, VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask
+    VolleyballDiagnosticsMixin,
+    VolleyballWeeklyMixin,
+    VolleyballSpikeExtMixin,
+    NTEOneTimeTask,
+    BaseNTETask,
 ):  # [lw]
     CONF_MODE = "模式"
     CONF_SERVE_DELAY = "发球等待时间"
@@ -113,6 +125,8 @@ class VolleyballTask(
                 self.CONF_RALLY_KEY_MODE: self.RALLY_KEY_MODE_ALTERNATE,
                 self.CONF_POSITION_ADJUST: self.DEFAULT_POSITION_ADJUST,
                 self.CONF_POSITION_ADJUST_INTERVAL: self.DEFAULT_POSITION_ADJUST_INTERVAL,
+                self.CONF_DIAGNOSTICS: True,  # [lw] Bounded evidence for serve/spike failures.
+                self.CONF_NR_LABEL: "未标注",  # [lw]
             }
         )
         self.config_description.update(
@@ -121,6 +135,10 @@ class VolleyballTask(
                 self.CONF_MODE: "自动周赛: 从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
                 "适配图示7人选人布局, 晋级提示自动关闭并进入冠军赛; 入口及最终结算待补充",
+                self.CONF_DIAGNOSTICS: "保存发球和扣球前后截图及时间记录到logs/volleyball; "
+                "每50毫秒最多采样一次, 每次运行最多3000组, 不保存底部UID区域; 排查后可关闭",
+                self.CONF_NR_LABEL: "手动标注本次游戏NR设置, 不会自动检测或修改画质; "
+                "分别开启和关闭NR各运行一场便于比较",
                 self.CONF_SERVE_DELAY: "抛球后等待多久再按发球键, 可设置0.5到5.0秒, 默认2.5秒. 运行中修改会在下一次发球时生效",
                 self.CONF_PLAY_INTERVAL: "普通回合 J/K 的最短按键间隔, 可设置0.1到2.0秒, 默认0.5秒. 运行中修改会在下一次按键时生效",
                 self.CONF_RALLY_KEY_MODE: "普通接球/进攻阶段可选择 J/K 交替、全部使用 J 或全部使用 K. 单键模式保持原按键频率, 不影响发球和蓝色扣球",
@@ -137,6 +155,10 @@ class VolleyballTask(
                 self.CONF_RALLY_KEY_MODE: {
                     "type": "drop_down",
                     "options": self.RALLY_KEY_MODES,
+                },
+                self.CONF_NR_LABEL: {  # [lw]
+                    "type": "drop_down",
+                    "options": ["未标注", "开启", "关闭"],
                 },
             }
         )
@@ -184,12 +206,15 @@ class VolleyballTask(
     def run(self):
         super().run()
         try:
+            self.lw_start_volleyball_diagnostics()  # [lw]
             self.do_run()
         except TaskDisabledException:
             raise
         except Exception as e:
             self.log_error("VolleyballTask error", e)
             raise
+        finally:
+            self.lw_stop_volleyball_diagnostics()  # [lw]
 
     def do_run(self):
         self.lw_reset_weekly_flow()  # [lw]
@@ -219,6 +244,7 @@ class VolleyballTask(
         while True:
             now = time.monotonic()
             match_state = self.get_match_state()
+            record_volleyball_frame(self)  # [lw]
             if match_state is None:
                 if self.should_handle_match_end(now) and self.handle_match_end():
                     match_started = False
@@ -346,6 +372,7 @@ class VolleyballTask(
         else:
             self._service_k_due_at = None
             self.log_warning("volleyball input rejected: service J; service K not scheduled")
+        record_volleyball_frame(self, "service_j", sent=bool(sent), due=self._service_k_due_at)  # [lw]
         return True
 
     def handle_service_unknown(self, now):
@@ -383,6 +410,7 @@ class VolleyballTask(
                 self.log_info(f"volleyball input: service K; {elapsed:.3f}s after service J")
             else:
                 self.log_warning("volleyball input rejected: service K")
+            record_volleyball_frame(self, "service_k", sent=bool(sent), elapsed=elapsed)  # [lw]
         return True
 
     def get_serve_delay(self):
@@ -444,9 +472,11 @@ class VolleyballTask(
         elapsed = now - self._service_phase_started_at
         if elapsed >= self.SERVICE_PHASE_WARNING_SECONDS and not self._service_phase_warning_logged:
             self._service_phase_warning_logged = True
-            self.log_warning("serve UI has not cleared; continuing recognition without duplicate input")
+            self.log_warning("serve UI has not cleared; attempting one bounded recovery")
+        recover_volleyball_service(self, now)  # [lw] Only called after a positive service HUD.
 
     def reset_service_phase(self):
+        reset_volleyball_service_recovery(self)  # [lw]
         self._service_phase_active = False
         self._service_phase_started_at = 0.0
         self._service_phase_warning_logged = False
@@ -483,6 +513,7 @@ class VolleyballTask(
                 ):
                     # [lw] Identify ordinary rally inputs separately from spike inputs in logs.
                     self.log_info(f"volleyball input: rally {rally_key.upper()}")
+                    record_volleyball_frame(self, "rally_key", key=rally_key)  # [lw]
                     key, switch_key = ("j" if switch_key else "k"), not switch_key
                 if position_adjust_enabled:
                     position_key = self._position_adjust_key

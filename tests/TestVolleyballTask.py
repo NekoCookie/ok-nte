@@ -870,7 +870,7 @@ class TestVolleyballTask(unittest.TestCase):
         self.assertEqual(task._service_rally_frame_count, 1)
         task.send_key.assert_not_called()
 
-    def test_service_phase_only_warns_when_it_remains_visible(self):
+    def test_stalled_service_retries_once_then_stops_if_still_visible(self):
         class ServiceTask:
             SERVICE_PHASE_WARNING_SECONDS = VolleyballTask.SERVICE_PHASE_WARNING_SECONDS
 
@@ -885,6 +885,7 @@ class TestVolleyballTask(unittest.TestCase):
                 self.log_info = Mock()
                 self.log_warning = Mock()
                 self.send_key = Mock()
+                self.get_serve_delay = Mock(return_value=2.5)
                 self.sleep = Mock()
 
             check_service_phase_timeout = VolleyballTask.check_service_phase_timeout
@@ -900,10 +901,15 @@ class TestVolleyballTask(unittest.TestCase):
         ):
             self.assertTrue(VolleyballTask.handle_service(task))
 
-        task.send_key.assert_not_called()
-        task.log_warning.assert_called_once_with(
-            "serve UI has not cleared; continuing recognition without duplicate input"
-        )
+        task.send_key.assert_called_once_with("j")
+        self.assertEqual(task._service_k_due_at, 12.5)
+        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=12.5):
+            self.assertTrue(VolleyballTask.handle_service(task))
+        self.assertEqual(task.send_key.call_args_list, [call("j"), call("k")])
+        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=20.0):
+            with self.assertRaises(RuntimeError):
+                VolleyballTask.handle_service(task)
+        self.assertEqual(task.send_key.call_count, 2)
 
     def test_play_once_runs_rally_and_position_inputs_on_independent_intervals(self):
         class PlayTask:
