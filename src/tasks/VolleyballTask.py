@@ -5,6 +5,7 @@ from enum import StrEnum
 from ok import TaskDisabledException
 
 from src.lw.volleyball_ext import VolleyballSpikeExtMixin  # [lw]
+from src.lw.volleyball_weekly import VolleyballWeeklyMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.trigger.SkipDialogTask import SkipDialogTask
@@ -24,7 +25,9 @@ class VolleyballMatchState(StrEnum):
     UNKNOWN = "unknown"
 
 
-class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
+class VolleyballTask(
+    VolleyballWeeklyMixin, VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask
+):  # [lw]
     CONF_MODE = "模式"
     CONF_SERVE_DELAY = "发球等待时间"
     CONF_PLAY_INTERVAL = "普通回合按键间隔"
@@ -34,7 +37,7 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
     MODE_EXP = "刷经验"
     MODE_AUTO = "自动闯关"
     MODE_SUP = "辅助扣发球"
-    MODES = [MODE_EXP, MODE_AUTO]
+    MODES = [MODE_EXP, MODE_AUTO, VolleyballWeeklyMixin.MODE_WEEKLY]  # [lw]
     RALLY_KEY_MODE_ALTERNATE = "J/K交替"
     RALLY_KEY_MODE_J = "仅J"
     RALLY_KEY_MODE_K = "仅K"
@@ -114,6 +117,10 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
         )
         self.config_description.update(
             {
+                # [lw] Weekly navigation starts at the supplied middle-of-event screens.
+                self.CONF_MODE: "自动周赛: 从小组赛准备页、选人页或比赛中启动, "
+                "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
+                "目前适配图示7人选人布局, 入口、晋级及最终结算页面待补充",
                 self.CONF_SERVE_DELAY: "抛球后等待多久再按发球键, 可设置0.5到5.0秒, 默认2.5秒. 运行中修改会在下一次发球时生效",
                 self.CONF_PLAY_INTERVAL: "普通回合 J/K 的最短按键间隔, 可设置0.1到2.0秒, 默认0.5秒. 运行中修改会在下一次按键时生效",
                 self.CONF_RALLY_KEY_MODE: "普通接球/进攻阶段可选择 J/K 交替、全部使用 J 或全部使用 K. 单键模式保持原按键频率, 不影响发球和蓝色扣球",
@@ -133,7 +140,11 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
                 },
             }
         )
-        self.instructions = INST if self.is_chinese() else EN_INST
+        self.instructions = (  # [lw]
+            "普通模式进入比赛后启动; 自动周赛可从小组赛准备页或比赛中启动"
+            if self.is_chinese()
+            else "Start in a match; weekly mode also supports the group-stage preparation screen"
+        )
         self.sleep_check_interval = 0.2
         self.match_count = 0
         self.win_count = 0
@@ -181,6 +192,7 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
             raise
 
     def do_run(self):
+        self.lw_reset_weekly_flow()  # [lw]
         self.match_count = 0
         self.win_count = 0
         self.loss_count = 0
@@ -211,9 +223,18 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
                 if self.should_handle_match_end(now) and self.handle_match_end():
                     match_started = False
                     self.reset_match_state()
+                    # [lw] Resets must not remove the OCR interval while advancing weekly menus.
+                    self._last_match_end_check_at = time.monotonic()
                     self.sleep(self.MATCH_RECOGNITION_INTERVAL)
                     continue
 
+                # [lw] Weekly menus/loading must not consume generic skip or pending serve input.
+                if (
+                    self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY
+                    and self.lw_weekly_menu_active()
+                ):
+                    self.sleep(self.MATCH_RECOGNITION_INTERVAL)
+                    continue
                 skip_task.check_skip()
                 self.handle_service(is_service=False)
                 self.mark_match_state_unknown(now)
@@ -223,6 +244,9 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
             if not match_started:
                 self.begin_match()
                 match_started = True
+            # [lw] A confirmed match HUD completes weekly start/loading and resets menu retries.
+            if self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY:
+                self.lw_weekly_match_running()
             self.mark_match_state(match_state)
 
             if match_state == VolleyballMatchState.SERVICE:
@@ -446,7 +470,7 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
 
     def play_once(self, key, switch_key):
         match self.config.get(self.CONF_MODE):
-            case self.MODE_EXP | self.MODE_AUTO:
+            case self.MODE_EXP | self.MODE_AUTO | VolleyballWeeklyMixin.MODE_WEEKLY:  # [lw]
                 position_adjust_enabled = self.config.get(
                     self.CONF_POSITION_ADJUST,
                     self.DEFAULT_POSITION_ADJUST,
@@ -488,6 +512,9 @@ class VolleyballTask(VolleyballSpikeExtMixin, NTEOneTimeTask, BaseNTETask):  # [
                 return alternating_key
 
     def handle_match_end(self):
+        # [lw] Weekly pages share the existing throttled non-match recognition path.
+        if self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY:
+            return self.lw_handle_weekly_flow()
         match self.config.get(self.CONF_MODE):
             case self.MODE_EXP:
                 if not (restart_box := self.get_match_end_button(next_level=False)):

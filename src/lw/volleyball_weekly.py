@@ -1,0 +1,249 @@
+"""[lw] Weekly volleyball menus, sharing the existing match input loop."""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+from enum import StrEnum
+
+from ok import Box
+
+
+class WeeklyPage(StrEnum):
+    UNKNOWN = "unknown"
+    RESULT = "result"
+    PREPARATION = "preparation"
+    PICKER = "picker"
+
+
+class WeeklyAction(StrEnum):
+    CONTINUE = "continue"
+    OPEN = "open"
+    MAIN = "main"
+    TEAMMATE = "teammate"
+    CLOSE = "close"
+    START = "start"
+
+
+@dataclass(frozen=True)
+class WeeklyScreen:
+    page: WeeklyPage
+    button: Box | None = None
+    # None means unreadable; an empty string is a positively recognized empty slot.
+    slots: tuple[str | None, str | None] = (None, None)
+    main_role: str | None = None
+    teammate_role: str | None = None
+    unexpected_role: bool = False
+    grid_valid: bool = False
+
+
+def weekly_text(box: Box) -> str:
+    return re.sub(r"\s+", "", box.name or "").translate(
+        str.maketrans("殘選擇賽員隊繼續組", "残选择赛员队继续组")
+    )
+
+
+def weekly_slot(texts: list[Box]) -> str | None:
+    names = {weekly_text(box) for box in texts if weekly_text(box)}
+    if len(names) != 1:
+        return None
+    name = names.pop()
+    return "" if name == "选择球员" else name
+
+
+class VolleyballWeeklyMixin:
+    MODE_WEEKLY = "自动周赛"
+    WEEKLY_MAIN = "残虹"
+    WEEKLY_TEAMMATE = "薄荷"
+    WEEKLY_RETRY_SECONDS = 2.0
+    WEEKLY_MAX_ATTEMPTS = 3
+    WEEKLY_TIMEOUT_SECONDS = 45.0
+    WEEKLY_ACTIONS_ROI = (0.02, 0.78, 0.26, 0.96)
+    WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.14)
+    WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.91)
+    WEEKLY_SLOT_ROIS = ((0.22, 0.723, 0.325, 0.767), (0.33, 0.723, 0.43, 0.767))
+    WEEKLY_PICKER_ROI = (0.555, 0.095, 0.842, 0.61)
+    # Supplied seven-player layout: Canhong is row 2 / column 3, Mint row 1 / column 2.
+    WEEKLY_MAIN_ROI = (0.74, 0.32, 0.83, 0.455)
+    WEEKLY_TEAMMATE_ROI = (0.653, 0.165, 0.738, 0.301)
+    WEEKLY_SLOT_CLICK_ROIS = ((0.225, 0.558, 0.323, 0.72), (0.33, 0.558, 0.427, 0.72))
+    WEEKLY_DISMISS_ROI = (0.46, 0.55, 0.52, 0.61)
+    WEEKLY_LEVEL_RE = re.compile(r"^L[vV][.·]?[0-9]+$", re.IGNORECASE)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lw_reset_weekly_flow()
+
+    def lw_reset_weekly_flow(self):
+        self._lw_weekly_roles_verified = False
+        self._lw_weekly_action: WeeklyAction | None = None
+        self._lw_weekly_attempts = 0
+        self._lw_weekly_last_click_at = None
+        self._lw_weekly_progress_at = time.monotonic()
+        self._lw_weekly_in_match = False
+
+    def lw_weekly_match_running(self):
+        self.lw_reset_weekly_flow()
+        self._lw_weekly_in_match = True
+
+    def lw_weekly_menu_active(self) -> bool:
+        return not self._lw_weekly_in_match
+
+    def lw_weekly_ocr(self, roi) -> list[Box]:
+        return self.ocr(box=self.box_of_screen(*roi), threshold=0.75)
+
+    def lw_read_weekly_screen(self) -> WeeklyScreen:
+        actions = self.lw_weekly_ocr(self.WEEKLY_ACTIONS_ROI)
+        if button := next((b for b in actions if weekly_text(b) == "继续比赛"), None):
+            return WeeklyScreen(WeeklyPage.RESULT, button=button)
+
+        titles = self.lw_weekly_ocr(self.WEEKLY_TITLE_ROI)
+        if not any("小组赛排名" in weekly_text(b) for b in titles):
+            return WeeklyScreen(WeeklyPage.UNKNOWN)
+        starts = self.lw_weekly_ocr(self.WEEKLY_START_ROI)
+        start = next((b for b in starts if weekly_text(b) == "开始比赛"), None)
+        if start is None:
+            return WeeklyScreen(WeeklyPage.UNKNOWN)
+
+        slots = tuple(weekly_slot(self.lw_weekly_ocr(roi)) for roi in self.WEEKLY_SLOT_ROIS)
+        picker = self.lw_weekly_ocr(self.WEEKLY_PICKER_ROI)
+        levels = [b for b in picker if self.WEEKLY_LEVEL_RE.fullmatch(weekly_text(b))]
+        roles = {"主控", "队友"}
+        picker_title = any(weekly_text(b) == "选择参赛球员" for b in picker)
+        if not picker_title and (levels or any(weekly_text(b) in roles for b in picker)):
+            # An unreadable picker header must not expose the start button behind the panel.
+            return WeeklyScreen(WeeklyPage.UNKNOWN)
+        if not picker_title:
+            return WeeklyScreen(WeeklyPage.PREPARATION, button=start, slots=slots)
+
+        main_box = self.box_of_screen(*self.WEEKLY_MAIN_ROI)
+        team_box = self.box_of_screen(*self.WEEKLY_TEAMMATE_ROI)
+
+        def inside(text: Box, region: Box) -> bool:
+            x, y = text.x + text.width / 2, text.y + text.height / 2
+            return (
+                region.x <= x <= region.x + region.width
+                and region.y <= y <= region.y + region.height
+            )
+
+        main_tags = [
+            weekly_text(b) for b in picker if weekly_text(b) in roles and inside(b, main_box)
+        ]
+        team_tags = [
+            weekly_text(b) for b in picker if weekly_text(b) in roles and inside(b, team_box)
+        ]
+        unexpected = any(
+            weekly_text(b) in roles and not inside(b, main_box) and not inside(b, team_box)
+            for b in picker
+        )
+        # The two target avatars must have readable level labels before coordinate selection.
+        main_level = self.box_of_screen(0.74, 0.43, 0.83, 0.46)
+        team_level = self.box_of_screen(0.653, 0.275, 0.738, 0.308)
+        grid_valid = (
+            len(levels) == 7
+            and any(inside(b, main_level) for b in levels)
+            and any(inside(b, team_level) for b in levels)
+        )
+        return WeeklyScreen(
+            WeeklyPage.PICKER,
+            slots=slots,
+            main_role=main_tags[0] if len(main_tags) == 1 else None,
+            teammate_role=team_tags[0] if len(team_tags) == 1 else None,
+            unexpected_role=unexpected,
+            grid_valid=grid_valid,
+        )
+
+    def lw_weekly_click(self, action: WeeklyAction, box: Box, now: float, won=None):
+        if self._lw_weekly_last_click_at is not None:
+            elapsed = now - self._lw_weekly_last_click_at
+            if elapsed < 0.6 or (
+                action == self._lw_weekly_action and elapsed < self.WEEKLY_RETRY_SECONDS
+            ):
+                return
+        if action != self._lw_weekly_action:
+            self._lw_weekly_action = action
+            self._lw_weekly_attempts = 0
+            self._lw_weekly_progress_at = now
+        if self._lw_weekly_attempts >= self.WEEKLY_MAX_ATTEMPTS:
+            raise RuntimeError("周赛页面点击后未变化, 已停止; 请检查当前页面后重新启动")
+        self._lw_weekly_attempts += 1
+        # Rejected attempts are also limited when the window cannot accept input.
+        self._lw_weekly_last_click_at = now
+        if action == WeeklyAction.CONTINUE:
+            self.click_match_end_button(box, won)
+        else:
+            self.operate_click(box, after_sleep=0.2)
+
+    def lw_handle_weekly_flow(self) -> bool:
+        screen = self.lw_read_weekly_screen()
+        now = time.monotonic()
+        if now - self._lw_weekly_progress_at >= self.WEEKLY_TIMEOUT_SECONDS:
+            raise RuntimeError(
+                "周赛页面或选人结果识别超时, 已停止; 请从小组赛准备页或比赛中启动, "
+                "未提供的晋级及最终结算页面需后续补充"
+            )
+        if screen.page == WeeklyPage.UNKNOWN:
+            return not self._lw_weekly_in_match
+
+        self._lw_weekly_in_match = False
+        self.reset_match_state()
+        if screen.page == WeeklyPage.RESULT:
+            self._lw_weekly_roles_verified = False
+            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 继续比赛")
+            self.lw_weekly_click(
+                WeeklyAction.CONTINUE, screen.button, now, self.get_match_outcome()
+            )
+            return True
+
+        if None in screen.slots:
+            return True
+        occupied = [name for name in screen.slots if name]
+        if any(name not in {self.WEEKLY_MAIN, self.WEEKLY_TEAMMATE} for name in occupied):
+            raise RuntimeError("周赛球员不符合预期, 已停止; 请清空阵容, 按残虹主控、薄荷队友重新选择")
+        if len(occupied) != len(set(occupied)) or occupied == [self.WEEKLY_TEAMMATE]:
+            raise RuntimeError("周赛需要先选残虹作为主控, 再选薄荷作为队友; 请清空阵容后重试")
+
+        ready = set(occupied) == {self.WEEKLY_MAIN, self.WEEKLY_TEAMMATE}
+        if screen.page == WeeklyPage.PREPARATION:
+            if ready and self._lw_weekly_roles_verified:
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 开始比赛")
+                self.lw_weekly_click(WeeklyAction.START, screen.button, now)
+            else:
+                self._lw_weekly_roles_verified = False
+                index = (
+                    screen.slots.index("")
+                    if "" in screen.slots
+                    else screen.slots.index(self.WEEKLY_MAIN)
+                )
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 选择参赛球员")
+                self.lw_weekly_click(
+                    WeeklyAction.OPEN, self.box_of_screen(*self.WEEKLY_SLOT_CLICK_ROIS[index]), now
+                )
+            return True
+
+        if (
+            screen.unexpected_role
+            or screen.main_role == "队友"
+            or screen.teammate_role == "主控"
+        ):
+            raise RuntimeError("周赛主控或队友不符合预期, 已停止; 请先选残虹, 再选薄荷")
+        if ready:
+            if screen.main_role == "主控" and screen.teammate_role == "队友":
+                self._lw_weekly_roles_verified = True
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 阵容已确认")
+                self.lw_weekly_click(
+                    WeeklyAction.CLOSE, self.box_of_screen(*self.WEEKLY_DISMISS_ROI), now
+                )
+        elif screen.grid_valid:
+            if not occupied and screen.main_role is None and screen.teammate_role is None:
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 选择残虹主控")
+                self.lw_weekly_click(
+                    WeeklyAction.MAIN, self.box_of_screen(*self.WEEKLY_MAIN_ROI), now
+                )
+            elif occupied == [self.WEEKLY_MAIN] and screen.main_role == "主控":
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 选择薄荷队友")
+                self.lw_weekly_click(
+                    WeeklyAction.TEAMMATE, self.box_of_screen(*self.WEEKLY_TEAMMATE_ROI), now
+                )
+        return True

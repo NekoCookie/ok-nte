@@ -1,0 +1,293 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from ok import Box
+
+from src.lw.volleyball_weekly import (
+    VolleyballWeeklyMixin,
+    WeeklyPage,
+    WeeklyScreen,
+    weekly_slot,
+)
+from src.tasks.VolleyballTask import VolleyballTask
+
+
+class WeeklyHarness(VolleyballWeeklyMixin):
+    CONF_MODE = VolleyballTask.CONF_MODE
+    INFO_LEVEL_STATUS = VolleyballTask.INFO_LEVEL_STATUS
+    INFO_MATCH_COUNT = VolleyballTask.INFO_MATCH_COUNT
+    INFO_WIN_COUNT = VolleyballTask.INFO_WIN_COUNT
+    INFO_LOSS_COUNT = VolleyballTask.INFO_LOSS_COUNT
+    click_match_end_button = VolleyballTask.click_match_end_button
+
+    def __init__(self):
+        super().__init__()
+        self.config = {self.CONF_MODE: self.MODE_WEEKLY}
+        self.match_count = self.win_count = self.loss_count = 0
+        self._match_result_recorded = False
+        self.operate_click = Mock(return_value=True)
+        self.info_set = Mock()
+        self.reset_match_state = Mock()
+        self.get_match_outcome = Mock(return_value=True)
+        self.screen = WeeklyScreen(WeeklyPage.UNKNOWN)
+        self.texts = {}
+        self.ocr = Mock(side_effect=lambda box, **kwargs: self.texts.get(box.name, []))
+
+    def box_of_screen(self, *roi):
+        x, y, x2, y2 = roi
+        return Box(x * 1920, y * 1080, to_x=x2 * 1920, to_y=y2 * 1080, name=roi)
+
+    def lw_read_weekly_screen(self):
+        return self.screen
+
+
+class TestVolleyballWeekly(unittest.TestCase):
+    def setUp(self):
+        self.clock = patch("src.lw.volleyball_weekly.time.monotonic", return_value=0)
+        self.now = self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.task = WeeklyHarness()
+        self.button = Box(870, 950, 160, 30, name="开始比赛")
+
+    def tick(self, screen, now):
+        self.task.screen = screen
+        self.now.return_value = now
+        return VolleyballTask.handle_match_end(self.task)
+
+    def picker(self, slots=("", ""), **kwargs):
+        return WeeklyScreen(WeeklyPage.PICKER, slots=slots, grid_valid=True, **kwargs)
+
+    def preparation(self, slots=("", "")):
+        return WeeklyScreen(WeeklyPage.PREPARATION, slots=slots, button=self.button)
+
+    def test_selects_main_then_teammate_and_only_starts_after_role_verification(self):
+        self.tick(self.preparation(), 0)
+        self.tick(self.picker(), 1)
+        self.tick(self.picker(("残虹", ""), main_role="主控"), 2)
+        # UI slot order differs from selection order; role labels decide the identity.
+        self.tick(self.picker(("薄荷", "残虹"), main_role="主控", teammate_role="队友"), 3)
+        self.tick(self.preparation(("薄荷", "残虹")), 4)
+        boxes = [call.args[0] for call in self.task.operate_click.call_args_list]
+        self.assertEqual(boxes, [
+            self.task.box_of_screen(*self.task.WEEKLY_SLOT_CLICK_ROIS[0]),
+            self.task.box_of_screen(*self.task.WEEKLY_MAIN_ROI),
+            self.task.box_of_screen(*self.task.WEEKLY_TEAMMATE_ROI),
+            self.task.box_of_screen(*self.task.WEEKLY_DISMISS_ROI),
+            self.button,
+        ])
+        self.assertEqual(self.task.match_count, 0)
+
+    def test_prefilled_lineup_is_verified_and_reused_without_reselecting(self):
+        self.tick(self.preparation(("薄荷", "残虹")), 0)
+        self.tick(self.picker(("薄荷", "残虹"), main_role="主控", teammate_role="队友"), 1)
+        self.tick(self.preparation(("薄荷", "残虹")), 2)
+        boxes = [call.args[0] for call in self.task.operate_click.call_args_list]
+        self.assertEqual(boxes, [
+            self.task.box_of_screen(*self.task.WEEKLY_SLOT_CLICK_ROIS[1]),
+            self.task.box_of_screen(*self.task.WEEKLY_DISMISS_ROI),
+            self.button,
+        ])
+
+    def test_result_retries_count_once_and_new_match_can_count_again(self):
+        result = WeeklyScreen(WeeklyPage.RESULT, button=Box(100, 890, 180, 40))
+        self.tick(result, 0)
+        self.tick(result, 0.5)
+        self.tick(result, 2)
+        self.assertEqual(self.task.match_count, 1)
+        self.assertEqual(self.task.win_count, 1)
+        self.assertEqual(self.task.operate_click.call_count, 2)
+        self.task.lw_weekly_match_running()
+        self.task._match_result_recorded = False  # Existing begin_match contract.
+        self.task.get_match_outcome.return_value = False
+        self.tick(result, 3)
+        self.assertEqual(
+            (self.task.match_count, self.task.win_count, self.task.loss_count), (2, 1, 1)
+        )
+
+    def test_unreadable_result_title_does_not_block_continue_or_guess_outcome(self):
+        self.task.get_match_outcome.return_value = None
+        self.tick(WeeklyScreen(WeeklyPage.RESULT, button=self.button), 0)
+        self.assertEqual(
+            (self.task.match_count, self.task.win_count, self.task.loss_count), (1, 0, 0)
+        )
+        self.task.operate_click.assert_called_once()
+
+    def test_missing_identity_or_unreadable_slot_never_selects_or_starts(self):
+        screens = [
+            self.picker(("残虹", "")),
+            self.picker(("薄荷", "残虹"), main_role="主控"),
+            self.preparation((None, "残虹")),
+            WeeklyScreen(WeeklyPage.PICKER, slots=("", ""), grid_valid=False),
+        ]
+        for index, screen in enumerate(screens):
+            with self.subTest(screen=screen):
+                self.tick(screen, index)
+                self.task.operate_click.assert_not_called()
+
+    def test_wrong_players_or_roles_stop_before_any_input(self):
+        screens = [
+            self.preparation(("薄荷", "")),
+            self.preparation(("残虹", "残虹")),
+            self.preparation(("残虹", "其他球员")),
+            self.picker(("残虹", "薄荷"), main_role="队友", teammate_role="主控"),
+            self.picker(("", ""), unexpected_role=True),
+        ]
+        for screen in screens:
+            with self.subTest(screen=screen), self.assertRaises(RuntimeError):
+                self.tick(screen, 0)
+            self.task.operate_click.assert_not_called()
+
+    def test_rejected_selection_does_not_advance_to_teammate(self):
+        self.task.operate_click.return_value = False
+        self.tick(self.picker(), 0)
+        self.tick(self.picker(), 0.5)
+        self.tick(self.picker(), 2)
+        self.assertEqual(self.task.operate_click.call_count, 2)
+        for call in self.task.operate_click.call_args_list:
+            self.assertEqual(call.args[0], self.task.box_of_screen(*self.task.WEEKLY_MAIN_ROI))
+        self.assertFalse(self.task._lw_weekly_roles_verified)
+
+    def test_stuck_continue_selection_and_start_have_bounded_retries(self):
+        for screen in (
+            WeeklyScreen(WeeklyPage.RESULT, button=self.button),
+            self.picker(),
+            self.preparation(("薄荷", "残虹")),
+        ):
+            with self.subTest(page=screen.page):
+                self.now.return_value = 0
+                self.task.lw_reset_weekly_flow()
+                self.task._lw_weekly_roles_verified = True
+                self.task.operate_click.reset_mock()
+                for now in (0, 2, 4):
+                    self.tick(screen, now)
+                with self.assertRaises(RuntimeError):
+                    self.tick(screen, 6)
+                self.assertEqual(self.task.operate_click.call_count, 3)
+
+    def test_loading_is_consumed_without_input_and_unsupported_page_times_out(self):
+        self.tick(self.preparation(), 0)
+        self.task.operate_click.reset_mock()
+        self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 2))
+        self.task.operate_click.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 45)
+
+    def test_match_hud_resets_loading_timeout_and_unknown_frame_preserves_match_controller(self):
+        self.tick(self.preparation(), 0)
+        self.now.return_value = 40
+        self.task.lw_weekly_match_running()
+        self.assertFalse(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 60))
+        self.assertIsNone(self.task._lw_weekly_action)
+        self.assertFalse(self.task._lw_weekly_roles_verified)
+
+    def test_menu_polling_keeps_ocr_throttled_and_cancels_other_input(self):
+        class StopLoop(Exception):
+            pass
+
+        task = self.task
+        task.MATCH_RECOGNITION_INTERVAL = VolleyballTask.MATCH_RECOGNITION_INTERVAL
+        task.MATCH_END_CHECK_INTERVAL_SECONDS = VolleyballTask.MATCH_END_CHECK_INTERVAL_SECONDS
+        task.should_handle_match_end = VolleyballTask.should_handle_match_end.__get__(task)
+        task.handle_match_end = VolleyballTask.handle_match_end.__get__(task)
+        task.get_match_state = Mock(return_value=None)
+        skip = Mock()
+        task.get_task_by_class = Mock(return_value=skip)
+        task.handle_service = Mock()
+        task.mark_match_state_unknown = Mock()
+        task._last_match_end_check_at = -1
+        task.reset_match_state.side_effect = lambda: setattr(task, "_last_match_end_check_at", 0)
+        task.lw_read_weekly_screen = Mock(return_value=self.preparation())
+
+        def sleep(_):
+            self.now.return_value += 0.02
+            if self.now.return_value > 0.55:
+                raise StopLoop()
+
+        task.sleep = Mock(side_effect=sleep)
+        with self.assertRaises(StopLoop):
+            VolleyballTask.auto_play(task)
+        self.assertEqual(task.lw_read_weekly_screen.call_count, 2)
+        task.operate_click.assert_called_once()
+        task.handle_service.assert_not_called()
+        skip.check_skip.assert_not_called()
+
+    def test_weekly_mode_uses_existing_rally_keys_and_intervals(self):
+        task = object.__new__(VolleyballTask)
+        task.config = {task.CONF_MODE: task.MODE_WEEKLY, task.CONF_POSITION_ADJUST: False}
+        task.get_play_interval = Mock(return_value=0.3)
+        task.get_rally_key = Mock(return_value="j")
+        task.send_key = Mock(return_value=True)
+        task.log_info = Mock()
+        self.assertEqual(task.play_once("j", False), ("k", True))
+        task.send_key.assert_called_once_with("j", interval=0.3, action_name="volleyball_rally")
+
+    def test_slot_parser_distinguishes_empty_unknown_and_traditional_names(self):
+        def text(name):
+            return Box(0, 0, 30, 20, name=name)
+
+        self.assertEqual(weekly_slot([text("選擇球員")]), "")
+        self.assertEqual(weekly_slot([text("殘 虹")]), "残虹")
+        self.assertIsNone(weekly_slot([]))
+        self.assertIsNone(weekly_slot([text("残虹"), text("薄荷")]))
+
+    def prepare_ocr(self):
+        self.task.texts[self.task.WEEKLY_TITLE_ROI] = [Box(0, 0, 50, 20, name="小组赛排名")]
+        self.task.texts[self.task.WEEKLY_START_ROI] = [self.button]
+        for roi in self.task.WEEKLY_SLOT_ROIS:
+            self.task.texts[roi] = [Box(0, 0, 60, 20, name="选择球员")]
+
+    def test_ocr_requires_preparation_title_and_start_button_before_opening_slots(self):
+        self.prepare_ocr()
+        self.assertEqual(VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).slots, ("", ""))
+        for roi in (self.task.WEEKLY_TITLE_ROI, self.task.WEEKLY_START_ROI):
+            removed = self.task.texts.pop(roi)
+            self.assertEqual(
+                VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+            )
+            self.task.texts[roi] = removed
+
+    def test_ocr_result_requires_continue_action_and_not_win_title(self):
+        self.task.texts[self.task.WEEKLY_ACTIONS_ROI] = [Box(0, 0, 50, 20, name="WIN")]
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+        self.task.texts[self.task.WEEKLY_ACTIONS_ROI] = [Box(0, 0, 50, 20, name="繼續比賽")]
+        # Traditional result text is handled along with the supplied simplified UI.
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.RESULT
+        )
+
+    def test_unreadable_picker_header_cannot_expose_start_behind_panel(self):
+        self.prepare_ocr()
+        self.task.texts[self.task.WEEKLY_PICKER_ROI] = [Box(1300, 350, 40, 20, name="主控")]
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+
+    def test_ocr_checks_role_positions_and_target_level_anchors(self):
+        self.prepare_ocr()
+
+        def at(name, x, y):
+            return Box(x * 1920, y * 1080, 35, 15, name=name)
+
+        picker = [at("选择参赛球员", 0.565, 0.105)]
+        for y in (0.28, 0.435):
+            for x in (0.59, 0.68, 0.77):
+                picker.append(at("Lv.20", x, y))
+        picker.append(at("Lv.19", 0.59, 0.586))
+        picker.extend([at("主控", 0.745, 0.326), at("队友", 0.658, 0.18)])
+        self.task.texts[self.task.WEEKLY_PICKER_ROI] = picker
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual((screen.page, screen.main_role, screen.teammate_role), (
+            WeeklyPage.PICKER, "主控", "队友"
+        ))
+        self.assertTrue(screen.grid_valid)
+        self.assertFalse(screen.unexpected_role)
+        picker.append(at("主控", 0.58, 0.326))
+        self.assertTrue(VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).unexpected_role)
+        picker.pop(1)  # An unrecognized/missing player layout cannot use coordinate selection.
+        self.assertFalse(VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).grid_valid)
+
+
+if __name__ == "__main__":
+    unittest.main()

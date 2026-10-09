@@ -533,8 +533,10 @@ class TestVolleyballTask(unittest.TestCase):
 
         class RecognitionTask:
             MATCH_RECOGNITION_INTERVAL = VolleyballTask.MATCH_RECOGNITION_INTERVAL
+            CONF_MODE = VolleyballTask.CONF_MODE
 
             def __init__(self):
+                self.config = {self.CONF_MODE: VolleyballTask.MODE_EXP}
                 self.get_task_by_class = Mock(return_value=Mock())
                 self.get_match_state = Mock(return_value=VolleyballMatchState.SPIKE_CANDIDATE)
                 self.begin_match = Mock()
@@ -1103,11 +1105,13 @@ class TestVolleyballTask(unittest.TestCase):
 
         class RecognitionTask:
             MATCH_RECOGNITION_INTERVAL = VolleyballTask.MATCH_RECOGNITION_INTERVAL
+            CONF_MODE = VolleyballTask.CONF_MODE
             MATCH_STATE_LABELS = VolleyballTask.MATCH_STATE_LABELS
             UNKNOWN_STATE_WARNING_SECONDS = VolleyballTask.UNKNOWN_STATE_WARNING_SECONDS
             INFO_LEVEL_STATUS = VolleyballTask.INFO_LEVEL_STATUS
 
             def __init__(self):
+                self.config = {self.CONF_MODE: VolleyballTask.MODE_EXP}
                 self._match_state = VolleyballMatchState.RALLY
                 self._unknown_state_started_at = None
                 self._unknown_state_warning_logged = False
