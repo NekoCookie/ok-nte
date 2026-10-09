@@ -13,12 +13,14 @@ from ok import Box
 class WeeklyPage(StrEnum):
     UNKNOWN = "unknown"
     RESULT = "result"
+    PROGRESSION = "progression"
     PREPARATION = "preparation"
     PICKER = "picker"
 
 
 class WeeklyAction(StrEnum):
     CONTINUE = "continue"
+    ADVANCE = "advance"
     OPEN = "open"
     MAIN = "main"
     TEAMMATE = "teammate"
@@ -102,11 +104,10 @@ class VolleyballWeeklyMixin:
         if not any("小组赛排名" in weekly_text(b) for b in titles):
             return WeeklyScreen(WeeklyPage.UNKNOWN)
         starts = self.lw_weekly_ocr(self.WEEKLY_START_ROI)
-        start = next((b for b in starts if weekly_text(b) == "开始比赛"), None)
+        start = next((b for b in starts if weekly_text(b) in {"开始比赛", "继续比赛"}), None)
         if start is None:
             return WeeklyScreen(WeeklyPage.UNKNOWN)
 
-        slots = tuple(weekly_slot(self.lw_weekly_ocr(roi)) for roi in self.WEEKLY_SLOT_ROIS)
         picker = self.lw_weekly_ocr(self.WEEKLY_PICKER_ROI)
         levels = [b for b in picker if self.WEEKLY_LEVEL_RE.fullmatch(weekly_text(b))]
         roles = {"主控", "队友"}
@@ -114,6 +115,13 @@ class VolleyballWeeklyMixin:
         if not picker_title and (levels or any(weekly_text(b) in roles for b in picker)):
             # An unreadable picker header must not expose the start button behind the panel.
             return WeeklyScreen(WeeklyPage.UNKNOWN)
+        if weekly_text(start) == "继续比赛":
+            # The central ranking action advances the tournament, not the match-result counter.
+            if picker_title:
+                return WeeklyScreen(WeeklyPage.UNKNOWN)
+            return WeeklyScreen(WeeklyPage.PROGRESSION, button=start)
+
+        slots = tuple(weekly_slot(self.lw_weekly_ocr(roi)) for roi in self.WEEKLY_SLOT_ROIS)
         if not picker_title:
             return WeeklyScreen(WeeklyPage.PREPARATION, button=start, slots=slots)
 
@@ -194,6 +202,12 @@ class VolleyballWeeklyMixin:
             self.lw_weekly_click(
                 WeeklyAction.CONTINUE, screen.button, now, self.get_match_outcome()
             )
+            return True
+
+        if screen.page == WeeklyPage.PROGRESSION:
+            self._lw_weekly_roles_verified = False
+            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 推进赛程")
+            self.lw_weekly_click(WeeklyAction.ADVANCE, screen.button, now)
             return True
 
         if None in screen.slots:

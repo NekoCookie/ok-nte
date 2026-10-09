@@ -112,6 +112,26 @@ class TestVolleyballWeekly(unittest.TestCase):
         )
         self.task.operate_click.assert_called_once()
 
+    def test_ranking_continue_advances_without_selecting_players_or_counting_a_match(self):
+        button = Box(870, 950, 160, 30, name="继续比赛")
+        self.tick(WeeklyScreen(WeeklyPage.PROGRESSION, button=button), 0)
+        self.tick(WeeklyScreen(WeeklyPage.PROGRESSION, button=button), 0.5)
+        self.tick(WeeklyScreen(WeeklyPage.PROGRESSION, button=button), 2)
+        self.assertEqual(self.task.operate_click.call_count, 2)
+        for call in self.task.operate_click.call_args_list:
+            self.assertEqual(call.args[0], button)
+        self.task.get_match_outcome.assert_not_called()
+        self.assertEqual(
+            (self.task.match_count, self.task.win_count, self.task.loss_count), (0, 0, 0)
+        )
+
+    def test_result_to_ranking_progression_does_not_count_the_same_match_again(self):
+        self.tick(WeeklyScreen(WeeklyPage.RESULT, button=Box(100, 890, 180, 40)), 0)
+        self.tick(WeeklyScreen(WeeklyPage.PROGRESSION, button=self.button), 1)
+        self.assertEqual((self.task.match_count, self.task.win_count), (1, 1))
+        self.assertEqual(self.task.operate_click.call_count, 2)
+        self.task.get_match_outcome.assert_called_once()
+
     def test_missing_identity_or_unreadable_slot_never_selects_or_starts(self):
         screens = [
             self.picker(("残虹", "")),
@@ -150,6 +170,7 @@ class TestVolleyballWeekly(unittest.TestCase):
     def test_stuck_continue_selection_and_start_have_bounded_retries(self):
         for screen in (
             WeeklyScreen(WeeklyPage.RESULT, button=self.button),
+            WeeklyScreen(WeeklyPage.PROGRESSION, button=self.button),
             self.picker(),
             self.preparation(("薄荷", "残虹")),
         ):
@@ -256,6 +277,26 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertEqual(
             VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.RESULT
         )
+
+    def test_ocr_central_continue_requires_ranking_title_and_clear_picker(self):
+        self.prepare_ocr()
+        button = Box(870, 950, 160, 30, name="继续比赛")
+        self.task.texts[self.task.WEEKLY_START_ROI] = [button]
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual(screen.page, WeeklyPage.PROGRESSION)
+        self.assertEqual(screen.button, button)
+        self.task.texts.pop(self.task.WEEKLY_TITLE_ROI)
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+        self.prepare_ocr()
+        self.task.texts[self.task.WEEKLY_START_ROI] = [button]
+        for name in ("选择参赛球员", "主控", "Lv.20"):
+            with self.subTest(overlay=name):
+                self.task.texts[self.task.WEEKLY_PICKER_ROI] = [Box(1300, 200, 40, 20, name=name)]
+                self.assertEqual(
+                    VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+                )
 
     def test_unreadable_picker_header_cannot_expose_start_behind_panel(self):
         self.prepare_ocr()
