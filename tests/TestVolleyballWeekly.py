@@ -132,6 +132,58 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertEqual(self.task.operate_click.call_count, 2)
         self.task.get_match_outcome.assert_called_once()
 
+    def test_ocr_promotion_banner_targets_top_right_close_button(self):
+        self.task.texts[self.task.WEEKLY_PROMOTION_ROI] = [
+            Box(700, 355, 390, 90, name="晋级冠军赛")
+        ]
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual(screen.page, WeeklyPage.PROMOTION)
+        self.assertEqual(screen.button, self.task.box_of_screen(*self.task.WEEKLY_CLOSE_ROI))
+        self.assertEqual(screen.slots, (None, None))
+
+    def test_promotion_close_has_bounded_retries_and_no_match_side_effects(self):
+        screen = WeeklyScreen(
+            WeeklyPage.PROMOTION,
+            button=self.task.box_of_screen(*self.task.WEEKLY_CLOSE_ROI),
+        )
+        self.task._lw_weekly_roles_verified = True
+        for now in (0, 0.5, 2, 4):
+            self.tick(screen, now)
+        self.assertEqual(self.task.operate_click.call_count, 3)
+        for call in self.task.operate_click.call_args_list:
+            self.assertEqual(call.args[0], screen.button)
+        self.task.get_match_outcome.assert_not_called()
+        self.assertEqual(
+            (self.task.match_count, self.task.win_count, self.task.loss_count), (0, 0, 0)
+        )
+        self.assertFalse(self.task._lw_weekly_roles_verified)
+        with self.assertRaises(RuntimeError):
+            self.tick(screen, 6)
+
+    def test_promotion_close_is_not_used_on_unknown_or_ranking_pages(self):
+        self.task.texts[self.task.WEEKLY_PROMOTION_ROI] = [
+            Box(700, 355, 390, 90, name="冠军赛")
+        ]
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+        self.prepare_ocr()
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.PREPARATION
+        )
+
+    def test_ranking_promotion_and_loading_do_not_double_count_or_repeat_close(self):
+        self.tick(WeeklyScreen(WeeklyPage.RESULT, button=self.button), 0)
+        self.tick(WeeklyScreen(WeeklyPage.PROGRESSION, button=self.button), 1)
+        self.tick(WeeklyScreen(
+            WeeklyPage.PROMOTION,
+            button=self.task.box_of_screen(*self.task.WEEKLY_CLOSE_ROI),
+        ), 2)
+        self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 3))
+        self.assertEqual(self.task.operate_click.call_count, 3)
+        self.assertEqual((self.task.match_count, self.task.win_count), (1, 1))
+        self.task.get_match_outcome.assert_called_once()
+
     def test_missing_identity_or_unreadable_slot_never_selects_or_starts(self):
         screens = [
             self.picker(("残虹", "")),

@@ -14,6 +14,7 @@ class WeeklyPage(StrEnum):
     UNKNOWN = "unknown"
     RESULT = "result"
     PROGRESSION = "progression"
+    PROMOTION = "promotion"
     PREPARATION = "preparation"
     PICKER = "picker"
 
@@ -21,6 +22,7 @@ class WeeklyPage(StrEnum):
 class WeeklyAction(StrEnum):
     CONTINUE = "continue"
     ADVANCE = "advance"
+    DISMISS_PROMOTION = "dismiss_promotion"
     OPEN = "open"
     MAIN = "main"
     TEAMMATE = "teammate"
@@ -42,7 +44,7 @@ class WeeklyScreen:
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組", "残选择赛员队继续组")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍", "残选择赛员队继续组晋级军")
     )
 
 
@@ -63,6 +65,8 @@ class VolleyballWeeklyMixin:
     WEEKLY_TIMEOUT_SECONDS = 45.0
     WEEKLY_ACTIONS_ROI = (0.02, 0.78, 0.26, 0.96)
     WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.14)
+    WEEKLY_PROMOTION_ROI = (0.35, 0.30, 0.575, 0.425)
+    WEEKLY_CLOSE_ROI = (0.94, 0.03, 0.972, 0.087)
     WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.91)
     WEEKLY_SLOT_ROIS = ((0.22, 0.723, 0.325, 0.767), (0.33, 0.723, 0.43, 0.767))
     WEEKLY_PICKER_ROI = (0.555, 0.095, 0.842, 0.61)
@@ -102,6 +106,12 @@ class VolleyballWeeklyMixin:
 
         titles = self.lw_weekly_ocr(self.WEEKLY_TITLE_ROI)
         if not any("小组赛排名" in weekly_text(b) for b in titles):
+            promotion = self.lw_weekly_ocr(self.WEEKLY_PROMOTION_ROI)
+            if any(weekly_text(b) == "晋级冠军赛" for b in promotion):
+                # This banner is dismissed with its top-right X, not a background click.
+                return WeeklyScreen(
+                    WeeklyPage.PROMOTION, button=self.box_of_screen(*self.WEEKLY_CLOSE_ROI)
+                )
             return WeeklyScreen(WeeklyPage.UNKNOWN)
         starts = self.lw_weekly_ocr(self.WEEKLY_START_ROI)
         start = next((b for b in starts if weekly_text(b) in {"开始比赛", "继续比赛"}), None)
@@ -189,7 +199,7 @@ class VolleyballWeeklyMixin:
         if now - self._lw_weekly_progress_at >= self.WEEKLY_TIMEOUT_SECONDS:
             raise RuntimeError(
                 "周赛页面或选人结果识别超时, 已停止; 请从小组赛准备页或比赛中启动, "
-                "未提供的晋级及最终结算页面需后续补充"
+                "未提供的冠军赛及最终结算页面需后续补充"
             )
         if screen.page == WeeklyPage.UNKNOWN:
             return not self._lw_weekly_in_match
@@ -208,6 +218,12 @@ class VolleyballWeeklyMixin:
             self._lw_weekly_roles_verified = False
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 推进赛程")
             self.lw_weekly_click(WeeklyAction.ADVANCE, screen.button, now)
+            return True
+
+        if screen.page == WeeklyPage.PROMOTION:
+            self._lw_weekly_roles_verified = False
+            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 关闭晋级冠军赛提示")
+            self.lw_weekly_click(WeeklyAction.DISMISS_PROMOTION, screen.button, now)
             return True
 
         if None in screen.slots:
