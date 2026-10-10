@@ -10,8 +10,7 @@ from src.lw.volleyball_diagnostics import (  # [lw]
 )
 from src.lw.volleyball_ext import (  # [lw]
     VolleyballSpikeExtMixin,
-    recover_volleyball_service,
-    reset_volleyball_service_recovery,
+    volleyball_hud_visible,
 )
 from src.lw.volleyball_weekly import VolleyballWeeklyMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
@@ -134,7 +133,7 @@ class VolleyballTask(
                 # [lw] Weekly navigation starts at the supplied middle-of-event screens.
                 self.CONF_MODE: "自动周赛: 从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
-                "适配图示7人选人布局, 晋级提示自动关闭并进入冠军赛; 入口及最终结算待补充",
+                "适配图示7人选人布局, 晋级提示自动关闭, 获得冠军结算后完成; 入口待补充",
                 self.CONF_DIAGNOSTICS: "保存发球和扣球前后截图及时间记录到logs/volleyball; "
                 "每50毫秒最多采样一次, 每次运行最多3000组, 不保存底部UID区域; 排查后可关闭",
                 self.CONF_NR_LABEL: "手动标注本次游戏NR设置, 不会自动检测或修改画质; "
@@ -247,6 +246,11 @@ class VolleyballTask(
             record_volleyball_frame(self)  # [lw]
             if match_state is None:
                 if self.should_handle_match_end(now) and self.handle_match_end():
+                    if (  # [lw] Weekly completion returns through the normal task lifecycle.
+                        self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY
+                        and self.lw_weekly_complete()
+                    ):
+                        return
                     match_started = False
                     self.reset_match_state()
                     # [lw] Resets must not remove the OCR interval while advancing weekly menus.
@@ -378,6 +382,10 @@ class VolleyballTask(
     def handle_service_unknown(self, now):
         if not self._service_phase_active:
             return False
+        if getattr(self, "_lw_match_hud_visible", None) is False:  # [lw]
+            self.reset_service_phase()
+            record_volleyball_frame(self, "service_cancel", reason="hud_missing")
+            return False
         # [lw] An unrecognized frame is a HUD gap, not proof that the serve phase ended.
         self._service_rally_frame_count = 0
         return self.advance_service_phase(now)
@@ -472,11 +480,10 @@ class VolleyballTask(
         elapsed = now - self._service_phase_started_at
         if elapsed >= self.SERVICE_PHASE_WARNING_SECONDS and not self._service_phase_warning_logged:
             self._service_phase_warning_logged = True
-            self.log_warning("serve UI has not cleared; attempting one bounded recovery")
-        recover_volleyball_service(self, now)  # [lw] Only called after a positive service HUD.
+            self.log_warning("serve UI has not cleared; continuing recognition without duplicate input")
+            record_volleyball_frame(self, "service_stalled", elapsed=elapsed)  # [lw]
 
     def reset_service_phase(self):
-        reset_volleyball_service_recovery(self)  # [lw]
         self._service_phase_active = False
         self._service_phase_started_at = 0.0
         self._service_phase_warning_logged = False
@@ -633,10 +640,18 @@ class VolleyballTask(
         return bool(self.ocr(box=box, match=result_text_re))
 
     def is_service(self):
-        return self.are_actions_highlighted(self.SERVICE_ACTION_ROIS)
+        self._lw_match_hud_visible = volleyball_hud_visible(self)  # [lw]
+        return (  # [lw] Highlighted help alone does not prove control of the serve.
+            self._lw_match_hud_visible
+            and self.are_actions_highlighted(self.SERVICE_ACTION_ROIS)
+            and not self.are_actions_highlighted(self.RALLY_ACTION_ROIS)
+        )
 
     def is_rally(self):
-        return self.are_actions_highlighted(self.RALLY_ACTION_ROIS)
+        self._lw_match_hud_visible = volleyball_hud_visible(self)  # [lw]
+        return self._lw_match_hud_visible and self.are_actions_highlighted(
+            self.RALLY_ACTION_ROIS
+        )
 
     def are_actions_highlighted(self, action_rois):
         from src import text_white_color

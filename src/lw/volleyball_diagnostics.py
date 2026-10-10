@@ -162,13 +162,12 @@ def record_volleyball_frame(task, event=None, **extra):
         return
     if event is None and time.monotonic() - recorder.last_sample_at < recorder.SAMPLE_INTERVAL:
         return
-    metrics = getattr(task, "_lw_spike_cue_metrics", None)
     data = {
         "state": str(getattr(task, "_match_state", "unknown")),
         "service_active": bool(getattr(task, "_service_phase_active", False)),
         "spike_active": bool(getattr(task, "_spike_phase_active", False)),
         "service_k_due": getattr(task, "_service_k_due_at", None),
-        "spike_metrics": asdict(metrics) if metrics is not None else None,
+        "spike_metrics": None,
         "settings": {
             key: task.config.get(key)
             for key in (task.CONF_SERVE_DELAY, task.CONF_RALLY_KEY_MODE, task.CONF_PLAY_INTERVAL)
@@ -176,6 +175,11 @@ def record_volleyball_frame(task, event=None, **extra):
     }
     frame = task.frame
     if isinstance(frame, np.ndarray) and frame.size:
+        from src.lw.volleyball_ext import analyze_volleyball_spike_cue
+
+        data["spike_metrics"] = asdict(
+            analyze_volleyball_spike_cue(recorder.crop(frame, task.SPIKE_CUE_ROI))
+        )
         ratios = {}
         groups = (("service", task.SERVICE_ACTION_ROIS), ("rally", task.RALLY_ACTION_ROIS))
         for group, rois in groups:

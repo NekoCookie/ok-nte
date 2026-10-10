@@ -21,6 +21,7 @@ class WeeklyPage(StrEnum):
     CHAMPIONSHIP = "championship"
     PREPARATION = "preparation"
     PICKER = "picker"
+    COMPLETE = "complete"
 
 
 class WeeklyAction(StrEnum):
@@ -49,7 +50,7 @@ class WeeklyScreen:
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組晉級軍決總", "残选择赛员队继续组晋级军决总")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎", "残选择赛员队继续组晋级军决总获积奖")
     )
 
 
@@ -85,6 +86,7 @@ class VolleyballWeeklyMixin:
     WEEKLY_SLOT_CLICK_ROIS = ((0.225, 0.558, 0.323, 0.72), (0.33, 0.558, 0.427, 0.72))
     WEEKLY_DISMISS_ROI = (0.46, 0.55, 0.52, 0.61)
     WEEKLY_LEVEL_RE = re.compile(r"^L[vV][.·]?[0-9]+$", re.IGNORECASE)
+    WEEKLY_REWARD_ROI = (0.23, 0.28, 0.56, 0.64)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -97,6 +99,7 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_last_click_at = None
         self._lw_weekly_progress_at = time.monotonic()
         self._lw_weekly_in_match = False
+        self._lw_weekly_completed = False
 
     def lw_weekly_match_running(self):
         self.lw_reset_weekly_flow()
@@ -104,6 +107,9 @@ class VolleyballWeeklyMixin:
 
     def lw_weekly_menu_active(self) -> bool:
         return not self._lw_weekly_in_match
+
+    def lw_weekly_complete(self) -> bool:
+        return self._lw_weekly_completed
 
     def lw_weekly_ocr(self, roi) -> list[Box]:
         return self.ocr(box=self.box_of_screen(*roi), threshold=0.75)
@@ -115,6 +121,10 @@ class VolleyballWeeklyMixin:
             threshold=0.8,
         ):
             return WeeklyScreen(WeeklyPage.INTRO, button=skip)
+        # Both texts are on the final reward page, never on the bracket's champion badge.
+        reward = [weekly_text(b) for b in self.lw_weekly_ocr(self.WEEKLY_REWARD_ROI)]
+        if "获得冠军" in reward and any("世界积分" in text for text in reward):
+            return WeeklyScreen(WeeklyPage.COMPLETE)
         actions = self.lw_weekly_ocr(self.WEEKLY_ACTIONS_ROI)
         if button := next((b for b in actions if weekly_text(b) == "继续比赛"), None):
             return WeeklyScreen(WeeklyPage.RESULT, button=button)
@@ -227,6 +237,13 @@ class VolleyballWeeklyMixin:
     def lw_handle_weekly_flow(self) -> bool:
         screen = self.lw_read_weekly_screen()
         now = time.monotonic()
+        if screen.page == WeeklyPage.COMPLETE:
+            self._lw_weekly_completed = True
+            self._lw_weekly_in_match = False
+            self._lw_weekly_roles_verified = False
+            self.reset_match_state()
+            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 已获得冠军, 完成")
+            return True
         if now - self._lw_weekly_progress_at >= self.WEEKLY_TIMEOUT_SECONDS:
             raise RuntimeError(
                 "周赛页面或选人结果识别超时, 已停止; 请从小组赛准备页或比赛中启动, "

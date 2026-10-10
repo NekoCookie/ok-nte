@@ -396,7 +396,7 @@ class TestVolleyballTask(unittest.TestCase):
                 self._lw_spike_k_sent_at = 0.0
                 self.log_info = Mock()
                 self.log_warning = Mock()
-                self.lw_wait_for_stable_spike_clear = Mock(return_value=(True, 10.2))
+                self.lw_wait_for_spike_timing = Mock(return_value=(True, 10.2))
                 self.sleep = Mock()
                 self.send_key = Mock(return_value=True)
 
@@ -406,50 +406,13 @@ class TestVolleyballTask(unittest.TestCase):
 
         with patch(
             "src.lw.volleyball_ext.time.monotonic",
-            side_effect=[10.0, 10.28, 10.28, 10.8],
+            side_effect=[10.0, 10.8, 10.8],
         ):
             VolleyballTask.handle_spike_cue(task)
 
-        self.assertAlmostEqual(task.sleep.call_args.args[0], 0.52)
+        task.sleep.assert_not_called()
         task.send_key.assert_called_once_with("k")
         self.assertTrue(task._lw_spike_recovery_active)
-
-    def test_spike_clear_requires_stable_absence_and_uses_the_first_clear_time(self):
-        class SpikeTask:
-            SPIKE_CLEAR_CONFIRM_SECONDS = (
-                VolleyballSpikeExtMixin.SPIKE_CLEAR_CONFIRM_SECONDS
-            )
-            SPIKE_CLEAR_TIMEOUT_SECONDS = (
-                VolleyballSpikeExtMixin.SPIKE_CLEAR_TIMEOUT_SECONDS
-            )
-
-            def __init__(self):
-                self.lw_is_spike_cue = Mock(
-                    side_effect=[True, False, True, False, False]
-                )
-
-            def wait_until(self, condition, time_out):
-                self.time_out = time_out
-                for _ in range(5):
-                    if condition():
-                        return True
-                return None
-
-            lw_wait_for_stable_spike_clear = (
-                VolleyballSpikeExtMixin.lw_wait_for_stable_spike_clear
-            )
-
-        task = SpikeTask()
-
-        with patch(
-            "src.lw.volleyball_ext.time.monotonic",
-            side_effect=[10.0, 10.02, 10.101],
-        ):
-            confirmed, first_clear_at = task.lw_wait_for_stable_spike_clear()
-
-        self.assertTrue(confirmed)
-        self.assertEqual(first_clear_at, 10.02)
-        self.assertEqual(task.time_out, 1.0)
 
     def test_spike_recovery_blocks_rally_until_post_k_lock_and_two_clean_frames(self):
         class SpikeTask:
@@ -870,7 +833,7 @@ class TestVolleyballTask(unittest.TestCase):
         self.assertEqual(task._service_rally_frame_count, 1)
         task.send_key.assert_not_called()
 
-    def test_stalled_service_retries_once_then_stops_if_still_visible(self):
+    def test_waiting_service_never_replays_keys_or_stops_after_timeout(self):
         class ServiceTask:
             SERVICE_PHASE_WARNING_SECONDS = VolleyballTask.SERVICE_PHASE_WARNING_SECONDS
 
@@ -901,15 +864,13 @@ class TestVolleyballTask(unittest.TestCase):
         ):
             self.assertTrue(VolleyballTask.handle_service(task))
 
-        task.send_key.assert_called_once_with("j")
-        self.assertEqual(task._service_k_due_at, 12.5)
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=12.5):
-            self.assertTrue(VolleyballTask.handle_service(task))
-        self.assertEqual(task.send_key.call_args_list, [call("j"), call("k")])
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=20.0):
-            with self.assertRaises(RuntimeError):
-                VolleyballTask.handle_service(task)
-        self.assertEqual(task.send_key.call_count, 2)
+        for now in (12.5, 20.0, 60.0):
+            with patch("src.tasks.VolleyballTask.time.monotonic", return_value=now):
+                self.assertTrue(VolleyballTask.handle_service(task))
+        task.send_key.assert_not_called()
+        self.assertIsNone(task._service_k_due_at)
+        self.assertTrue(task._service_phase_active)
+        self.assertEqual(task.log_warning.call_count, 1)
 
     def test_play_once_runs_rally_and_position_inputs_on_independent_intervals(self):
         class PlayTask:
@@ -1099,6 +1060,7 @@ class TestVolleyballTask(unittest.TestCase):
     def test_rally_state_delegates_to_the_rally_action_group(self):
         task = Mock()
         task.RALLY_ACTION_ROIS = VolleyballTask.RALLY_ACTION_ROIS
+        task.calculate_color_percentage.return_value = 0.1
         task.are_actions_highlighted.return_value = True
 
         self.assertTrue(VolleyballTask.is_rally(task))

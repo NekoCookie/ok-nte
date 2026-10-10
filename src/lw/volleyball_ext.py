@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from src.lw.volleyball_diagnostics import diagnostic_sleep, record_volleyball_frame
+from src.lw.volleyball_diagnostics import record_volleyball_frame
 
 if TYPE_CHECKING:
     from src.tasks.VolleyballTask import VolleyballTask
@@ -42,26 +42,27 @@ SPIKE_CUE_COLOR = {
 }
 
 
-def recover_volleyball_service(task, now):
-    """Retry one stalled, positively recognized serve; never unlock from an unknown frame."""
-    if now - task._service_phase_started_at < task.SERVICE_PHASE_WARNING_SECONDS:
-        return
-    if task._service_k_due_at is not None:
-        return
-    record_volleyball_frame(task, "service_stalled", elapsed=now - task._service_phase_started_at)
-    if getattr(task, "_lw_service_recovery_attempts", 0) >= 1:
-        raise RuntimeError("发球恢复后仍未进入回合, 已停止; 请检查游戏窗口或输入, 诊断记录在logs/volleyball")
-    task._lw_service_recovery_attempts = 1
-    task._service_phase_started_at = now
-    task.log_warning("发球界面持续未变化, 重新尝试一次抛球和发球")
-    sent = task.send_key("j")
-    task._service_j_sent_at = time.monotonic()
-    task._service_k_due_at = task._service_j_sent_at + task.get_serve_delay() if sent else None
-    record_volleyball_frame(task, "service_retry_j", sent=bool(sent), due=task._service_k_due_at)
+def volleyball_hud_visible(task) -> bool:
+    """Require the permanent R/Z glyphs; reward flashes are not a playable HUD."""
+    # Permanent help glyphs are light grey, unlike active J/K glyphs.
+    anchor_color = {channel: (210, 255) for channel in ("r", "g", "b")}
+    return all(
+        0.04 < task.calculate_color_percentage(anchor_color, task.box_of_screen(*roi)) < 0.5
+        for roi in ((0.978, 0.759, 0.986, 0.775), (0.978, 0.791, 0.986, 0.807))
+    )
 
 
-def reset_volleyball_service_recovery(task):
-    task._lw_service_recovery_attempts = 0
+def spike_cue_present(metrics: VolleyballSpikeCueMetrics) -> bool:
+    """Keep an already confirmed blue cue through animation changes in the grid mask."""
+    return (
+        metrics.color_ratio >= 0.02
+        and metrics.core_ratio >= 0.02
+        and metrics.component_area_ratio >= 0.01
+        and metrics.component_width_ratio >= 0.12
+        and metrics.component_height_ratio >= 0.10
+        and metrics.row_coverage >= 0.15
+        and metrics.column_coverage >= 0.15
+    )
 
 
 def analyze_volleyball_spike_cue(image: np.ndarray | None) -> VolleyballSpikeCueMetrics:
@@ -178,12 +179,13 @@ class VolleyballSpikeExtMixin(_TaskProxy):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        reset_volleyball_service_recovery(self)
+        self._lw_match_hud_visible = None
         self.lw_reset_spike_state()
 
     def lw_is_spike_cue(self) -> bool:
         box = self.box_of_screen(*self.SPIKE_CUE_ROI, name="volleyball_spike_cue")
         frame = getattr(self, "frame", None)
+        self._lw_spike_cue_readable = False
         if frame is None or frame.size == 0:
             self._lw_spike_cue_metrics = analyze_volleyball_spike_cue(None)
             return False
@@ -197,12 +199,13 @@ class VolleyballSpikeExtMixin(_TaskProxy):
             return False
 
         crop = frame[box.y : box.y + box.height, box.x : box.x + box.width]
+        self._lw_spike_cue_readable = bool(crop.size) and volleyball_hud_visible(self)
         metrics = analyze_volleyball_spike_cue(crop)
         self._lw_spike_cue_metrics = metrics
         box.confidence = metrics.color_ratio
         self.draw_boxes(box.name, box)
         record_volleyball_frame(self)
-        return metrics.active
+        return self._lw_spike_cue_readable and metrics.active
 
     def lw_is_spike_jump_action_active(self) -> bool:
         from src import text_white_color
@@ -250,22 +253,28 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         )
         return self.LW_SPIKE_CONFIRMED
 
-    def lw_wait_for_stable_spike_clear(self) -> tuple[bool, float | None]:
+    def lw_wait_for_spike_timing(self) -> tuple[bool, float | None]:
         clear_started_at = None
 
-        def stable_clear():
+        def ready_for_k():
             nonlocal clear_started_at
-            if self.lw_is_spike_cue():
+            self.lw_is_spike_cue()
+            if not self._lw_spike_cue_readable or spike_cue_present(self._lw_spike_cue_metrics):
                 clear_started_at = None
                 return False
             now = time.monotonic()
             if clear_started_at is None:
                 clear_started_at = now
                 return False
-            return now - clear_started_at >= self.SPIKE_CLEAR_CONFIRM_SECONDS
+            return now - clear_started_at >= max(
+                self.SPIKE_CLEAR_CONFIRM_SECONDS, self.SPIKE_DELAY_AFTER_CLEAR_SECONDS
+            )
 
         confirmed = bool(
-            self.wait_until(stable_clear, time_out=self.SPIKE_CLEAR_TIMEOUT_SECONDS)
+            self.wait_until(
+                ready_for_k,
+                time_out=self.SPIKE_CLEAR_TIMEOUT_SECONDS + self.SPIKE_DELAY_AFTER_CLEAR_SECONDS,
+            )
         )
         return confirmed, clear_started_at if confirmed else None
 
@@ -278,7 +287,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         self.log_info("spike cue lock entered after consecutive confirmation")
         record_volleyball_frame(self, "spike_lock")
 
-        cue_cleared, first_clear_at = self.lw_wait_for_stable_spike_clear()
+        cue_cleared, first_clear_at = self.lw_wait_for_spike_timing()
         observed_at = time.monotonic()
         record_volleyball_frame(
             self, "spike_clear", confirmed=cue_cleared, first_clear_at=first_clear_at,
@@ -293,14 +302,12 @@ class VolleyballSpikeExtMixin(_TaskProxy):
             )
             k_due_at = first_clear_at + self.SPIKE_DELAY_AFTER_CLEAR_SECONDS
         else:
-            self.log_warning(
-                "spike cue clear timed out; using timeout as the K timing anchor"
-            )
-            k_due_at = observed_at + self.SPIKE_DELAY_AFTER_CLEAR_SECONDS
-
-        remaining = max(0.0, k_due_at - time.monotonic())
-        if remaining:
-            diagnostic_sleep(self, remaining)
+            self.log_warning("spike cue did not stay clear; skipping K and resuming recognition")
+            self._lw_spike_k_sent_at = observed_at
+            self._lw_spike_recovery_active = True
+            self._lw_spike_recovery_rally_frames = 0
+            record_volleyball_frame(self, "spike_cancel", reason="clear_unconfirmed")
+            return
         sent = self.send_key("k")
         self._lw_spike_k_sent_at = time.monotonic()
         self._lw_spike_recovery_active = True
@@ -351,4 +358,5 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         self._lw_spike_recovery_active = False
         self._lw_spike_recovery_rally_frames = 0
         self._lw_spike_k_sent_at = 0.0
+        self._lw_spike_cue_readable = False
         self._lw_spike_cue_metrics = analyze_volleyball_spike_cue(None)

@@ -13,7 +13,6 @@ from src.lw.volleyball_diagnostics import (
     diagnostic_sleep,
     record_volleyball_frame,
 )
-from src.lw.volleyball_ext import recover_volleyball_service, reset_volleyball_service_recovery
 
 
 class TestVolleyballDiagnostics(unittest.TestCase):
@@ -89,6 +88,7 @@ class TestVolleyballDiagnostics(unittest.TestCase):
                 CONF_PLAY_INTERVAL="interval",
                 config={"delay": 2.5, "key": "仅J", "interval": 0.5},
             )
+            task.frame[85:92, 85:91] = (177, 165, 85)
             record_volleyball_frame(task, "service_j", sent=True)
             recorder.close()
             rows = [json.loads(line) for line in (root / "trace.jsonl").read_text().splitlines()]
@@ -96,6 +96,7 @@ class TestVolleyballDiagnostics(unittest.TestCase):
             self.assertEqual(sample["white_ratios"], {"service": [1.0], "rally": [1.0]})
             self.assertEqual(sample["settings"]["delay"], 2.5)
             self.assertEqual(sample["service_k_due"], 12.5)
+            self.assertEqual(sample["spike_metrics"]["color_ratio"], 1.0)
             event = next(row for row in rows if row.get("event") == "service_j")
             self.assertEqual((event["sent"], event["last_sample_id"]), (True, 1))
 
@@ -115,27 +116,6 @@ class TestVolleyballDiagnostics(unittest.TestCase):
         self.assertGreaterEqual(sample.call_count, 10)
         self.assertAlmostEqual(sum(call.args[0] for call in task.sleep.call_args_list), 0.6)
 
-    def test_pending_serve_deadline_is_not_replayed_and_reset_clears_recovery_budget(self):
-        task = SimpleNamespace(
-            _service_phase_started_at=0.0, SERVICE_PHASE_WARNING_SECONDS=10,
-            _service_k_due_at=20, _lw_service_recovery_attempts=1, send_key=Mock(),
-        )
-        recover_volleyball_service(task, 10)
-        task.send_key.assert_not_called()
-        reset_volleyball_service_recovery(task)
-        self.assertEqual(task._lw_service_recovery_attempts, 0)
-
-    def test_rejected_retry_j_does_not_schedule_k_or_repeat_unboundedly(self):
-        task = SimpleNamespace(
-            _service_phase_started_at=0.0, SERVICE_PHASE_WARNING_SECONDS=10,
-            _service_k_due_at=None, send_key=Mock(return_value=False), log_warning=Mock(),
-        )
-        with patch("src.lw.volleyball_ext.time.monotonic", return_value=10):
-            recover_volleyball_service(task, 10)
-        self.assertIsNone(task._service_k_due_at)
-        with self.assertRaises(RuntimeError):
-            recover_volleyball_service(task, 20)
-        task.send_key.assert_called_once_with("j")
 
 
 if __name__ == "__main__":

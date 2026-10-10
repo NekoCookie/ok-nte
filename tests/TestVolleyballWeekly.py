@@ -508,6 +508,40 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.task.get_match_outcome.assert_not_called()
         self.assertEqual(self.task.match_count, 0)
 
+    def test_champion_badge_alone_is_not_final_completion(self):
+        self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
+            Box(700, 500, 160, 30, name="获得冠军")
+        ]
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+
+    def test_final_reward_returns_normally_without_clicking_or_counting_again(self):
+        for title in ("获得冠军", "獲得冠軍"):
+            with self.subTest(title=title):
+                self.task.lw_reset_weekly_flow()
+                self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
+                    Box(700, 500, 160, 30, name=title),
+                    Box(700, 700, 200, 30, name="世界積分: +120 周賽獎勵"),
+                ]
+                self.task.screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+                self.assertEqual(self.task.screen.page, WeeklyPage.COMPLETE)
+                self.task.match_count = 9
+                self.task.reset_match_state.reset_mock()
+                self.task.get_task_by_class = Mock(return_value=Mock())
+                self.task.get_match_state = Mock(return_value=None)
+                self.task.should_handle_match_end = Mock(return_value=True)
+                self.task.handle_match_end = VolleyballTask.handle_match_end.__get__(self.task)
+                self.task.handle_service = Mock()
+                self.task.sleep = Mock()
+                VolleyballTask.auto_play(self.task)
+                self.assertTrue(self.task.lw_weekly_complete())
+                self.task.reset_match_state.assert_called_once()
+                self.task.operate_click.assert_not_called()
+                self.task.handle_service.assert_not_called()
+                self.task.sleep.assert_not_called()
+                self.assertEqual(self.task.match_count, 9)
+
 
 if __name__ == "__main__":
     unittest.main()
