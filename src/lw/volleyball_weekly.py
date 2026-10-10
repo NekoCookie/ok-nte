@@ -49,7 +49,7 @@ class WeeklyScreen:
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組晉級軍決", "残选择赛员队继续组晋级军决")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍決總", "残选择赛员队继续组晋级军决总")
     )
 
 
@@ -70,7 +70,7 @@ class VolleyballWeeklyMixin:
     WEEKLY_TIMEOUT_SECONDS = 45.0
     WEEKLY_ACTIONS_ROI = (0.02, 0.78, 0.26, 0.96)
     WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.18)
-    WEEKLY_PREPARATION_TITLES = {"小组赛排名", "四分之一决赛", "半决赛", "决赛"}
+    WEEKLY_PREPARATION_TITLES = {"小组赛排名", "四分之一决赛", "半决赛", "决赛", "总决赛"}
     WEEKLY_CHAMPIONSHIP_ROI = (0.045, 0.055, 0.195, 0.16)
     WEEKLY_CHAMPIONSHIP_ACTION_ROI = (0.44, 0.885, 0.565, 0.95)
     WEEKLY_PROMOTION_ROI = (0.35, 0.30, 0.575, 0.425)

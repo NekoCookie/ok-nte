@@ -424,7 +424,7 @@ class TestVolleyballWeekly(unittest.TestCase):
 
 
     def test_knockout_rounds_use_player_selection_before_starting(self):
-        for title in ("四分之一决赛", "半决赛", "决赛", "四分之一決賽"):
+        for title in ("四分之一决赛", "半决赛", "决赛", "总决赛", "四分之一決賽", "總決賽"):
             with self.subTest(round=title):
                 self.now.return_value = 0
                 self.task.lw_reset_weekly_flow()
@@ -456,6 +456,34 @@ class TestVolleyballWeekly(unittest.TestCase):
                 ])
                 self.assertEqual(clicks[-1], self.button)
                 self.assertEqual(self.task.match_count, 0)
+
+    def test_grand_final_reuses_prefilled_lineup_only_after_role_verification(self):
+        self.prepare_ocr()
+        self.task.texts[self.task.WEEKLY_TITLE_ROI] = [
+            Box(900, 135, 120, 35, name="总决赛")
+        ]
+        self.task.texts[self.task.WEEKLY_CHAMPIONSHIP_ROI] = [
+            Box(120, 80, 160, 40, name="冠军赛3/3")
+        ]
+        for roi, name in zip(self.task.WEEKLY_SLOT_ROIS, ("薄荷", "残虹")):
+            self.task.texts[roi] = [Box(0, 0, 60, 20, name=name)]
+
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual((screen.page, screen.slots), (
+            WeeklyPage.PREPARATION, ("薄荷", "残虹")
+        ))
+        self.tick(screen, 0)
+        self.tick(self.picker(
+            ("薄荷", "残虹"), main_role="主控", teammate_role="队友"
+        ), 1)
+        self.tick(VolleyballWeeklyMixin.lw_read_weekly_screen(self.task), 2)
+        self.assertEqual([call.args[0] for call in self.task.operate_click.call_args_list], [
+            self.task.box_of_screen(*self.task.WEEKLY_SLOT_CLICK_ROIS[1]),
+            self.task.box_of_screen(*self.task.WEEKLY_DISMISS_ROI),
+            self.button,
+        ])
+        self.task.get_match_outcome.assert_not_called()
+        self.assertEqual(self.task.match_count, 0)
 
     def test_unreadable_round_title_cannot_bypass_empty_slots_to_start(self):
         self.prepare_ocr()
