@@ -183,7 +183,7 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
             return run_single_custom_cycle(self, self.run_selected_anomaly)
         return self.run_selected_anomaly()
 
-    def run_selected_anomaly(self, *, single_reward=False) -> bool | None:
+    def run_selected_anomaly(self, *, single_reward=False, on_reward_claimed=None) -> bool | None:
         """[lw] Run the target; single-reward mode returns None when stamina is exhausted."""
         config = self.config
         stamina_target = None if single_reward else config.get(self.CONF_STAMINA_TARGET)  # [lw]
@@ -268,6 +268,8 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
                 self.exit_anomaly()
                 self.enter_anomaly_from_interac(idx, retry=True)
                 continue
+            if on_reward_claimed is not None:  # [lw] Persist successful claims before leaving.
+                on_reward_claimed()
             completed_count += 1
             self.sleep(2)
             if completed_count < total_count:

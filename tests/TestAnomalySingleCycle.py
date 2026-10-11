@@ -1,10 +1,13 @@
 import unittest
 from copy import deepcopy
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 from ok import TaskDisabledException
+from ok.util.config import Config
 
+from src.lw.anomaly_cycle import CONF_CYCLE_PROGRESS
 from src.tasks.AnomalyTask import AnomalyTask
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask
 
@@ -56,6 +59,10 @@ class TestAnomalySingleCycle(unittest.TestCase):
         self.assertEqual(task.claims, [(task.TASK_ABILITY, i, False) for i in (1, 2, 3, 1, 2)])
         self.assertEqual(task.remaining_stamina, 20)
         self.assertIs(task.config, original_config)
+        saved[CONF_CYCLE_PROGRESS] = {
+            "last": saved[task.CONF_CUSTOM_CYCLE][1],
+            "next": saved[task.CONF_CUSTOM_CYCLE][2],
+        }
         self.assertEqual(task.config, saved)
         task.shift_id(task)
         self.assertEqual(task.config, saved)
@@ -150,7 +157,74 @@ class TestAnomalySingleCycle(unittest.TestCase):
         task.config = routine.daily_task_config("daily_anomaly", task)
         stored = deepcopy(routine.routine_task_configs)
         self.assertTrue(task.do_run())
+        options = task.config[task.CONF_CUSTOM_CYCLE]
+        stored["daily_anomaly"][CONF_CYCLE_PROGRESS] = {"last": options[1], "next": options[2]}
         self.assertEqual(routine.routine_task_configs, stored)
+
+    def test_progress_survives_config_reload_and_new_task_instances(self):
+        with TemporaryDirectory() as folder:
+            first = self.make_task(stamina=120, ids=(1, 2, 3, 4, 5))
+            routine = object.__new__(DailyRoutineTask)
+            defaults = {"daily_anomaly": deepcopy(first.config)}
+            routine.routine_task_configs = Config("AnomalyCycleTest", defaults, folder=folder)
+            first.config = routine.daily_task_config("daily_anomaly", first)
+            self.assertTrue(first.do_run())
+
+            # Recreate the store and both tasks as after application/computer restart.
+            resumed = self.make_task(stamina=80, ids=(1, 2, 3, 4, 5))
+            new_routine = object.__new__(DailyRoutineTask)
+            new_routine.routine_task_configs = Config("AnomalyCycleTest", defaults, folder=folder)
+            resumed.config = new_routine.daily_task_config("daily_anomaly", resumed)
+            self.assertTrue(resumed.do_run())
+            self.assertEqual(resumed.claims, [(resumed.TASK_ABILITY, i, False) for i in (4, 5)])
+
+    def test_edits_use_new_successor_then_saved_next_then_first_item(self):
+        for ids, last, next_id, expected in (
+            ((1, 5, 2, 3, 4), 1, 2, 5),  # Insert a new item after the last reward.
+            ((1, 2, 3, 5, 4), 3, 4, 5),  # Reorder the successor.
+            ((1, 2, 4, 5), 3, 4, 4),  # Remove the last reward's item.
+            ((1, 2, 3, 5), 3, 4, 5),  # Remove the saved successor.
+            ((1, 2, 5), 3, 4, 1),  # Remove both recorded items.
+            ((3,), 3, 3, 3),  # Keep just the previously completed item.
+        ):
+            with self.subTest(ids=ids, last=last):
+                task = self.make_task(stamina=40, ids=ids)
+                task.config[CONF_CYCLE_PROGRESS] = {
+                    "last": task.get_cycle_option(task.TASK_ABILITY, last),
+                    "next": task.get_cycle_option(task.TASK_ABILITY, next_id),
+                }
+                self.assertTrue(task.do_run())
+                self.assertEqual(task.claims, [(task.TASK_ABILITY, expected, False)])
+
+    def test_success_is_saved_before_exit_even_when_manually_stopped(self):
+        task = self.make_task(stamina=80)
+        original_config = task.config
+
+        def stop_after_claim(seconds):
+            if seconds == 2:
+                raise TaskDisabledException()
+
+        task.sleep.side_effect = stop_after_claim
+        with self.assertRaises(TaskDisabledException):
+            task.do_run()
+        self.assertIs(task.config, original_config)
+        options = original_config[task.CONF_CUSTOM_CYCLE]
+        self.assertEqual(original_config[CONF_CYCLE_PROGRESS],
+                         {"last": options[0], "next": options[1]})
+        task.sleep.side_effect = None
+        self.assertTrue(task.do_run())
+        self.assertEqual(task.claims, [(task.TASK_ABILITY, i, False) for i in (1, 2)])
+
+    def test_exhaustion_and_failure_do_not_advance_saved_progress(self):
+        for stamina in (20, 80):
+            task = self.make_task(stamina=stamina)
+            options = task.config[task.CONF_CUSTOM_CYCLE]
+            progress = {"last": options[0], "next": options[1]}
+            task.config[CONF_CYCLE_PROGRESS] = deepcopy(progress)
+            if stamina == 80:
+                task.find_confirms.return_value = []
+            self.assertEqual(task.do_run(), stamina == 20)
+            self.assertEqual(task.config[CONF_CYCLE_PROGRESS], progress)
 
     def test_mode_is_daily_only_and_hides_unused_target_settings(self):
         schema = SimpleNamespace(default_config={}, config_type={}, config_description={})
