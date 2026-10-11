@@ -1,14 +1,62 @@
+import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from ok import og
 
 from src.config import cursor_sync_config_option
+from src.interaction.NTEInteraction import NTEInteraction
 from src.interaction.cursor_sync import (
     _CURSOR_SYNC_CONFIG_NAME,
     _ENABLE_CURSOR_SYNC_KEY,
     CursorSync,
 )
+
+
+class ProtectedOperationTest(unittest.TestCase):
+    def make_interaction(self):
+        interaction = object.__new__(NTEInteraction)
+        interaction._input_lock = threading.RLock()
+        interaction._operating = False
+        interaction._lw_input_block_warning = False
+        interaction.user32 = Mock()
+        interaction._enter_reset_scene_without_check = Mock(return_value=None)
+        interaction._exit_reset_scene_without_check = Mock()
+        interaction._restore_cursor = Mock()
+        return interaction
+
+    def test_windows_guard_result_is_reported_without_aborting_background_input(self):
+        for blocked in (0, 1):
+            with self.subTest(blocked=blocked):
+                interaction = self.make_interaction()
+                interaction.user32.BlockInput.return_value = blocked
+                interaction.lw_report_input_block_result = Mock()
+                action = Mock(return_value=True)
+
+                with patch("src.interaction.NTEInteraction.GetCursorPos", return_value=(20, 30)):
+                    self.assertTrue(interaction.operate(action, block=True))
+
+                action.assert_called_once_with()
+                interaction.lw_report_input_block_result.assert_called_once_with(bool(blocked))
+                self.assertEqual(
+                    interaction.user32.BlockInput.call_args_list,
+                    [call(True), call(False)],
+                )
+
+    def test_cursor_move_error_releases_guard_and_restores_cursor(self):
+        interaction = self.make_interaction()
+        interaction.user32.BlockInput.return_value = 1
+        action = Mock(side_effect=OSError("SetCursorPos failed"))
+
+        with patch("src.interaction.NTEInteraction.GetCursorPos", return_value=(20, 30)):
+            with self.assertRaisesRegex(OSError, "SetCursorPos failed"):
+                interaction.operate(action, block=True)
+
+        interaction._restore_cursor.assert_called_once_with()
+        self.assertEqual(
+            interaction.user32.BlockInput.call_args_list,
+            [call(True), call(False)],
+        )
 
 
 class CursorSyncTest(unittest.TestCase):

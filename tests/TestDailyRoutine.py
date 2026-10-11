@@ -4,6 +4,9 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from ok import TaskDisabledException
+from ok.task.exceptions import CannotFindException
+
 from src.Labels import Labels
 from src.lw.daily_routine_ext import DailyRoutineAccountResult, DailyRoutineExtMixin
 from src.lw.daily_routine_ui_ext import DailyRoutineTabExtMixin
@@ -659,6 +662,110 @@ class TestDailyRoutineStart(unittest.TestCase):
             [("账号 1", "1001", ()), ("账号 2", "1002", ("daily_anomaly",))],
         )
         self.assertTrue(task.lw_can_retry_failed_items())
+
+
+class TestDailyRoutineFailureIsolation(unittest.TestCase):
+    def make_routine(self):
+        task = object.__new__(DailyRoutineTask)
+        ids = ("cinema_date", "fountain", "daily_claim")
+        task.scene = Mock()
+        task.normalize_items = Mock(return_value=[{"id": key, "enabled": True} for key in ids])
+        for name in ("log_info", "log_warning", "log_error", "screenshot", "info_set", "ensure_main"):
+            setattr(task, name, Mock())
+        task.current_task_key = None
+        task._active_routine_task = None
+        task.sleep_check_interval = 1
+        task.routine_task_configs = {}
+        task.task_failure_details = {}
+        task.account_results = []
+        task._recorded_status_id = None
+        task.children = {
+            key: SimpleNamespace(
+                name=key, enabled=False, running=False, sleep_check_interval=0.2,
+                config={}, default_config={}, config_description={}, config_type={},
+                info={}, do_run=Mock(return_value=True),
+            )
+            for key in ids
+        }
+        task.task_for_id = Mock(side_effect=task.children.get)
+        return task
+
+    def test_cinema_exception_and_next_preflight_timeout_do_not_stop_later_items(self):
+        task = self.make_routine()
+        cursor_error = OSError("SetCursorPos failed")
+        task.children["cinema_date"].do_run.side_effect = cursor_error
+        task.ensure_main.side_effect = [None, CannotFindException("main unavailable"), None, None]
+
+        self.assertFalse(task.do_run())
+
+        self.assertEqual(task.task_status["failed"], ["cinema_date", "fountain"])
+        self.assertEqual(task.task_status["success"], ["daily_claim"])
+        self.assertEqual(task.task_status["pending"], [])
+        task.children["fountain"].do_run.assert_not_called()
+        task.children["daily_claim"].do_run.assert_called_once_with()
+        self.assertIn("OSError", task.task_failure_details["cinema_date"][0])
+        self.assertIn("CannotFindException", task.task_failure_details["fountain"][0])
+        self.assertIsNone(task.current_task_key)
+        self.assertIsNone(task._active_routine_task)
+        self.assertEqual(task.sleep_check_interval, 1)
+
+        task.lw_record_current_routine_result("当前账号")
+        self.assertTrue(task.lw_prepare_retry_failed_items())
+        task._active_retry_task_ids = frozenset(task._retry_plan[0].failed)
+        task.children["cinema_date"].do_run.side_effect = None
+        task.ensure_main.side_effect = None
+        for child in task.children.values():
+            child.do_run.reset_mock()
+
+        self.assertTrue(task.do_run())
+        task.children["cinema_date"].do_run.assert_called_once_with()
+        task.children["fountain"].do_run.assert_called_once_with()
+        task.children["daily_claim"].do_run.assert_not_called()
+        self.assertEqual(task.task_status["success"], ["cinema_date", "fountain"])
+
+    def test_failed_screenshot_does_not_stop_remaining_items(self):
+        task = self.make_routine()
+        task.children["cinema_date"].do_run.side_effect = RuntimeError("invitation failed")
+        task.screenshot.side_effect = OSError("disk unavailable")
+
+        self.assertFalse(task.do_run())
+
+        self.assertEqual(task.task_status["failed"], ["cinema_date"])
+        self.assertEqual(task.task_status["success"], ["fountain", "daily_claim"])
+        self.assertEqual(task.task_status["pending"], [])
+        self.assertIn("invitation failed", task.task_failure_details["cinema_date"][0])
+
+    def test_final_main_recovery_failure_preserves_successful_results(self):
+        task = self.make_routine()
+        task.ensure_main.side_effect = [None, None, None, CannotFindException("main unavailable")]
+        task.screenshot.side_effect = OSError("disk unavailable")
+
+        self.assertTrue(task.do_run())
+
+        self.assertEqual(task.task_status["success"], ["cinema_date", "fountain", "daily_claim"])
+        self.assertEqual(task.task_status["failed"], [])
+        self.assertEqual(task.task_status["pending"], [])
+
+    def test_manual_stop_is_never_swallowed(self):
+        for phase in ("preflight", "child", "screenshot", "cleanup"):
+            with self.subTest(phase=phase):
+                task = self.make_routine()
+                if phase == "preflight":
+                    task.ensure_main.side_effect = TaskDisabledException()
+                elif phase == "child":
+                    task.children["cinema_date"].do_run.side_effect = TaskDisabledException()
+                elif phase == "screenshot":
+                    task.children["cinema_date"].do_run.return_value = False
+                    task.screenshot.side_effect = TaskDisabledException()
+                else:
+                    task.ensure_main.side_effect = [None, None, None, TaskDisabledException()]
+
+                with self.assertRaises(TaskDisabledException):
+                    task.do_run()
+
+                if phase != "cleanup":
+                    task.children["fountain"].do_run.assert_not_called()
+                    task.children["daily_claim"].do_run.assert_not_called()
 
 
 class TestFurnitureTask(unittest.TestCase):

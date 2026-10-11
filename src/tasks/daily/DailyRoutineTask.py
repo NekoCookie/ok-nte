@@ -344,7 +344,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):
         self.log_info("开始执行日常任务")
         for item in items:
             self._execute_routine_item(item)
-        self.ensure_main()
+        self.lw_finish_routine_main()  # [lw] Cleanup must not discard completed item results.
         self._print_result()
         self.log_info("结束执行日常任务")
         return not self.task_status["failed"]
@@ -364,13 +364,13 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):
         self.current_task_key = task_id
         self.info_set("当前任务", task.name)
         self.log_info(f"开始任务: {task.name}")
-        self.ensure_main()
         error = None
         try:
+            self.lw_begin_task_failure_capture(task)  # [lw] Include preflight in this item's failure.
+            self.ensure_main()  # [lw] A recovery failure belongs to this item, not the whole routine.
             with self._active_task_context(task_id, task):
                 if self.lw_is_retrying_task(task_id):  # [lw] Child tasks may retry only their failed subitems.
                     self.lw_prepare_task_retry(task)
-                self.lw_begin_task_failure_capture(task)  # [lw]
                 result = task.do_run()
                 entry = self.entries_by_id()[task_id]
                 if result and entry.daily_config and (shift_id := getattr(task, "shift_id", None)):
@@ -386,8 +386,9 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):
         if not result:
             self.task_status["failed"].append(task_id)
             self.lw_record_task_failure(task_id, task, error)  # [lw]
-            self.screenshot(f"daily_routine_fail_{task_id}")
+            self.lw_capture_routine_failure(f"daily_routine_fail_{task_id}")  # [lw]
             self.log_info(f"任务失败: {task.name}")
+            self.current_task_key = None  # [lw] The failed item has finished; continue the routine.
             return
 
         self.task_status["success"].append(task_id)

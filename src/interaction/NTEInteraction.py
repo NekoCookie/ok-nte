@@ -216,7 +216,9 @@ class NTEInteraction(NTEInteractionExtMixin, PostMessageInteraction):  # [lw] Êè
             logger.error("restore cursor exception", e)
 
     def block_input(self):
-        self.user32.BlockInput(True)
+        blocked = bool(self.user32.BlockInput(True))
+        self.lw_report_input_block_result(blocked)  # [lw] Windows may refuse the input guard.
+        return blocked
 
     def unblock_input(self):
         self.user32.BlockInput(False)

@@ -146,6 +146,27 @@ class DailyRoutineExtMixin:
         if callable(prepare_retry):
             prepare_retry()
 
+    def lw_capture_routine_failure(self, name):
+        """Failure diagnostics must not prevent the next routine item from running."""
+
+        try:
+            self.screenshot(name)
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_error("日常失败截图保存失败, 继续后续流程", error)
+
+    def lw_finish_routine_main(self):
+        """Keep item outcomes even if returning to the main screen fails at the end."""
+
+        try:
+            self.ensure_main()
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_error("日常收尾返回主界面失败, 已保留各项结果", error)
+            self.lw_capture_routine_failure("daily_routine_cleanup_fail")
+
     def lw_begin_task_failure_capture(self, task):
         """Forget messages from an earlier run so a failure cites only this run."""
 
@@ -244,7 +265,7 @@ class DailyRoutineExtMixin:
         except TaskDisabledException:
             raise
         except Exception as error:
-            self.screenshot("daily_routine_unexpected_exception")
+            self.lw_capture_routine_failure("daily_routine_unexpected_exception")
             if self.current_task_key:
                 self.info_set("当前失败任务", self.current_task_key)
             self._print_result()

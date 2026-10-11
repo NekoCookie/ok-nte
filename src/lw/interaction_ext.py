@@ -1,11 +1,29 @@
 # [lw] NTEInteraction 的用户扩展: 窗口前台状态稳定后再投递点击,
 # 避免游戏窗口真实前台切换的瞬间吞掉后台投递的鼠标消息。
 
+from ok.util.logger import Logger
+
 from src.lw.window_focus import WindowFocusStabilizer
+
+logger = Logger.get_logger(__name__)
 
 
 class NTEInteractionExtMixin:
     LW_FOCUS_STABILIZE_RETRIES = 2
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._lw_input_block_warning = False
+
+    def lw_report_input_block_result(self, blocked):
+        """Report a failed Windows input guard once until it succeeds again."""
+
+        if not blocked and not self._lw_input_block_warning:
+            logger.warning(
+                "Windows BlockInput failed; physical mouse/keyboard input may interfere "
+                "with this operation"
+            )
+        self._lw_input_block_warning = not blocked
 
     def lw_init_focus_stabilizer(self):
         self._focus_stabilizer = WindowFocusStabilizer(
