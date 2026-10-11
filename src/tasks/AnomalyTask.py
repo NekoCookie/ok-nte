@@ -2,6 +2,7 @@ from ok import TaskDisabledException
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
+from src.lw.anomaly_cycle import run_single_custom_cycle, setup_single_custom_cycle  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.utils.i18n_format import register_i18n_format
@@ -24,6 +25,7 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
     CYCLE_NONE = "停用"
     CYCLE_SUB_TASK = "自动循环序号/目标"
     CYCLE_CUSTOM = "自定义循环"
+    CYCLE_CUSTOM_ONCE = "单次自定义循环"  # [lw] Rotate after each single reward.
 
     # --- 任务类型选项 ---
     TASK_EXP_COIN = "经验与甲硬币"
@@ -161,6 +163,8 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
                 cls.CONF_CYCLEB_TASK_MODE: "任务完成后自动切换至下一个项目",
             }
         )
+        if daily:
+            setup_single_custom_cycle(cls, instance)  # [lw]
         if not daily:
             instance.add_claim_reward_count_config()
 
@@ -174,8 +178,15 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
             self.log_error("AnomalyTask Error", e)
 
     def do_run(self) -> bool:
+        # [lw] Share the selected-target runner with the per-item daily sequence.
+        if self.config.get(self.CONF_CYCLEB_TASK_MODE) == self.CYCLE_CUSTOM_ONCE:
+            return run_single_custom_cycle(self, self.run_selected_anomaly)
+        return self.run_selected_anomaly()
+
+    def run_selected_anomaly(self, *, single_reward=False) -> bool | None:
+        """[lw] Run the target; single-reward mode returns None when stamina is exhausted."""
         config = self.config
-        stamina_target = config.get(self.CONF_STAMINA_TARGET)
+        stamina_target = None if single_reward else config.get(self.CONF_STAMINA_TARGET)  # [lw]
         task_type = config.get(self.CONF_TASK_TYPE)
         idx = self.get_sub_idx(config)
 
@@ -211,6 +222,9 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
         stamina = self.get_stamina()
 
         if stamina < self.TASK_COST:
+            if single_reward:  # [lw] Exhaustion completes the in-run custom cycle normally.
+                self.log_info("体力不足以领取单倍奖励, 单次自定义循环结束")
+                return None
             self.log_warning("体力不足，退出任务", notify=True)
             return False
 
@@ -233,7 +247,7 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
             target_units = (stamina_target + self.TASK_COST - 1) // self.TASK_COST
             stamina_units = min(stamina_units, target_units)
             self.info_set("体力消耗目标", stamina_target)
-        reward_count = config.get(self.CONF_CLAIM_REWARD_COUNT, 0)
+        reward_count = 1 if single_reward else config.get(self.CONF_CLAIM_REWARD_COUNT, 0)  # [lw]
         if reward_count > 0:
             stamina_units = min(stamina_units, reward_count)
         double_count = stamina_units // 2
