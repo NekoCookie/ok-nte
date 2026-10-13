@@ -8,6 +8,22 @@ from src.tasks.BaseNTETask import BaseNTETask
 
 
 class TestFindConfirm(unittest.TestCase):
+    def test_cancel_is_not_selected_when_its_template_score_is_higher(self):
+        task = object.__new__(NTETaskExtMixin)
+        cancel = Box(0, 0, 10, 10, name="cancel", confidence=0.99)
+        confirm = Box(20, 0, 10, 10, name="confirm", confidence=0.8)
+        task._read_confirm_btn_text = lambda button: "取消" if button is cancel else "确认"
+
+        self.assertIs(task._pick_confirm_button([cancel, confirm]), confirm)
+
+    def test_only_cancel_candidates_return_no_confirmation(self):
+        task = object.__new__(NTETaskExtMixin)
+        task._read_confirm_btn_text = lambda _button: "取消"
+
+        self.assertIsNone(
+            task._pick_confirm_button([Box(0, 0, 10, 10, name="cancel", confidence=0.99)])
+        )
+
     def test_lw_confirm_forwards_the_current_mask_contract_to_each_template_search(self):
         task = object.__new__(NTETaskExtMixin)
         viewport = object()
@@ -47,7 +63,7 @@ class TestFindConfirm(unittest.TestCase):
         )
 
         on_found.assert_called_once_with()
-        task.operate_click.assert_called_once_with(button, interval=1)
+        task.operate_click.assert_called_once_with(button, interval=2)
 
 
 if __name__ == "__main__":
