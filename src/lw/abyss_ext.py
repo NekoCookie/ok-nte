@@ -28,6 +28,7 @@ TAB_RE = re.compile(r"轨外之境")
 START_RE = re.compile(r"开始挑战")
 POPUP_RE = re.compile(r"点击空白区域关闭")
 RESTART_HALF_RE = re.compile(r"重启当前半场")
+FAILURE_RE = re.compile(r"挑战失败")
 CONTINUE_RE = re.compile(r"继续挑战")
 TRAVEL_RE = re.compile(r"^传送$")
 NPC_RE = re.compile(r"浮游小姐")
@@ -94,10 +95,6 @@ class AbyssHud:
     station: int | None
     half: str | None
     wave: tuple[int, int] | None
-
-    @property
-    def finished(self) -> bool:
-        return self.wave is not None and self.wave[1] > 0 and self.wave[0] >= self.wave[1]
 
 
 def parse_hud(texts) -> AbyssHud | None:
@@ -279,14 +276,13 @@ def count_hud_checks(frame) -> int:
 
 
 def station_cleared(hud: AbyssHud | None, frame) -> bool:
-    """The lower half is cleared when its waves are full or "defeat all" is checked.
+    """Only the checked defeat-all objective proves completion of the lower half.
 
-    The yellow "0/1" wave counter is often misread, so the pink check after the
-    first objective is the independent completion signal.
+    The wave counter is the current wave, so 1/1 can still have living enemies.
     """
     if hud is None or hud.half != HALF_LOWER:
         return False
-    return hud.finished or hud_check_marks(frame)[0]
+    return hud_check_marks(frame)[0]
 
 
 # Seal medals on the "确认记录" overwrite prompt: old record left, new record right.
@@ -326,7 +322,7 @@ def choose_station_exit(stars, replays_used, max_replays, station, station_count
     )
     if EXIT_NEXT in options and not is_last:
         return EXIT_NEXT
-    return EXIT_END if EXIT_END in options else None
+    return EXIT_END if is_last and EXIT_END in options else None
 
 
 class AbyssAbort(Exception):
@@ -352,6 +348,8 @@ class AbyssTaskMixin:
     HUD_ROI = (0.02, 0.22, 0.22, 0.34)
     POPUP_ROI = (0.30, 0.78, 0.70, 0.90)
     ESC_MENU_ROI = (0.15, 0.55, 0.85, 0.65)
+    FAILURE_TITLE_ROI = (0.35, 0.16, 0.65, 0.28)
+    FAILURE_BUTTON_ROI = (0.39, 0.70, 0.60, 0.79)
     NPC_ROI = (0.22, 0.05, 0.90, 0.85)
     DIALOG_ROI = (0.60, 0.50, 0.98, 0.85)
     TRAVEL_ROI = (0.72, 0.84, 0.99, 0.96)
@@ -413,10 +411,11 @@ class AbyssTaskMixin:
         self._abyss_cleared = 0
         self.info_set("完成站点", 0)
         self.abyss_prepare_start()
-        if not self.abyss_in_stage():
-            route = self.abyss_open_route()
-            if route is None:
-                return
+        if not self.abyss_in_stage() and not self.abyss_failure_visible():
+            if not self.abyss_read_station_cards():
+                route = self.abyss_open_route()
+                if route is None:
+                    return
             if not self.abyss_enter_first_unfinished_station():
                 return
         replays = 0
@@ -436,15 +435,21 @@ class AbyssTaskMixin:
         self.log_info(f"轨外之境结束, 本次完成 {self._abyss_cleared} 个站点", notify=True)
 
     def abyss_prepare_start(self):
-        """Return to a playable screen when the task starts on an overlay.
+        """Preserve station selection and recover recognized stage overlays.
 
         The stage ESC menu is resumed with "继续挑战" so a mid-stage start keeps its
         progress; other panels are closed by RU ``ensure_main``.
         """
+        if self.abyss_failure_visible() or self.abyss_read_station_cards():
+            return
+        if self._abyss_ocr(self.START_ROI, START_RE):
+            self.abyss_start_challenge()
+            return
         if self._abyss_ocr(self.ESC_MENU_ROI, CONTINUE_RE):
             self.log_info("启动时处于关卡ESC菜单, 继续挑战")
             self._abyss_click_menu_entry(CONTINUE_RE)
             self.wait_in_team(time_out=10, raise_if_not_found=False)
+            return
         self.ensure_main()
 
     def abyss_in_stage(self) -> bool:
@@ -570,8 +575,14 @@ class AbyssTaskMixin:
         return True
 
     def abyss_fight(self):
-        self.lw_combat_run()
-        self.wait_in_team(time_out=10, raise_if_not_found=False)
+        with self.retarget_turn_policy(enable=True):
+            self.lw_combat_run()
+        self.wait_until(
+            lambda: self.is_in_team() or self.abyss_failure_visible(), time_out=10
+        )
+
+    def abyss_failure_visible(self) -> bool:
+        return bool(self._abyss_ocr(self.FAILURE_TITLE_ROI, FAILURE_RE))
 
     def _abyss_open_stage_menu(self):
         # ESC toggles the stage menu, so never press it while the menu is already open.
@@ -580,6 +591,19 @@ class AbyssTaskMixin:
 
     def abyss_restart_half(self):
         self.log_info("重启当前半场")
+        if self.abyss_failure_visible():
+            # Failure-screen buttons are clickable text, unlike ESC-menu icons.
+            if not self.wait_until(
+                lambda: not self.abyss_failure_visible(),
+                pre_action=lambda: self._abyss_click_text(
+                    self.FAILURE_BUTTON_ROI, RESTART_HALF_RE
+                ),
+                time_out=8,
+                settle_time=0.3,
+            ):
+                raise AbyssAbort("点击失败画面的重启当前半场后画面未关闭")
+            self.wait_in_team(time_out=60)
+            return
         button = self.wait_until(
             lambda: self._abyss_ocr(self.ESC_MENU_ROI, RESTART_HALF_RE),
             pre_action=self._abyss_open_stage_menu,
@@ -625,6 +649,12 @@ class AbyssTaskMixin:
         upper_done_since = None
         no_team_since = None
         while True:
+            if self.abyss_failure_visible():
+                no_team_since = None
+                upper_done_since = None
+                restarts = self._abyss_count_restart(restarts, max_restarts)
+                self.abyss_restart_half()
+                continue
             self.abyss_close_popup()
             if self.in_combat():
                 self.abyss_fight()
@@ -662,7 +692,7 @@ class AbyssTaskMixin:
                 self.info_set("当前站点", f"{station_label(hud.station)} {hud.half}")
             if station_cleared(hud, frame):
                 return hud
-            if hud.finished:
+            if hud_check_marks(frame)[0]:
                 upper_done_since = upper_done_since or time.time()
                 if time.time() - upper_done_since < self.UPPER_TRANSITION_TIMEOUT:
                     self.sleep(0.3)
@@ -671,6 +701,15 @@ class AbyssTaskMixin:
             upper_done_since = None
             if self.abyss_walk_until_combat(combat_wait):
                 self.abyss_fight()
+                continue
+            if self.abyss_failure_visible():
+                continue
+            # Completion or a half transition can happen during the forward walk.
+            frame = self.frame
+            latest_hud = self.abyss_read_hud(frame)
+            if latest_hud and (
+                latest_hud.half != current_half or hud_check_marks(frame)[0]
+            ):
                 continue
             self.log_warning(f"{hud.half} {combat_wait:.0f}s 内未进入战斗")
             restarts = self._abyss_count_restart(restarts, max_restarts)
@@ -685,6 +724,8 @@ class AbyssTaskMixin:
             while time.time() < deadline:
                 if self.in_combat():
                     return True
+                if self.abyss_failure_visible():
+                    return False
                 if self.abyss_close_popup():
                     if held:
                         self.send_key_up("w")
@@ -755,7 +796,19 @@ class AbyssTaskMixin:
             stars, replays, max_replays, hud.station, self._abyss_station_count, options
         )
         if choice is None:
-            raise AbyssAbort("乘务员对话中没有可用选项")
+            self.log_warning("乘务员选项识别不完整, 重新读取")
+
+            def read_choice():
+                found = self.abyss_read_dialog_options()
+                selected = choose_station_exit(
+                    stars, replays, max_replays, hud.station, self._abyss_station_count, found
+                )
+                return (found, selected) if selected is not None else None
+
+            read = self.wait_until(read_choice, time_out=5, settle_time=0.5)
+            if not read:
+                raise AbyssAbort("乘务员对话中未识别到重打或下一站选项")
+            options, choice = read
         self.log_info(f"乘务员选项: {choice}")
         self.wait_until(
             lambda: not self.abyss_read_dialog_options(),

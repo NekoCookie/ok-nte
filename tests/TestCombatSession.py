@@ -1,12 +1,47 @@
 import unittest
 from unittest.mock import Mock
 
+from ok import TaskDisabledException
+
 from src.char.BaseChar import BaseChar
-from src.combat.BaseCombatTask import BaseCombatTask
+from src.combat.BaseCombatTask import BaseCombatTask, NotInCombatException
 from src.tasks.DSDFarmTask import DSDFarmTask
 
 
 class TestCombatSession(unittest.TestCase):
+    def _opening_failure_task(self, error):
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.scene = Mock()
+        task.scene.is_in_team.return_value = True
+        task.in_combat = Mock(return_value=True)
+        task.config = {}
+        task.CONF_USE_ULT = "使用终结技"
+        task._in_combat = True
+        task.combat_session = None
+        task.begin_combat_session = Mock(side_effect=error)
+        task.reset_to_false = Mock(side_effect=lambda: setattr(task, "_in_combat", False))
+        task.get_current_char = Mock(return_value=None)
+        task.chars = []
+
+        return task
+
+    def test_lw_opening_exit_always_cleans_session_and_combat_state(self):
+        task = self._opening_failure_task(NotInCombatException("opening lost combat"))
+        task.lw_combat_run()
+
+        self.assertFalse(task._in_combat)
+        self.assertIsNone(task._combat_session)
+        task.reset_to_false.assert_called_once()
+
+    def test_lw_opening_errors_and_manual_stop_propagate_after_cleanup(self):
+        for error in (RuntimeError("opening failed"), TaskDisabledException("manual stop")):
+            with self.subTest(error=type(error).__name__):
+                task = self._opening_failure_task(error)
+                with self.assertRaises(type(error)):
+                    task.lw_combat_run()
+                self.assertFalse(task._in_combat)
+                self.assertIsNone(task._combat_session)
+
     def _task(self):
         task = BaseCombatTask.__new__(BaseCombatTask)
         task.combat_session = None

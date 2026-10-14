@@ -1052,8 +1052,9 @@ class CombatExtMixin(_TaskProxy):
         self._last_team_recheck = 0.0
         try:
             self.combat_session.use_ultimate = self.config.get(self.CONF_USE_ULT, True)
-            self.begin_combat_session()
+            # Opening actions can lose combat too; their session must be cleaned up.
             ret = True
+            self.begin_combat_session()
             with self.team_reload_watch():
                 while self.in_combat():
                     try:

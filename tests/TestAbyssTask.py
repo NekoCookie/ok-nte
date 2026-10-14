@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from src.combat.CombatCheck import CombatCheck
 from src.config import config
 from src.lw import abyss_ext as ax
 from src.tasks.AbyssTask import AbyssTask
@@ -42,12 +43,12 @@ class TestAbyssParsing(unittest.TestCase):
         hud = ax.parse_hud([SimpleNamespace(name="第八站下行线"), SimpleNamespace(name="怪物波次"),
                             SimpleNamespace(name="1/1")])
         self.assertEqual(hud, ax.AbyssHud(8, ax.HALF_LOWER, (1, 1)))
-        self.assertTrue(hud.finished)
+        self.assertEqual(hud.wave, (1, 1))
 
         upper = ax.parse_hud([SimpleNamespace(name="第八站上行线"), SimpleNamespace(name="怪物波次"),
                               SimpleNamespace(name="01")])
         self.assertEqual(upper, ax.AbyssHud(8, ax.HALF_UPPER, (0, 1)))
-        self.assertFalse(upper.finished)
+        self.assertEqual(upper.wave, (0, 1))
         self.assertIsNone(ax.parse_hud([SimpleNamespace(name="08:31")]))
 
     def test_routes_pair_seals_with_buttons_and_skip_full_route(self):
@@ -130,7 +131,8 @@ class TestAbyssParsing(unittest.TestCase):
         self.assertTrue(ax.station_cleared(misread, frame))
         self.assertFalse(ax.station_cleared(ax.AbyssHud(8, ax.HALF_UPPER, None), frame))
         full_waves = ax.AbyssHud(8, ax.HALF_LOWER, (1, 1))
-        self.assertTrue(ax.station_cleared(full_waves, np.zeros_like(frame)))
+        # 1/1 is the active last wave, including the live Boss in the incident frame.
+        self.assertFalse(ax.station_cleared(full_waves, np.zeros_like(frame)))
 
     def test_terminal_station_hud_and_card(self):
         # Real OCR of the supplied last-station HUD: "终点站", "下行线", "怪物波次", "11".
@@ -156,7 +158,8 @@ class TestAbyssParsing(unittest.TestCase):
         self.assertEqual(ax.choose_station_exit(2, 2, 2, 8, 12, options), ax.EXIT_NEXT)
         self.assertEqual(ax.choose_station_exit(3, 0, 2, 8, 12, options), ax.EXIT_NEXT)
         self.assertEqual(ax.choose_station_exit(3, 0, 2, 12, 12, options), ax.EXIT_END)
-        self.assertEqual(ax.choose_station_exit(3, 0, 2, 8, 0, {ax.EXIT_END: 3}), ax.EXIT_END)
+        self.assertIsNone(ax.choose_station_exit(3, 0, 2, 8, 0, {ax.EXIT_END: 3}))
+        self.assertIsNone(ax.choose_station_exit(3, 0, 2, 11, 12, {ax.EXIT_END: 3}))
         self.assertIsNone(ax.choose_station_exit(3, 0, 2, 8, 12, {}))
 
     def test_dialog_options_ignore_trailing_punctuation(self):
@@ -170,13 +173,16 @@ class TestAbyssParsing(unittest.TestCase):
 class FakeStationTask(ax.AbyssTaskMixin):
     UPPER_TRANSITION_TIMEOUT = 0
 
-    def __init__(self, huds, combat_results):
+    def __init__(self, huds, combat_results, cleared=None):
         self.config = {self.CONF_COMBAT_WAIT: 8, self.CONF_MAX_RESTARTS: 1}
         self.huds = list(huds)
+        self.cleared = list(cleared or [False] * len(huds))
+        self.last_hud = None
         self.abyss_walk_until_combat = Mock(side_effect=list(combat_results))
         self.abyss_fight = Mock()
         self.abyss_restart_half = Mock()
         self.abyss_close_popup = Mock(return_value=False)
+        self.abyss_failure_visible = Mock(return_value=False)
         self.in_combat = Mock(return_value=False)
         self.is_in_team = Mock(return_value=True)
         self.info_set = Mock()
@@ -185,15 +191,70 @@ class FakeStationTask(ax.AbyssTaskMixin):
         self.frame = np.full((H, W, 3), 20, dtype=np.uint8)
 
     def abyss_read_hud(self, frame=None):
-        return self.huds.pop(0)
+        if not self.huds:
+            return self.last_hud
+        self.last_hud = self.huds.pop(0)
+        self.frame[:] = 20
+        if self.cleared.pop(0):
+            y = int(ax.HUD_CHECK_ROWS[0] * H)
+            self.frame[y - 12:y + 12, 290:314] = (150, 90, 255)
+        return self.last_hud
 
 
 class TestAbyssStationLoop(unittest.TestCase):
+    def test_living_last_wave_is_fought_instead_of_leaving_or_waiting_for_transition(self):
+        for half in (ax.HALF_UPPER, ax.HALF_LOWER):
+            with self.subTest(half=half):
+                active = ax.AbyssHud(9, half, (1, 1))
+                done = ax.AbyssHud(9, ax.HALF_LOWER, (1, 1))
+                task = FakeStationTask([active, done], [True], cleared=[False, True])
+                self.assertEqual(task.abyss_play_station(), done)
+                task.abyss_fight.assert_called_once()
+                task.abyss_restart_half.assert_not_called()
+
+    def test_failure_screen_restarts_immediately_within_the_half_budget(self):
+        done = ax.AbyssHud(9, ax.HALF_LOWER, (1, 1))
+        task = FakeStationTask([done], [], cleared=[True])
+        failed = True
+
+        def restart():
+            nonlocal failed
+            failed = False
+
+        task.abyss_failure_visible = lambda: failed
+        task.abyss_restart_half = Mock(side_effect=restart)
+        self.assertEqual(task.abyss_play_station(), done)
+        task.abyss_restart_half.assert_called_once()
+        task.abyss_walk_until_combat.assert_not_called()
+
+    def test_repeated_failure_stops_at_restart_limit(self):
+        task = FakeStationTask([], [])
+        task.abyss_failure_visible = Mock(return_value=True)
+        with self.assertRaises(ax.AbyssAbort):
+            task.abyss_play_station()
+        task.abyss_restart_half.assert_called_once()
+
+    def test_completion_during_walk_is_not_restarted(self):
+        lower = ax.AbyssHud(9, ax.HALF_LOWER, (1, 1))
+        task = FakeStationTask([lower, lower], [False], cleared=[False, True])
+        self.assertEqual(task.abyss_play_station(), lower)
+        task.abyss_restart_half.assert_not_called()
+
+    def test_half_transition_during_walk_is_not_restarted(self):
+        upper = ax.AbyssHud(9, ax.HALF_UPPER, (1, 1))
+        lower = ax.AbyssHud(9, ax.HALF_LOWER, (1, 1))
+        task = FakeStationTask([upper, lower, lower], [False], cleared=[False, False, True])
+        self.assertEqual(task.abyss_play_station(), lower)
+        task.abyss_restart_half.assert_not_called()
+
     def test_no_combat_within_wait_restarts_half_then_fights_both_halves(self):
         upper = ax.AbyssHud(8, ax.HALF_UPPER, (0, 1))
         lower = ax.AbyssHud(8, ax.HALF_LOWER, (0, 1))
         done = ax.AbyssHud(8, ax.HALF_LOWER, (1, 1))
-        task = FakeStationTask([upper, upper, lower, done], [False, True, True])
+        task = FakeStationTask(
+            [upper, upper, upper, lower, done], [False, True, True],
+            cleared=[False, False, False, False, True],
+        )
 
         self.assertEqual(task.abyss_play_station(), done)
         task.abyss_walk_until_combat.assert_called_with(8.0)
@@ -210,7 +271,7 @@ class TestAbyssStationLoop(unittest.TestCase):
     def test_next_station_detail_page_is_started_before_fighting(self):
         start = text("开始挑战", 0.879, 0.915)
         done = ax.AbyssHud(10, ax.HALF_LOWER, (1, 1))
-        task = FakeStationTask([done], [])
+        task = FakeStationTask([done], [], cleared=[True])
         task.is_in_team = Mock(side_effect=[False, True])
         task._abyss_ocr = Mock(side_effect=lambda roi, match=None, frame=None: (
             [start] if match is ax.START_RE else []))
@@ -222,10 +283,11 @@ class TestAbyssStationLoop(unittest.TestCase):
 
     def test_cleared_upper_half_waits_for_transition_without_walking(self):
         task = FakeStationTask(
-            [ax.AbyssHud(8, ax.HALF_UPPER, (1, 1)), ax.AbyssHud(8, ax.HALF_LOWER, (1, 1))], []
+            [ax.AbyssHud(8, ax.HALF_UPPER, (1, 1)), ax.AbyssHud(8, ax.HALF_LOWER, (1, 1))], [],
+            cleared=[True, True],
         )
         task.UPPER_TRANSITION_TIMEOUT = 60
-        self.assertTrue(task.abyss_play_station().finished)
+        self.assertEqual(task.abyss_play_station().half, ax.HALF_LOWER)
         task.abyss_walk_until_combat.assert_not_called()
 
 
@@ -243,6 +305,8 @@ class MenuTask(ax.AbyssTaskMixin):
         self.wait_in_team = Mock()
         self.ensure_main = Mock()
         self.log_info = Mock()
+        self.abyss_failure_visible = Mock(return_value=False)
+        self.abyss_read_station_cards = Mock(return_value=[])
 
     def _click(self, *args, **kwargs):
         # Only the round icon above the caption reacts in the game.
@@ -259,12 +323,47 @@ class MenuTask(ax.AbyssTaskMixin):
         return None
 
     def _abyss_ocr(self, roi, match=None, frame=None):
-        if not self.menu_open:
+        if not self.menu_open or roi != self.ESC_MENU_ROI:
             return []
         return [self.continue_button if match is ax.CONTINUE_RE else self.restart_button]
 
 
 class TestAbyssStartStates(unittest.TestCase):
+    def _run_to_station(self, task):
+        task.info_set = Mock()
+        task.abyss_in_stage = Mock(return_value=False)
+        task.abyss_open_route = Mock()
+        task.abyss_enter_first_unfinished_station = Mock(return_value=True)
+        task.abyss_play_station = Mock(return_value=ax.AbyssHud(9, ax.HALF_LOWER, (1, 1)))
+        task.abyss_read_stars = Mock(return_value=3)
+        task.abyss_leave_station = Mock(return_value=ax.EXIT_END)
+        task.abyss_run()
+
+    def test_station_list_start_does_not_exit_or_reopen_f1_navigation(self):
+        task = MenuTask(menu_open=False)
+        task.abyss_read_station_cards.return_value = [object()]
+        self._run_to_station(task)
+        task.ensure_main.assert_not_called()
+        task.abyss_open_route.assert_not_called()
+        task.abyss_enter_first_unfinished_station.assert_called_once()
+
+    def test_failure_start_enters_stage_recovery_without_exiting(self):
+        task = MenuTask(menu_open=False)
+        task.abyss_failure_visible.return_value = True
+        self._run_to_station(task)
+        task.ensure_main.assert_not_called()
+        task.abyss_open_route.assert_not_called()
+        task.abyss_enter_first_unfinished_station.assert_not_called()
+        task.abyss_play_station.assert_called_once()
+
+    def test_detail_page_start_starts_current_challenge(self):
+        task = MenuTask(menu_open=False)
+        task._abyss_ocr = lambda roi, match=None: [object()] if match is ax.START_RE else []
+        task.abyss_start_challenge = Mock()
+        task.abyss_prepare_start()
+        task.abyss_start_challenge.assert_called_once()
+        task.ensure_main.assert_not_called()
+
     def test_start_on_stage_esc_menu_clicks_continue_icon_not_caption(self):
         task = MenuTask(menu_open=True)
         task.abyss_prepare_start()
@@ -272,7 +371,7 @@ class TestAbyssStartStates(unittest.TestCase):
         self.assertAlmostEqual(x, 0.236, places=3)
         self.assertAlmostEqual(y, 0.596 - ax.AbyssTaskMixin.ESC_MENU_ICON_DY, places=3)
         self.assertFalse(task.menu_open)
-        task.ensure_main.assert_called_once()
+        task.ensure_main.assert_not_called()
 
     def test_restart_icon_click_is_verified_by_menu_closing(self):
         task = MenuTask(menu_open=True)
@@ -308,6 +407,7 @@ class WalkTask(ax.AbyssTaskMixin):
         self.send_key_up = Mock()
         self.send_key = Mock()
         self.sleep = Mock()
+        self.abyss_failure_visible = Mock(return_value=False)
 
     def in_combat(self):
         self.polls += 1
@@ -318,6 +418,13 @@ class WalkTask(ax.AbyssTaskMixin):
 
 
 class TestAbyssWalk(unittest.TestCase):
+    def test_failure_during_walk_releases_w_without_more_forward_input(self):
+        task = WalkTask(popups=[], combat_after=100)
+        task.abyss_failure_visible.side_effect = [False, True]
+        self.assertFalse(task.abyss_walk_until_combat(8))
+        task.send_key_down.assert_called_once_with("w")
+        task.send_key_up.assert_called_once_with("w")
+
     def test_popup_mid_walk_releases_w_then_resumes_until_combat(self):
         task = WalkTask(popups=[False, True], combat_after=4)
         self.assertTrue(task.abyss_walk_until_combat(8))
@@ -329,6 +436,61 @@ class TestAbyssWalk(unittest.TestCase):
         with patch.object(ax.time, "time", side_effect=[0, 0, 1, 99]):
             self.assertFalse(task.abyss_walk_until_combat(8))
         task.send_key_up.assert_called_once_with("w")
+
+
+class FailureTask(ax.AbyssTaskMixin):
+    wait_until = MenuTask.wait_until
+
+    def __init__(self, closes=True):
+        self.failed = True
+        self.closes = closes
+        self.button = text("重启当前半场", 0.50, 0.743)
+        self.operate_click = Mock(side_effect=self._click)
+        self.send_key = Mock()
+        self.wait_in_team = Mock()
+        self.log_info = Mock()
+
+    def _click(self, *args, **kwargs):
+        if args == (self.button,) and self.closes:
+            self.failed = False
+
+    def _abyss_ocr(self, roi, match=None, frame=None):
+        if not self.failed:
+            return []
+        if roi == self.FAILURE_TITLE_ROI and match is ax.FAILURE_RE:
+            return [text("挑战失败", 0.50, 0.22)]
+        if roi == self.FAILURE_BUTTON_ROI and match is ax.RESTART_HALF_RE:
+            return [self.button]
+        return []
+
+
+class TestAbyssFailureAndRetarget(unittest.TestCase):
+    def test_failure_restart_clicks_bottom_text_without_esc_or_icon_offset(self):
+        task = FailureTask()
+        task.abyss_restart_half()
+        task.operate_click.assert_called_once_with(
+            task.button, action_name="abyss_text_click", interval=1.5
+        )
+        task.send_key.assert_not_called()
+        self.assertFalse(task.failed)
+        task.wait_in_team.assert_called_once_with(time_out=60)
+
+    def test_failure_restart_that_does_not_close_aborts(self):
+        task = FailureTask(closes=False)
+        with self.assertRaises(ax.AbyssAbort):
+            task.abyss_restart_half()
+        task.wait_in_team.assert_not_called()
+
+    def test_abyss_uses_existing_turn_retarget_policy_and_restores_it(self):
+        task = FailureTask()
+        task._turn_on_retarget = False
+        task.retarget_turn_policy = lambda enable: CombatCheck.retarget_turn_policy(task, enable)
+        policies = []
+        task.lw_combat_run = lambda: policies.append(task._turn_on_retarget)
+        task.is_in_team = Mock(return_value=False)
+        task.abyss_fight()
+        self.assertEqual(policies, [True])
+        self.assertFalse(task._turn_on_retarget)
 
 
 class TravelTask(ax.AbyssTaskMixin):
@@ -373,6 +535,34 @@ class LeaveTask(ax.AbyssTaskMixin):
 
 
 class TestAbyssLeaveStation(unittest.TestCase):
+    def _partial_dialog_task(self, retry_options):
+        task = object.__new__(ax.AbyssTaskMixin)
+        task._abyss_station_count = 12
+        task.config = {}
+        task.abyss_talk_to_npc = Mock(return_value={ax.EXIT_END: object()})
+        task.abyss_read_dialog_options = Mock(side_effect=retry_options)
+        task.wait_until = lambda condition, **kwargs: condition()
+        task.log_warning = Mock()
+        task.log_info = Mock()
+        task.abyss_claim_after_trip = Mock()
+        task.wait_in_team = Mock()
+        task._abyss_left_station = Mock(return_value=True)
+        task.abyss_handle_record_prompt = Mock()
+        return task
+
+    def test_partial_next_option_is_reread_instead_of_ending_at_station_eleven(self):
+        task = self._partial_dialog_task([{ax.EXIT_NEXT: object(), ax.EXIT_END: object()}, {}])
+        result = task.abyss_leave_station(ax.AbyssHud(11, ax.HALF_LOWER, (1, 1)), 3, 0)
+        self.assertEqual(result, ax.EXIT_NEXT)
+        task.abyss_claim_after_trip.assert_not_called()
+        task.wait_in_team.assert_not_called()
+
+    def test_persistently_missing_next_does_not_end_an_unfinished_route(self):
+        task = self._partial_dialog_task([{ax.EXIT_END: object()}])
+        with self.assertRaises(ax.AbyssAbort):
+            task.abyss_leave_station(ax.AbyssHud(11, ax.HALF_LOWER, (1, 1)), 3, 0)
+        task.abyss_claim_after_trip.assert_not_called()
+
     def test_stale_old_stage_without_objectives_is_not_a_new_stage(self):
         # Real failure: 4s after "去下一站" the old HUD still read "第10站 下行线" with
         # objectives hidden, the loop walked for 8s and restarted the cleared half.
