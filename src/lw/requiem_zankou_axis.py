@@ -450,7 +450,10 @@ def _consume_opening_intro(char: "BaseChar") -> None:
     if not bool(getattr(char, "has_intro", False)):
         return
     char.add_intro_motion_freeze(time.time())
-    char.wait_intro()
+    # The opening must finish entry before charging, even when ordinary relay skips it.
+    duration = char.intro_motion_freeze_duration()
+    char.logger.info(f"combat opening waits for {char} ring entry {duration:.2f}s")
+    char.sleep(duration)
     char.has_intro = False
 
 

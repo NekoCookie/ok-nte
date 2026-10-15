@@ -6,11 +6,14 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
+from ok import TaskDisabledException
+
 from src.Labels import Labels
 from src.char.Requiem import Requiem
 from src.char.BaseChar import BaseChar
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot
+from src.lw.blackbird_sub_dps import Step
 from src.lw.requiem_zankou_axis import (
     axis_settings_from_config,
     REQUIEM_IMPL_ID,
@@ -605,15 +608,45 @@ class TestRequiemZankouAxis(unittest.TestCase):
             [
                 event
                 for event in zankou.events
-                if event[0] in {"intro_freeze", "intro_wait", "hold"}
+                if event[0] in {"intro_freeze", "sleep", "hold"}
             ],
             [
                 ("intro_freeze", 1.25),
-                ("intro_wait", 1.25, True),
+                ("sleep", 1.25),
                 ("hold", 1.8),
             ],
         )
         self.assertFalse(zankou.has_intro)
+
+    def test_opening_gold_skill_waits_through_dark_star_relay_entry(self):
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True}
+        )
+        requiem = FakeCombatChar(config_task, cycle_full=True)
+        requiem.impl_id = REQUIEM_IMPL_ID
+        zankou = FakeCombatChar(config_task, gold_skill_times=(2.5,))
+        zankou.impl_id = ZANKOU_MAIN_DPS_IMPL_ID
+        support = FakeCombatChar(config_task)
+        task = FakeOpeningTask(
+            config_task, requiem, zankou, support, reaction_target=zankou
+        )
+        # Exercise the real role's early-return policy instead of the fake intro wait.
+        zankou.wait_intro = ZankouMainDps.wait_intro.__get__(zankou)
+
+        with (
+            mock.patch("src.lw.zankou_main_dps.dark_star_relay", return_value=True),
+            mock.patch("src.lw.blackbird_sub_dps.round_step", return_value=Step.OPEN),
+        ):
+            self.assertTrue(run_zankou_opening_gold_skill(task))
+
+        self.assertEqual(
+            [event for event in zankou.events if event[0] == "gold_skill"],
+            [("gold_skill", 3.05, "zankou_opening_gold_skill")],
+        )
+        self.assertFalse(zankou.has_intro)
+        self.assertIs(task.get_current_char(), zankou)
+        self.assertEqual(len(task.switches), 1)
+        self.assertFalse(any(event[0] == "tap" for event in zankou.events))
 
     def test_opening_gold_skill_does_not_wait_when_ring_targets_another_character(self):
         config_task = make_config_task(
@@ -635,8 +668,31 @@ class TestRequiemZankouAxis(unittest.TestCase):
         self.assertTrue(run_zankou_opening_gold_skill(task))
 
         self.assertFalse(task.switches[0][2])
-        self.assertFalse(any(event[0] == "intro_wait" for event in zankou.events))
+        self.assertFalse(any(event[0] in {"intro_freeze", "sleep"} for event in zankou.events))
         self.assertEqual([event for event in zankou.events if event[0] == "hold"], [("hold", 1.8)])
+
+    def test_stopping_during_opening_intro_does_not_charge_or_continue_switching(self):
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True}
+        )
+        requiem = FakeCombatChar(config_task, cycle_full=True)
+        requiem.impl_id = REQUIEM_IMPL_ID
+        zankou = FakeCombatChar(config_task)
+        zankou.impl_id = ZANKOU_MAIN_DPS_IMPL_ID
+        support = FakeCombatChar(config_task)
+        task = FakeOpeningTask(
+            config_task, requiem, zankou, support, reaction_target=zankou
+        )
+        stop = TaskDisabledException("manual stop during intro")
+        zankou.sleep = mock.Mock(side_effect=stop)
+
+        with self.assertRaises(TaskDisabledException) as raised:
+            run_zankou_opening_gold_skill(task)
+
+        self.assertIs(raised.exception, stop)
+        self.assertFalse(any(event[0] in {"hold", "gold_skill"} for event in zankou.events))
+        self.assertEqual(len(task.switches), 1)
+        self.assertTrue(zankou.has_intro)
 
     def test_opening_gold_skill_current_zankou_falls_back_to_partner_before_ultimate(self):
         config_task = make_config_task(
@@ -695,8 +751,8 @@ class TestRequiemZankouAxis(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            [event for event in ring_char.events if event[0] in {"intro_freeze", "intro_wait"}],
-            [("intro_freeze", 1.25), ("intro_wait", 1.25, True)],
+            [event for event in ring_char.events if event[0] in {"intro_freeze", "sleep"}],
+            [("intro_freeze", 1.25), ("sleep", 1.25)],
         )
         self.assertFalse(ring_char.has_intro)
         self.assertEqual(task.switch_attack_options, [False, False, False])

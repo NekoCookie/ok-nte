@@ -312,6 +312,28 @@ G 恢复逻辑统一放入 `src/lw/requiem_g_skill.py`, 角色只保留委托接
 角色、G helper、配置任务和回归文件的 `py_compile` 与 `git diff --check` 通过。
 ruff 未安装, 未运行; 未操作真实游戏窗口, 验收保持 `open`。
 
+## 开局黄 E 环合等待修正 (2026-10-15)
+
+当前 RU 基线上的 LW 开局行为修复, 不引入新的上游或 planner API。
+现场两次从安魂曲环合切入残虹, 均已记录 1.30 秒入场冻结,
+但随后命中黯星中转的跳过等待分支, 未识别到黄 E 后交给早雾。
+记录冻结仅维护时间账目, 不能替代真实等待; 现场日志不进入 Git。
+
+| 编号 | 触发条件与输入 | 预期结果与状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| ZO-01 | 开局黄 E 已开启, 安魂曲满环合切残虹, 黯星轮处于准备中转阶段 | 开局脚本按残虹配置的完整入场时长静默等待, 再清除 has_intro 并蓄力; 黄 E 就绪后发送并沿用图标确认; 不受普通中转跳过等待的角色策略影响; 无环合不新增等待 | `TestRequiemZankouAxis.test_opening_gold_skill_waits_through_dark_star_relay_entry`, 原环合/非环合/后续环合交接测试; 新回归在旧代码上失败, 修复后通过 | 连续两次安魂曲有环合开局, 残虹切入后先等配置时长 (现场 1.30 秒), 再完整蓄力并打黄 E, 最后交给黯星轮; 未识别到黄 E 仍沿用有界退出 | 自动通过, 实机 open |
+| ZO-02 | 开局环合等待期间手动停止, 或普通轮转只需残虹中转 | 手动停止原样传播, 不发蓄力/黄 E 或继续切人, 不提前消费入场标志; 普通中转保持跳过入场攻击和切人冷却 | `test_stopping_during_opening_intro_does_not_charge_or_continue_switching`, `TestBlackbirdSubDps.test_relay_entry_skips_intro_attacks_and_switch_cooldown` | 入场等待中停止应无后续输入; 正常黯星中转不额外等待; 实机待验证 | 自动通过, 实机 open |
+
+`_consume_opening_intro()` 只用于开局脚本, 仍返回 `None`, 消费者在返回后执行
+蓄力或下一次切人; 现在直接使用角色的公开入场时长和可中断 sleep,
+不调用允许提前返回的普通轮转 wait_intro。无额外攻击, 无新增配置开关,
+不改变角色普通轮转策略或 UI/普通键鼠交互边界。源码和回归集中于 LW 模块及测试。
+
+专项 `TestRequiemZankouAxis`、`TestBlackbirdSubDps`、`TestCombatSession` 共 143 项通过;
+全量 `unittest discover -s tests -p "*.py" --top-level-directory .` 共 1221 项通过,
+修改 Python 文件的 `py_compile` 与 `git diff --check` 通过。ruff 未安装, 未运行。
+真实游戏窗口尚未操作, 同步账本继续保持 `open`。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。
