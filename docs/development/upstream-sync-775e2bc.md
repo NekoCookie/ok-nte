@@ -361,6 +361,39 @@ Requiem、ZankouMainDps、BlackbirdSubDps、planner LW 接线与声音配置常�
 与 `git diff --check` 通过。ruff 未安装, 未运行。
 未操作真实游戏窗口, 上述人工验收行及账本保持 `open`。
 
+## 合轴关闭与开局环合资源修正 (2026-10-15)
+
+本次继续使用当前 RU 基线。现场配置显示安魂曲参与合轴为关闭, 残虹与黑羽为开启;
+日志里安魂曲执行普通 `double_4a` / `planner_field_time`, 没有执行合轴 action,
+但普通主C的无资源站场评分仍让她加入轮转。修正的是该候选和补站场路径,
+保留她的技能、G 检测和环合出场; 其他同类模板遵循同一参与策略。
+
+现场安魂曲开局环合记录 1.30 秒入场冻结后, 两次等待均被中转分支直接返回;
+三次 G 输入都发生在这段入场时间内, 图标始终就绪且无确认生效。
+黑羽接环合后先中转到早雾是原资源顺序的一部分, 不改为在早雾前开 Q/E。
+实际缺陷是提前开启的黯星窗口被当成已完成黑羽资源流程, 早雾 Q 后仍屏蔽黑羽 Q/E。
+本次区分“窗口已开启”和“黑羽首轮资源流程已完成”, 不用普攻合轴强制触发环合。
+不提交现场日志、配置或截图。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CE-01 | 安魂曲合轴关闭, 残虹/黑羽合轴开启 | 安魂曲无资源时不进入接棒、不补通用站场或免费技后普通 combo; 有技能或指定环合时正常入场; 旧交接标志不使 G 检测被跳过; 不足两人时恢复普通站场 | `TestCoaxisParticipants` 的 disabled_requiem 四项、normal_requiem_field_time 回归; `TestCoaxisHandoff`, `TestCombatPlanner` | 关闭状态下连续 10 次无资源交接仅残虹/黑羽参与; 安魂曲技能或环合至少各一次正常入场 | 自动通过, 实机 open |
+| CE-02 | 残虹开局环合切安魂曲, 黯星中转, 提前入场技能开/关 | 不发入场普攻, 可中断地等待完整配置时长后检测并尝试 G; 默认 1.30 秒之前不发送 G; 确认和补按沿用既有上限, 停止不发 G 或继续切人 | `TestRequiemGInput.test_ring_relay_finishes_silent_intro_before_the_first_g_input`, `test_stopping_during_relay_intro_sends_no_g_or_switch`, `TestRequiemSkill` | 首次 G 输入不早于入场时长, 就绪时确认图标消费再离场; 窗口内停止无后续输入 | 自动通过, 实机 open |
+| CE-03 | 安魂曲环合提前开黯星, 黑羽中转早雾, 随后早雾 Q | 中转不放黑羽 Q/E; 早雾 Q 后黑羽首轮资源仍可评分/切入并按既有打法执行, 不被窗口保护误屏蔽; 主C大招未就绪也先准备首轮增益, 保留原超时; 完成后回到正常窗口合轴保护; 首轮状态随队伍重载保留、战斗结束清理 | `test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening` 覆盖合轴开/关及主C大招就绪/未就绪四种组合; `test_first_blackbird_setup_state_survives_team_reload_and_resets_after_combat`, `TestBlackbirdSubDps` | 开局至少 3 次观察早雾 Q 先于黑羽 Q/E; 随后主C输出, 黑羽正常回场合轴不重复资源起手 | 自动通过, 实机 open |
+
+契约: LW 参与策略新增团队查询, 角色用公开 RoleProfile/动作许可关闭无资源站场,
+不改变角色静态定位或 planner 公开 API。安魂曲中转 `wait_intro` 从立即返回改为
+静默等待传入时长, BaseChar 原早动/剩余等待逻辑继续消费同一时长;
+G 的返回值仍仅表示已尝试, 不代表游戏生效。
+黑羽新增战斗内 `opening_turn_complete`, 只有实际资源 entry 完成后更新,
+单纯环合/中转不更新; 首轮资源流程仍在早雾增益准备之后, 不新增固定合轴路线。
+复用 UI 识别和普通输入, 不更改安全边界及用户配置值。
+
+最终角色/合轴/planner/session/声音专项 346 项通过;
+全量 `unittest discover -s tests -p "*.py" --top-level-directory .` 共 1248 项通过,
+修改的 10 个 Python 文件 `py_compile` 与 `git diff --check` 通过。
+ruff 未安装, 未运行; 未操作真实游戏窗口, 上述人工验收行及账本保持 `open`。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

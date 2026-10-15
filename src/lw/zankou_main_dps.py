@@ -15,6 +15,7 @@ from src.lw.blackbird_sub_dps import (
 )
 from src.lw.coaxis import (
     clear_coaxis_handoff,
+    coaxis_idle_allowed,
     coordinated_axis_partner,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
@@ -38,6 +39,10 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         self._coaxis_heavy_held = False
         # Awakening 2: joining a Scorch stores flame for the next ultimate (+150%).
         self.lw_stored_flame = False
+
+    def describe_role(self):
+        profile = super().describe_role()
+        return profile if coaxis_idle_allowed(self) else replace(profile, max_field_time=0)
 
     def lw_on_element_reaction(self, other):
         """Record stored flame from a Scorch (curse + dark) this character joined."""
@@ -191,6 +196,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             ),
             name=f"{self}_coordinated_axis",
             reason="zankou coordinated axis field time",
+            can_execute=lambda ctx: coordinated_axis_partner(self, ctx) is not None,
             priority_ready=lambda _: False,
         )
 
@@ -228,6 +234,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             execute=lambda _: self.continues_normal_attack(1.5),
             name=f"{self}_test_normal_attacks",
             reason="zankou combat test normal attacks",
+            can_execute=lambda _: coaxis_idle_allowed(self),
             priority_ready=lambda _: False,
         )
 

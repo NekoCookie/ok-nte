@@ -1,5 +1,6 @@
 import ctypes
 import time
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -18,7 +19,9 @@ from src.lw.blackbird_sub_dps import (
 from src.lw.coaxis import (
     ZANKOU_MAIN_DPS_IMPL_ID,
     clear_coaxis_handoff,
+    coaxis_idle_allowed,
     coordinated_axis_partner,
+    coordinated_axis_partners,
 )
 from src.lw.combat_templates import MainDps
 from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
@@ -189,8 +192,10 @@ class Requiem(MainDps):
         self._real_skill_sound_dodge_blocked = False  # [lw]
 
     def describe_role(self):
-        # 安魂曲一律用主C(MainDps)的 MAIN_DPS 画像, 不再降级到 RU 安魂曲(Lacrimosa)。
-        return super().describe_role()
+        profile = super().describe_role()
+        if not coaxis_idle_allowed(self):
+            return replace(profile, max_field_time=0)
+        return profile
 
     def combat_plan(self, context):
         # 安魂曲一律走 lw 双4a 的 planner 计划(含G检测), 不再降级到 RU 安魂曲(Lacrimosa)。
@@ -258,6 +263,7 @@ class Requiem(MainDps):
             execute=lambda _: self.idle_normal_attack(),
             name=f"{self}_double_4a",
             reason="requiem double-4a combo",
+            can_execute=lambda _: coaxis_idle_allowed(self),
             priority_ready=lambda _: False,  # combo 靠 field_time 站场, 不主动抢切人
         )
         # [lw] Blackbird team round setup: Requiem only passes the round on.
@@ -281,6 +287,7 @@ class Requiem(MainDps):
                 ),
                 name=f"{self}_coordinated_axis",
                 reason="requiem no-resource coordinated axis",
+                can_execute=lambda ctx: coordinated_axis_partner(self, ctx) is not None,
                 priority_ready=lambda _: False,
             )
         combo_continue = self.planner_action(
@@ -365,7 +372,9 @@ class Requiem(MainDps):
         """A relay entry keeps the ring reaction but skips the intro normal attacks."""
 
         if self.has_intro and dark_star_relay(self):
-            self.logger.info("requiem relay entry skips intro normal attacks")
+            duration = self.intro_motion_freeze_duration() if time_out < 0 else time_out
+            self.logger.info(f"requiem relay waits intro {duration:.2f}s without attacks")
+            self.sleep(duration)
             return
         super().wait_intro(time_out=time_out, click=click)
 
@@ -379,7 +388,10 @@ class Requiem(MainDps):
     def should_force_off_field(self):
         return (
             time.time() < getattr(self, "skill_off_field_until", 0.0)
-            or getattr(self, "_coaxis_switch_pending", False)
+            or (
+                getattr(self, "_coaxis_switch_pending", False)
+                and bool(coordinated_axis_partners(self))
+            )
             or dark_star_relay(self)  # [lw]
         )
 
@@ -774,6 +786,8 @@ class Requiem(MainDps):
         if self._burst_ultimate_ready():
             if self.click_ultimate():
                 return
+        if not coaxis_idle_allowed(self):
+            return
         if self.should_yield_to_support(include_probe=False):
             self.logger.info("support confirmed resource during requiem follow-up attack")
             return

@@ -10,6 +10,7 @@ from src.combat.planner import (
     RoleProfile,
 )
 from src.combat.planner import Role as PlannerRole
+from src.lw.coaxis import coaxis_idle_allowed
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.field_claim_ext import lw_preemptive_field_claim
 from src.lw.resource_support import ResourceSupportMixin
@@ -105,6 +106,7 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
     def should_stay_on_field(self):
         return (
             self.is_current_char
+            and coaxis_idle_allowed(self)
             and not self.should_force_off_field()
             and not self.is_cycle_full()
             and not self.should_yield_to_support()

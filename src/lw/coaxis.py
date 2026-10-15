@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 REQUIEM_IMPL_ID = "builtin:requiem"
 ZANKOU_MAIN_DPS_IMPL_ID = "builtin:zankou_main_dps"
 BLACKBIRD_SUB_DPS_IMPL_ID = "builtin:blackbird_sub_dps"
+COAXIS_IMPL_IDS = frozenset({REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID, BLACKBIRD_SUB_DPS_IMPL_ID})
 COAXIS_NORMAL_ATTACK_INTERVAL = 0.1
 
 
@@ -37,13 +38,10 @@ def _team_chars(char: "BaseChar", context: "CombatContext | None") -> list["Base
     return [teammate for teammate in chars if teammate is not None]
 
 
-def coordinated_axis_partners(
+def coordinated_axis_team(
     char: "BaseChar", context: "CombatContext | None" = None
 ) -> tuple["BaseChar", ...]:
-    """Enabled living teammates, independent of reaction and resource routing."""
-
-    if getattr(char, "is_dead", False):
-        return ()
+    """Living enabled participants, independent of the caller's own switch."""
     session = getattr(getattr(char, "task", None), "_combat_session", None)
     if session is not None and not session.switch_enabled:
         return ()
@@ -63,13 +61,29 @@ def coordinated_axis_partners(
         key = keys.get(str(getattr(member, "impl_id", "")))
         return key is not None and config.get(key, Conf.DEFAULT_CONFIG[key]) is True
 
-    if not enabled(char):
-        return ()
     return tuple(
         mate
         for mate in _team_chars(char, context)
-        if mate is not char and not getattr(mate, "is_dead", False) and enabled(mate)
+        if not getattr(mate, "is_dead", False) and enabled(mate)
     )
+
+
+def coordinated_axis_partners(
+    char: "BaseChar", context: "CombatContext | None" = None
+) -> tuple["BaseChar", ...]:
+    """Enabled living teammates, independent of reaction and resource routing."""
+    participants = coordinated_axis_team(char, context)
+    if not any(mate is char for mate in participants):
+        return ()
+    return tuple(mate for mate in participants if mate is not char)
+
+
+def coaxis_idle_allowed(char: "BaseChar") -> bool:
+    """An opted-out role leaves resource-free field time to an active overlap pair."""
+    if getattr(char, "impl_id", "") not in COAXIS_IMPL_IDS:
+        return True
+    participants = coordinated_axis_team(char)
+    return len(participants) < 2 or any(mate is char for mate in participants)
 
 
 def coordinated_axis_partner(

@@ -27,6 +27,7 @@ from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
 from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _run_entry, _team
 from tests.TestCombatPlanner import FakeChar, FakeTask
+from tests.TestRequiemSkill import FakeClock, make_requiem
 from tests.TestRequiemZankouAxis import FakeCombatChar, make_combat_pair, make_config_task
 
 KEYS = (Conf.CONF_COAXIS_REQUIEM_ENABLE, Conf.CONF_COAXIS_ZANKOU_ENABLE,
@@ -60,6 +61,57 @@ def blackbird_team(enabled=True):
 
 
 class TestCoaxisParticipants(unittest.TestCase):
+    def requiem_outside_axis(self):
+        task, config = configured_team((False, True, True))
+        requiem = make_requiem(FakeClock(), skill_available=False)
+        requiem.task, requiem.impl_id = task, IDS[0]
+        requiem.is_dead, requiem.is_current_char = False, False
+        requiem.has_intro = False
+        requiem.last_perform, requiem.last_switch_time = 0, -1
+        task.chars[0] = requiem
+        planner = CombatPlanner(task)
+        planner.reset(task.chars)
+        return requiem, task, config, planner
+
+    def test_disabled_requiem_does_not_join_blackbird_zankou_idle_rotation(self):
+        requiem, task, _config, planner = self.requiem_outside_axis()
+        task.chars[2].last_perform = 5
+        self.assertIs(planner.decide_switch(task.chars[1]).target, task.chars[2])
+        self.assertEqual(requiem.describe_role().max_field_time, 0)
+
+    def test_disabled_requiem_keeps_resource_and_reaction_entries(self):
+        requiem, task, _config, planner = self.requiem_outside_axis()
+        requiem.ultimate_available.return_value = True
+        self.assertIs(planner.decide_switch(task.chars[1]).target, requiem)
+        requiem.ultimate_available.return_value = False
+        task.chars[1]._cycle_full = True
+        task.reaction_target = requiem
+        self.assertIs(planner.decide_switch(task.chars[1]).target, requiem)
+
+    def test_disabled_requiem_does_not_fill_a_resource_visit_with_idle_attacks(self):
+        requiem, _task, _config, planner = self.requiem_outside_axis()
+        requiem.is_current_char = True
+        requiem._coaxis_switch_pending = True
+        planner.perform_current_char(requiem)
+        requiem.idle_normal_attack.assert_not_called()
+        requiem.continues_normal_attack.assert_not_called()
+        requiem._maybe_trigger_g_skill.assert_called_once()
+        self.assertFalse(requiem.should_stay_on_field())
+
+    def test_disabled_requiem_does_not_add_idle_combo_after_a_free_skill(self):
+        requiem, _task, _config, _planner = self.requiem_outside_axis()
+        requiem.combo_attack = mock.Mock()
+        type(requiem).free_skill_followup_attack(requiem)
+        requiem.combo_attack.assert_not_called()
+
+    def test_normal_requiem_field_time_returns_if_the_other_axis_cannot_run(self):
+        requiem, task, config, _planner = self.requiem_outside_axis()
+        task.chars[2].is_dead = True
+        self.assertGreater(requiem.describe_role().max_field_time, 0)
+        task.chars[2].is_dead = False
+        config[KEYS[0]] = True
+        self.assertGreater(requiem.describe_role().max_field_time, 0)
+
     def test_all_eight_switch_combinations(self):
         for enabled in itertools.product((False, True), repeat=3):
             with self.subTest(enabled=enabled):
@@ -151,6 +203,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_window_allows_normals_without_replaying_qe_or_opening_another_window(self):
         team = blackbird_team()
+        team.blackbird.opening_turn_complete = True
         team.blackbird.left_field_time = _Clock.now - 2
         team.state["main_ult"] = False
         self.assertIs(team.blackbird.dark_star_step(), Step.WINDOW)
@@ -168,6 +221,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_disabling_blackbird_retains_the_existing_window_reentry_guard(self):
         team = blackbird_team(enabled=False)
+        team.blackbird.opening_turn_complete = True
         team.blackbird.left_field_time = _Clock.now - 2
         team.state["main_ult"] = False
         self.assertFalse(team.blackbird.lw_can_switch_in())
@@ -176,6 +230,43 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team = blackbird_team()
         self.assertIs(team.blackbird.dark_star_step(), Step.FLAME)
         self.assertFalse(team.blackbird.lw_can_switch_in())
+
+    def test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening(self):
+        for enabled, main_ult in itertools.product((False, True), repeat=2):
+            with self.subTest(coaxis=enabled, main_ult=main_ult):
+                team = blackbird_team(enabled=enabled)
+                team.state["main_ult"] = main_ult
+                team.zankou.lw_stored_flame = True
+                team.sakiri.last_ultimate_time = -1
+                team.blackbird.lw_on_element_reaction(team.requiem)
+                self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
+                team.put_on_field(team.blackbird)
+                casts = []
+                team.blackbird.click_ultimate = lambda: casts.append("Q") or True
+                team.blackbird.click_skill = lambda **_: casts.append("E") or True
+                with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+                    _run_entry(team.blackbird)
+                self.assertEqual(casts, [])
+                team.put_on_field(team.sakiri)
+                team.sakiri.last_ultimate_time = _Clock.now
+                self.assertTrue(team.blackbird.lw_can_switch_in())
+                self.assertTrue(team.blackbird.combat_plan(None).claims)
+                team.put_on_field(team.blackbird)
+                with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+                    _run_entry(team.blackbird)
+                self.assertEqual(casts, ["Q", "Q", "E"])
+                self.assertTrue(team.blackbird.opening_turn_complete)
+
+    def test_first_blackbird_setup_state_survives_team_reload_and_resets_after_combat(self):
+        team = blackbird_team()
+        team.blackbird.opening_turn_complete = True
+        state = team.blackbird.lw_export_combat_state()
+        team.blackbird.on_combat_end(team.task.chars)
+        self.assertFalse(team.blackbird.opening_turn_complete)
+        team.blackbird.lw_import_combat_state(state)
+        self.assertTrue(team.blackbird.opening_turn_complete)
+        team.blackbird.on_combat_end(team.task.chars)
+        self.assertFalse(team.blackbird.opening_turn_complete)
 
     def test_blackbird_zankou_pair_does_not_wait_for_an_absent_requiem(self):
         team = blackbird_team()
@@ -191,6 +282,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_reentry_does_not_extend_the_protected_window(self):
         team = blackbird_team()
+        team.blackbird.opening_turn_complete = True
         team.blackbird.left_field_time = _Clock.now - 2
         team.state["main_ult"] = False
         team.put_on_field(team.blackbird)

@@ -468,9 +468,13 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_SUPPORT_SKILL_SWITCH: "开=辅助 E 推算就绪时允许主动切人; 关=不因辅助 E 就绪切人",
                 self.CONF_SUPPORT_SKILL_PREEMPTION: "开=允许切人时, 辅助 E 就绪会在环合前抢占; 关=仅按普通评分切人",
                 self.CONF_SUPPORT_ULTIMATE_PREEMPTION: "开=辅助 Q 待铺时在环合前抢占; 关=仅按普通评分参与切人",
-                self.CONF_COAXIS_REQUIEM_ENABLE: "与同队已开启合轴的残虹/黑羽接棒; 关闭只停用安魂曲合轴",
+                self.CONF_COAXIS_REQUIEM_ENABLE: (
+                    "与已开启合轴的残虹/黑羽接棒; 关闭且另两人合轴时让出无资源站场, 技能与环合仍正常出场"
+                ),
                 **blackbird_coaxis.DESCRIPTIONS,
-                self.CONF_COAXIS_ZANKOU_ENABLE: "与同队已开启合轴的安魂曲/黑羽接棒; 关闭只停用残虹合轴, 不影响技能和环合",
+                self.CONF_COAXIS_ZANKOU_ENABLE: (
+                    "与已开启合轴的安魂曲/黑羽接棒; 关闭且另两人合轴时让出无资源站场, 技能与环合仍正常出场"
+                ),
                 self.CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT: (
                     "开=普通入场保持角色原顺序立即执行, 环合入场1s后由planner提前推进原入场流程; "
                     "不会把E后Q角色强制改成Q后E; "

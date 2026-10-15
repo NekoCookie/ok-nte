@@ -38,6 +38,7 @@ from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.lw import blackbird_coaxis
 from src.lw.coaxis import (
     clear_coaxis_handoff,
+    coaxis_idle_allowed,
     coordinated_axis_partners,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
@@ -87,8 +88,8 @@ def configure_blackbird_sub_dps(task):
         ),
         WITCH_FIELD_LIMIT: "E+魔女强化E: 魔女形态里放出1发强化E就走, 放不出来时最多站场这么久",
         DARK_STAR_HOLD: (
-            "黯星保护时长(扣除大招时停); 合轴关闭时不回黑羽, "
-            "开启时可回场普攻/重击, 但不重放Q/E"
+            "首轮黑羽Q/E完成后的黯星保护时长(扣除大招时停); "
+            "合轴关闭时不回黑羽, 开启时可回场普攻/重击但不重放Q/E; 首轮Q/E仍在早雾Q后执行"
         ),
         ROUND_SETUP: (
             "安魂曲/残虹大招就绪后, 拿蓄焰/补早雾Q/等黑羽下一个E开黯星最多这么久(扣除大招时停), "
@@ -192,7 +193,7 @@ def opening_burst_held(char) -> bool:
     blackbird = team_blackbird(char)
     return (
         blackbird is not None
-        and not blackbird.dark_star_opened
+        and (not blackbird.dark_star_opened or not blackbird.opening_turn_complete)
         and blackbird.dark_star_step() in SETUP_STEPS
     )
 
@@ -272,6 +273,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     def describe_role(self):
         profile = super().describe_role()
+        if not coaxis_idle_allowed(self):
+            return replace(profile, max_field_time=0)
         if coordinated_axis_partners(self):
             # Equal fallback preference lets ordinary planner tie-breaking serve all participants.
             return replace(
@@ -308,7 +311,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             execute=lambda ctx: blackbird_coaxis.perform_blackbird_axis(self, ctx),
             name=f"{self}_coordinated_axis",
             reason="blackbird attack overlap",
-            can_execute=lambda _: coaxis_enabled,
+            can_execute=lambda ctx: bool(coordinated_axis_partners(self, ctx)),
             priority_ready=lambda _: coaxis_enabled,
         )
 
@@ -355,6 +358,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 yield coaxis
                 return
             yield from (witch_turn() if self.witch_mode() else quick_turn())
+            self.opening_turn_complete = True
             if self.stint_opens_dark_star and context is not None:
                 requiem = self.team_requiem()
                 if requiem is not None:
@@ -487,13 +491,19 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             and (not self.is_current_char or bool(coordinated_axis_partners(self)))
             and self._elapsed(self.left_field_time) < config_seconds(config, DARK_STAR_HOLD)
         )
-        if self.is_current_char and self.round_start < 0 and not in_window:
+        opening_buff_pending = not self.opening_turn_complete and self._sakiri_buff_short()
+        if (
+            self.is_current_char
+            and self.round_start < 0
+            and not in_window
+            and not opening_buff_pending
+        ):
             return Step.IDLE
         # Both main DPS ultimates need cooldown and energy; the icon covers both.
-        if not self._main_dps_ultimate_ready():
+        if not self._main_dps_ultimate_ready() and not opening_buff_pending:
             self.round_start = -1.0
             self.sakiri_wait_start = -1.0
-            return Step.WINDOW if in_window else Step.IDLE
+            return Step.WINDOW if in_window and self.opening_turn_complete else Step.IDLE
         if self.round_start < 0:
             self.round_start = self._stamp()
             self.logger.info("dark star round start")
@@ -508,7 +518,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 return Step.SAKIRI
         else:
             self.sakiri_wait_start = -1.0
-        if in_window:
+        if in_window and self.opening_turn_complete:
             return Step.WINDOW
         return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
 
@@ -607,7 +617,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         super().reset_state()
         self._reset_dark_star_state()
 
-    _COMBAT_STATE_FIELDS = ("left_field_time", "round_start", "dark_star_opened", "in_ult")
+    _COMBAT_STATE_FIELDS = (
+        "left_field_time",
+        "round_start",
+        "dark_star_opened",
+        "in_ult",
+        "opening_turn_complete",
+    )
 
     def lw_export_combat_state(self) -> dict:
         return {name: getattr(self, name) for name in self._COMBAT_STATE_FIELDS}
@@ -630,6 +646,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.sakiri_wait_start = -1.0
         self.stint_opens_dark_star = False
         self.dark_star_opened = False
+        self.opening_turn_complete = False
         self._main_ult_frame = None
         self._main_ult_ready = False
 

@@ -252,7 +252,8 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.team = _team()
         self.blackbird = self.team.blackbird
 
-    def test_round_starts_only_with_a_main_dps_ultimate(self):
+    def test_later_round_starts_only_with_a_main_dps_ultimate(self):
+        self.blackbird.opening_turn_complete = True
         self.team.state["main_ult"] = False
         self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)
         _Clock.now += 60.0
@@ -275,6 +276,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
 
     def test_ultimates_go_inside_a_running_dark_star(self):
         self.team.zankou.lw_stored_flame = True
+        self.blackbird.opening_turn_complete = True
         self.blackbird.left_field_time = _Clock.now - 2.0
 
         self.assertIs(self.blackbird.dark_star_step(), Step.WINDOW)
@@ -332,6 +334,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
 
     def test_skill_swap_opens_the_dark_star_window(self):
         self.team.state["main_ult"] = False
+        self.blackbird.opening_turn_complete = True
         self.blackbird.stint_opens_dark_star = True
         self.blackbird.switch_out()
         self.blackbird.lw_on_element_reaction(self.team.requiem)
@@ -414,6 +417,7 @@ class TestDarkStarRoundRouting(unittest.TestCase):
         self.assertFalse(self.team.blackbird.lw_can_switch_in())
 
     def test_blackbird_stays_out_of_the_dark_star_windows(self):
+        self.team.blackbird.opening_turn_complete = True
         self.team.state["main_ult"] = False
         self.team.blackbird.left_field_time = _Clock.now - 2.0
 
@@ -617,6 +621,8 @@ class TestDarkStarRoundHolds(unittest.TestCase):
     def test_requiem_skills_and_gold_skill_wait_only_for_the_first_dark_star(self):
         self.assertTrue(opening_burst_held(self.team.zankou))
         self.team.blackbird.dark_star_opened = True
+        self.assertTrue(opening_burst_held(self.team.zankou))
+        self.team.blackbird.opening_turn_complete = True
         self.assertFalse(opening_burst_held(self.team.zankou))
 
     def test_no_holds_without_blackbird_template(self):
@@ -808,7 +814,10 @@ class TestMainDpsRelayTheRoundSetup(unittest.TestCase):
                 char.wait_intro()
                 char.wait_switch_cd()
                 char.continues_normal_attack.assert_not_called()
-                char.sleep.assert_not_called()
+                if char is requiem:
+                    char.sleep.assert_called_once_with(char.intro_motion_freeze_duration())
+                else:
+                    char.sleep.assert_not_called()
 
     def test_requiem_skips_its_axis_and_leaves_during_round_setup(self):
         requiem, _zankou, context = make_combat_pair(combat_enabled=True)
