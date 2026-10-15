@@ -13,6 +13,7 @@ from src.lw.blackbird_sub_dps import (
     round_allows_switch_in,
 )
 from src.lw.combat_templates import MainDps
+from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
 from src.combat import requiem_combo
 from src.combat.planner import ActionSlot, ActionTag, FollowupStep
 from src.Labels import Labels
@@ -264,7 +265,7 @@ class Requiem(MainDps):
         relay = self.planner_action(
             tags={ActionTag.LEGACY_COMBO},
             slot=ActionSlot.LEGACY_COMBO,
-            execute=lambda _: perform_dark_star_relay(self),
+            execute=self._execute_dark_star_relay,  # [lw] G remains available during setup.
             name=f"{self}_dark_star_relay",
             reason="requiem relays the dark star round",
             priority_ready=lambda _: False,
@@ -340,6 +341,11 @@ class Requiem(MainDps):
         return self.plan(
             ultimate, real_skill, free_skill, field_action, combo_continue, entry=entry
         )
+
+    def _execute_dark_star_relay(self, context=None):
+        """[lw] Trigger a ready G before handing the setup round to the next teammate."""
+        self._maybe_trigger_g_skill()
+        return perform_dark_star_relay(self)
 
     def _execute_free_skill(self, context=None):
         """免费技动作: 放招→闪避打断拖沓的a5→后续输出。"""
@@ -502,34 +508,8 @@ class Requiem(MainDps):
             self.logger.debug(f"dump g crop failed: {e}")
 
     def _maybe_trigger_g_skill(self):
-        """G技能(图标就绪触发): 开关开启时, 双模板判右下 G 图标是否已从平底锅(未就绪)变成番茄(就绪)——
-        就绪=第一优先级按 G 触发, 再等配置的后摇延迟(供测量后摇/后接大招)。
-        返回 True = 本轮按了 G(调用方应 return, 不再走后续决策)。"""
-        task = self._jump_task()
-        if task is None or not task.config.get(task.CONF_G_SKILL_ENABLE):
-            return False
-        confs = self._g_icon_confs()
-        if confs is None:
-            return False
-        conf_pan, conf_ready = confs
-        ready = self._g_icon_ready(conf_pan, conf_ready)
-        # [诊断] 每轮打印两模板匹配值 + 存裁剪图, 确认坐标对没对准、平底锅态/番茄态各是多少值。
-        # 临时排查时才手动打开 G_SKILL_DEBUG_DUMP; 实战默认关闭。
-        if self.G_SKILL_DEBUG_DUMP:
-            self.logger.info(
-                f"G技能检测: 平底锅={conf_pan:.2f} 番茄={conf_ready:.2f} "
-                f"-> {'就绪(按G)' if ready else '未就绪/不确定(不按)'}")
-            self._dump_g_crop(conf_pan, conf_ready)
-        if not ready:
-            return False  # 还是平底锅 / 识别不可靠(技能没就绪)
-        delay = int(self._read_jump_task_conf(task.CONF_G_SKILL_DELAY, task=task))
-        self.logger.info(
-            f"G技能: 图标就绪(番茄{conf_ready:.2f}>平底锅{conf_pan:.2f}), 按G触发, 后摇等{delay}ms")
-        self.task.send_key(self.G_SKILL_KEY, down_time=0.02)
-        if delay > 0:
-            # 测量用: 按G后固定等这段后摇再交回决策(下一轮才放大招/技能), 便于调"接得上的最短延迟"。
-            self.sleep(delay / 1000.0)
-        return True
+        """[lw] Attempt a ready G and confirm its icon before leaving this entry."""
+        return trigger_ready_g(self)
 
     def engage_attack_duration(self):
         """真技能前的起手平A时长, 读"角色自定义配置"任务(RequiemCombatConfigTask)的配置, 便于实时调。"""

@@ -9,13 +9,15 @@
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.char.Requiem import Requiem
-from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 from src.combat.planner import ActionResult, ActionSlot, CombatPlanner, ExpectedEntry
+from src.lw.requiem_g_skill import MAX_INPUTS, trigger_ready_g
+from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 
 
 class FakeClock:
@@ -47,6 +49,8 @@ def make_requiem(clock, skill_kind="real", skill_available=True,
     r.index = 0
     r.task = mock.MagicMock()
     r.task.config = {}
+    r.task.in_animation = False
+    r.task.is_in_team.return_value = True
     # engage/闪避反击等时长现从"角色自定义配置"任务(get_task_by_class)读; 默认None→走各自默认值。
     r.task.get_task_by_class = mock.MagicMock(return_value=None)
     r.logger = mock.MagicMock()
@@ -98,12 +102,138 @@ def run_requiem_plan(r):
             )
 
 
+class TestRequiemGInput(unittest.TestCase):
+    def make_char(self):
+        clock = FakeClock()
+        char = make_requiem(clock)
+        char.is_current_char = True
+        conf = RequiemCombatConfigTask
+        char._jump_task = lambda: SimpleNamespace(
+            config={conf.CONF_G_SKILL_ENABLE: True, conf.CONF_G_SKILL_DELAY: 300},
+            CONF_G_SKILL_ENABLE=conf.CONF_G_SKILL_ENABLE,
+            CONF_G_SKILL_DELAY=conf.CONF_G_SKILL_DELAY,
+        )
+        return char, clock
+
+    def test_normal_second_entry_retries_ignored_g_within_the_same_visit(self):
+        char, clock = self.make_char()
+        char._maybe_trigger_g_skill = Requiem._maybe_trigger_g_skill.__get__(char)
+        char._g_icon_confs = lambda: (
+            (0.95, 0.49) if char.task.send_key.call_count >= 2 else (0.49, 0.95)
+        )
+        started = clock.now
+
+        with mock.patch("src.char.Requiem.dark_star_relay", return_value=False):
+            run_requiem_plan(char)
+
+        self.assertEqual(char.task.send_key.call_count, 2)
+        self.assertAlmostEqual(clock.now - started, 0.6)
+        char.click_ultimate.assert_not_called()
+        char.lw_click_skill_with_settlement.assert_not_called()
+
+    def test_ready_icon_that_never_changes_has_a_finite_input_budget(self):
+        char, clock = self.make_char()
+        char._g_icon_confs = lambda: (0.49, 0.95)
+        started = clock.now
+        self.assertTrue(trigger_ready_g(char))
+        self.assertEqual(char.task.send_key.call_count, MAX_INPUTS)
+        self.assertAlmostEqual(clock.now - started, MAX_INPUTS * 0.3)
+
+    def test_unclear_icon_after_press_is_polled_without_blind_repeated_input(self):
+        char, _clock = self.make_char()
+        char._g_icon_confs = mock.Mock(side_effect=[(0.49, 0.95), None, None, (0.95, 0.49)])
+        self.assertTrue(trigger_ready_g(char))
+        char.task.send_key.assert_called_once()
+
+    def test_persistently_unclear_icon_does_not_count_as_ready_for_retry(self):
+        char, _clock = self.make_char()
+        char._g_icon_confs = lambda: None if char.task.send_key.called else (0.49, 0.95)
+        self.assertTrue(trigger_ready_g(char))
+        char.task.send_key.assert_called_once()
+
+    def test_refreshes_frame_before_deciding_that_g_is_unavailable(self):
+        char, _clock = self.make_char()
+        icon = (0.95, 0.49)
+
+        def capture():
+            nonlocal icon
+            icon = (0.95, 0.49) if char.task.send_key.called else (0.49, 0.95)
+
+        char.task.next_frame.side_effect = capture
+        char._g_icon_confs = lambda: icon
+        self.assertTrue(trigger_ready_g(char))
+        char.task.send_key.assert_called_once()
+
+    def test_switching_char_during_confirmation_stops_retrying(self):
+        char, _clock = self.make_char()
+        char._g_icon_confs = lambda: (0.49, 0.95)
+        char.sleep.side_effect = lambda duration: setattr(char, "is_current_char", False)
+        self.assertTrue(trigger_ready_g(char))
+        char.task.send_key.assert_called_once()
+
+    def test_manual_stop_during_confirmation_propagates_without_another_key(self):
+        from ok import TaskDisabledException
+
+        char, _clock = self.make_char()
+        char._g_icon_confs = lambda: (0.49, 0.95)
+        char.sleep.side_effect = TaskDisabledException("manual stop")
+        with self.assertRaises(TaskDisabledException):
+            trigger_ready_g(char)
+        char.task.send_key.assert_called_once()
+
+
 class TestRequiemSkillClassification(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock(now=1000.0)
         self.patcher = mock.patch('src.char.Requiem.time', self.clock)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+
+    def test_dark_star_first_entry_triggers_ready_g_before_handing_over(self):
+        config = RequiemCombatConfigTask
+        for enabled, confs, expected_inputs in (
+            (True, (0.49, 0.95), 1),
+            (True, (0.95, 0.49), 0),
+            (True, (0.50, 0.52), 0),
+            (True, None, 0),
+            (False, (0.49, 0.95), 0),
+        ):
+            with self.subTest(enabled=enabled, confs=confs):
+                r = make_requiem(self.clock)
+                r.is_current_char = True
+                r.is_dead = False
+                r.has_intro = True
+                g_config = SimpleNamespace(
+                    config={config.CONF_G_SKILL_ENABLE: enabled, config.CONF_G_SKILL_DELAY: 300},
+                    CONF_G_SKILL_ENABLE=config.CONF_G_SKILL_ENABLE,
+                    CONF_G_SKILL_DELAY=config.CONF_G_SKILL_DELAY,
+                )
+                r._jump_task = lambda: g_config
+                r._g_icon_confs = mock.Mock(side_effect=lambda: (
+                    (0.95, 0.49) if r.task.send_key.called else confs
+                ))
+                r._maybe_trigger_g_skill = Requiem._maybe_trigger_g_skill.__get__(r)
+                planner = CombatPlanner(r.task)
+                planner.reset([r])
+
+                with mock.patch("src.char.Requiem.dark_star_relay", return_value=True):
+                    r.combat_plan(None)
+                    r.task.send_key.assert_not_called()
+                    result = planner.perform_current_char(r)
+                    self.assertTrue(r.should_force_off_field())
+
+                self.assertTrue(result.success)
+                self.assertEqual(result.name, "Requiem_dark_star_relay")
+                self.assertEqual(r.task.send_key.call_count, expected_inputs)
+                if expected_inputs:
+                    r.task.send_key.assert_called_once_with("g", down_time=0.05)
+                    r.sleep.assert_called_once_with(0.3)
+                else:
+                    r.sleep.assert_not_called()
+                r.click_ultimate.assert_not_called()
+                r.lw_click_skill_with_settlement.assert_not_called()
+                r.idle_normal_attack.assert_not_called()
+                r.continues_normal_attack.assert_not_called()
 
     # ---- 视觉判真 → 起手平A + 放 + 切人 ----
     def test_real_skill_switches(self):
