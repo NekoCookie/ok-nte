@@ -1,10 +1,12 @@
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from src.char.Requiem import Requiem
 from src.combat.planner import ActionTag, CombatPlanner, FieldPreference
+from src.lw.coaxis import REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID, coaxis_handoff_pending
 from src.lw.combat_templates import MainDps
-from src.lw.requiem_zankou_axis import coaxis_handoff_target
+from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
 from tests.TestCombatPlanner import FakeChar, FakeTask
 
 RECENT_SWITCH = 100.0
@@ -33,6 +35,13 @@ class TestCoaxisHandoff(unittest.TestCase):
     def _planner(self, chars):
         task = FakeTask()
         task.chars = chars
+        task.get_task_by_class = lambda _: SimpleNamespace(config={
+            Conf.CONF_COAXIS_REQUIEM_ENABLE: True, Conf.CONF_COAXIS_ZANKOU_ENABLE: True,
+        })
+        for char in chars:
+            char.task = task
+        self.requiem.impl_id = REQUIEM_IMPL_ID
+        self.zankou.impl_id = ZANKOU_MAIN_DPS_IMPL_ID
         task.time_elapsed_accounting_for_freeze = lambda start, intro_motion_freeze=False: (
             0.3 if start == RECENT_SWITCH else 999
         )
@@ -42,7 +51,6 @@ class TestCoaxisHandoff(unittest.TestCase):
 
     def _hand_off(self, char, partner):
         char._coaxis_switch_pending = True
-        char._coaxis_handoff_to = partner
 
     def test_idle_team_returns_to_axis_partner_despite_reentry_cooldown(self):
         planner = self._planner([self.zankou, self.requiem, self.sub_dps])
@@ -87,7 +95,6 @@ class TestRequiemHandoffLifecycle(unittest.TestCase):
     def _requiem(self):
         requiem = Requiem.__new__(Requiem)
         requiem._coaxis_switch_pending = True
-        requiem._coaxis_handoff_to = object()
         return requiem
 
     def test_leaving_the_field_clears_the_handoff(self):
@@ -95,7 +102,7 @@ class TestRequiemHandoffLifecycle(unittest.TestCase):
         with mock.patch.object(MainDps, "switch_out"):
             requiem.switch_out()
 
-        self.assertIsNone(coaxis_handoff_target(requiem))
+        self.assertFalse(coaxis_handoff_pending(requiem))
         self.assertFalse(requiem.should_force_off_field())
 
     def test_staying_current_after_switch_attempt_resumes_own_entry_flow(self):
@@ -104,7 +111,7 @@ class TestRequiemHandoffLifecycle(unittest.TestCase):
         with mock.patch.object(MainDps, "switch_next_char"):
             requiem.switch_next_char()
 
-        self.assertIsNone(coaxis_handoff_target(requiem))
+        self.assertFalse(coaxis_handoff_pending(requiem))
         self.assertFalse(requiem._coaxis_switch_pending)
 
 

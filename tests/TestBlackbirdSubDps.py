@@ -36,10 +36,12 @@ from src.lw.blackbird_sub_dps import (
 from src.lw.combat_templates import SakiriBuffSupport
 from src.lw.field_claim_ext import lw_preemptive_field_claim
 from src.lw.requiem_zankou_axis import (
-    REQUIEM_IMPL_ID,
-    ZANKOU_MAIN_DPS_IMPL_ID,
     perform_zankou_combat_axis,
     run_zankou_opening_gold_skill,
+)
+from src.lw.coaxis import (
+    REQUIEM_IMPL_ID,
+    ZANKOU_MAIN_DPS_IMPL_ID,
 )
 from src.lw.zankou_main_dps import ZankouMainDps
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask

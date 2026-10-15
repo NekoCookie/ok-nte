@@ -11,10 +11,12 @@ from ok.util.config import Config
 from ok.util.file import get_relative_path
 
 from src.combat import requiem_combo
-from src.lw.activity import ActivityController, configure_activity  # [lw]
-from src.lw.config_group import config_group, config_group_keys  # [lw]
+from src.lw import blackbird_coaxis  # [lw]
 from src.lw import blackbird_sub_dps as blackbird  # [lw]
 from src.lw import nanally_super_jump as nanally  # [lw]
+from src.lw.activity import ActivityController, configure_activity  # [lw]
+from src.lw.coaxis import migrate_axis_config  # [lw]
+from src.lw.config_group import config_group, config_group_keys  # [lw]
 from src.lw.requiem_zankou_axis import (
     RequiemZankouAxisTester,
     axis_settings_from_config,
@@ -166,7 +168,9 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
     CONF_GROUP_ZANKOU_ATTACK = "残虹普攻时序"    # 折叠分组: 入场静默 + 各段普攻时长
     CONF_GROUP_ZANKOU_GOLD_SKILL = "残虹强化E"   # 折叠分组: 黄E打断 + 开局黄E
     CONF_GROUP_COAXIS_KEY_TEST = "合轴按键测试"  # 折叠分组: 独立按键测试的按键与等待
-    CONF_COAXIS_COMBAT_ENABLE = "实战启用合轴"
+    CONF_COAXIS_REQUIEM_ENABLE = "安魂曲参与合轴"
+    CONF_COAXIS_ZANKOU_ENABLE = "残虹参与合轴"
+    CONF_COAXIS_BLACKBIRD_ENABLE = blackbird_coaxis.ENABLE
     CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT = "入场提前执行技能大招"
     CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT = "安魂曲真技能后固定切人位置"
     CONF_COAXIS_TRIGGER_KEY = "合轴触发键"
@@ -245,8 +249,10 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_SUPPORT_SKILL_SWITCH: True,
         CONF_SUPPORT_SKILL_PREEMPTION: False,
         CONF_SUPPORT_ULTIMATE_PREEMPTION: True,
-        # [lw] Pair-axis testing and default-off automatic-combat integration.
-        CONF_COAXIS_COMBAT_ENABLE: True,
+        # [lw] Existing participants stay enabled; Blackbird is opt-in.
+        CONF_COAXIS_REQUIEM_ENABLE: True,
+        CONF_COAXIS_ZANKOU_ENABLE: True,
+        **blackbird_coaxis.DEFAULTS,
         CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT: True,
         CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT: "关闭",
         CONF_COAXIS_TRIGGER_KEY: "8",
@@ -349,13 +355,14 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 ]),
                 # [lw] 安魂曲合轴: 合轴中安魂曲自己的普攻时长与真技能后切人。
                 self.CONF_GROUP_REQUIEM_COAXIS: config_group([
+                    self.CONF_COAXIS_REQUIEM_ENABLE,
                     self.CONF_COAXIS_REQUIEM_DURATION,
                     self.CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION,
                     self.CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT,
                 ]),
-                # [lw] 残虹: 合轴实战总开关 + 残虹普攻时序 / 强化E / 按键测试三组。
+                # [lw] 残虹: 独立参与开关, 普攻时序 / 强化E / 按键测试。
                 self.CONF_SECTION_ZANKOU: config_group([
-                    self.CONF_COAXIS_COMBAT_ENABLE,
+                    self.CONF_COAXIS_ZANKOU_ENABLE,
                     self.CONF_GROUP_ZANKOU_ATTACK,
                     self.CONF_GROUP_ZANKOU_GOLD_SKILL,
                     self.CONF_GROUP_COAXIS_KEY_TEST,
@@ -377,7 +384,9 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     self.CONF_COAXIS_ZANKOU_SWITCH_DELAY,
                 ]),
                 # [lw] 黑羽: 副C模板的黯星期间不回场时长。
-                self.CONF_SECTION_BLACKBIRD: config_group(blackbird.KEYS),
+                self.CONF_SECTION_BLACKBIRD: config_group([
+                    *blackbird_coaxis.KEYS, *blackbird.KEYS,
+                ]),
                 # [lw] 娜娜莉: 超级跳宏(原独立任务"娜娜莉超级跳"合并进来)。
                 self.CONF_SECTION_NANALLY: config_group(nanally.KEYS),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: {
@@ -447,19 +456,21 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_FREE_BREAK_WAIT: "闪避打断→combo第一下 的间隔毫秒(可填0)",
                 self.CONF_SECTION_GENERAL: "所有角色共用: 辅助资源提权, 入场技能, 普通闪避等待, 手动按键总开关, 禁用技能大招",
                 self.CONF_SECTION_REQUIEM: "安魂曲合轴, 4A宏, 实战combo/闪双4a/免费技能时序与测试",
-                self.CONF_SECTION_ZANKOU: "安魂曲残虹合轴实战开关, 残虹普攻时序/强化E, 合轴按键测试",
+                self.CONF_SECTION_ZANKOU: "残虹参与合轴开关, 普攻时序/强化E, 安魂曲残虹按键测试",
                 self.CONF_GROUP_REQUIEM_COAXIS: "合轴中安魂曲的普攻时长, 免费技能后普攻时长, 真技能后切人位置",
                 self.CONF_GROUP_ZANKOU_ATTACK: "合轴中残虹的环合静默等待, 长按/普攻/声音闪避后普攻时长",
                 self.CONF_GROUP_ZANKOU_GOLD_SKILL: "合轴中强化E(黄E)打断, 开局黄E后切辅助",
                 self.CONF_GROUP_COAXIS_KEY_TEST: "按合轴触发键开始/停止的独立按键测试(需开通用里的手动按键总开关)",
-                self.CONF_SECTION_BLACKBIRD: "黑羽副C队黯星爆发轮: 早雾Q→残虹蓄焰→黑羽开黯星→主C大招",
+                self.CONF_SECTION_BLACKBIRD: "黑羽合轴动作时序与副C黯星爆发配置; 合轴与环合切人分别判断",
                 self.CONF_SECTION_NANALLY: "娜娜莉超级跳宏",
                 self.CONF_GROUP_TRIGGER: "侧键4A宏的触发键/触发方式",
                 self.CONF_GROUP_SUPPORT_PREEMPTION: "辅助技能切人以及 Q/E 资源提权开关",
                 self.CONF_SUPPORT_SKILL_SWITCH: "开=辅助 E 推算就绪时允许主动切人; 关=不因辅助 E 就绪切人",
                 self.CONF_SUPPORT_SKILL_PREEMPTION: "开=允许切人时, 辅助 E 就绪会在环合前抢占; 关=仅按普通评分切人",
                 self.CONF_SUPPORT_ULTIMATE_PREEMPTION: "开=辅助 Q 待铺时在环合前抢占; 关=仅按普通评分参与切人",
-                self.CONF_COAXIS_COMBAT_ENABLE: "开=两个主C模板同队时自动进入实战合轴; 关=仅保留按键测试",
+                self.CONF_COAXIS_REQUIEM_ENABLE: "与同队已开启合轴的残虹/黑羽接棒; 关闭只停用安魂曲合轴",
+                **blackbird_coaxis.DESCRIPTIONS,
+                self.CONF_COAXIS_ZANKOU_ENABLE: "与同队已开启合轴的安魂曲/黑羽接棒; 关闭只停用残虹合轴, 不影响技能和环合",
                 self.CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT: (
                     "开=普通入场保持角色原顺序立即执行, 环合入场1s后由planner提前推进原入场流程; "
                     "不会把E后Q角色强制改成Q后E; "
@@ -472,10 +483,10 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_TRIGGER_KEY: "按一下开始重复合轴测试, 再按一下停止; 默认8",
                 self.CONF_COAXIS_REQUIEM_SWITCH_KEY: "安魂曲在队伍中的数字切换键; 默认1",
                 self.CONF_COAXIS_ZANKOU_SWITCH_KEY: "残虹在队伍中的数字切换键; 默认2",
-                self.CONF_COAXIS_REQUIEM_DURATION: "安魂曲持续普攻这么久后切到残虹",
+                self.CONF_COAXIS_REQUIEM_DURATION: "安魂曲普攻到可切走的时间; 下一角色由调度决定",
                 self.CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION: (
                     "实战合轴中, 安魂曲释放免费技能后按0.1秒间隔普攻这么久; "
-                    "辅助大招待开时正常切辅助, 否则请求切残虹"
+                    "完成后交给调度, 辅助资源与环合仍按原规则判断"
                 ),
                 self.CONF_COAXIS_ZANKOU_SWITCH_DELAY: "仅按键测试: 按下残虹切换键后等待这么久再长按普攻; 实战由切人识别和环合结算",
                 self.CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: (
@@ -555,7 +566,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         )
         self._activity = ActivityController(self)  # [lw]
         self._nanally = nanally.NanallySuperJump(self)  # [lw]
-        self.description = "按角色分区的自定义配置: 通用 / 安魂曲 / 残虹 / 娜娜莉, 外加活动辅助"
+        self.description = "按角色分区的自定义配置: 通用 / 安魂曲 / 残虹 / 黑羽 / 娜娜莉, 外加活动辅助"
         self._submitted = False
         self._key_was_down = False
         self._macro_running = False
@@ -586,7 +597,17 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     f"failed to migrate legacy Requiem config ({type(e).__name__})"
                 )
         nanally_migrated = self._config_file_has(current_file, nanally.ENABLE)
+        # [lw] Read before Config removes retired keys and fills new defaults.
+        try:
+            with open(current_file, encoding="utf-8") as source:
+                previous_values = json.load(source)
+        except (OSError, ValueError):
+            previous_values = {}
         super().load_config()
+        if isinstance(previous_values, dict) and "实战启用合轴" in previous_values:
+            migrated = migrate_axis_config(previous_values)
+            for key in (self.CONF_COAXIS_REQUIEM_ENABLE, self.CONF_COAXIS_ZANKOU_ENABLE):
+                self.config[key] = migrated[key]
         if not nanally_migrated:  # [lw] 首次合并时沿用原"娜娜莉超级跳"任务的配置
             legacy_nanally = get_relative_path(folder, f"{nanally.LEGACY_TASK_NAME}.json")
             for key, value in nanally.legacy_values(legacy_nanally).items():
@@ -829,6 +850,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         """把一份配置值套回当前配置(只认已知键), 并刷新界面。返回套用的项数。"""
         if not isinstance(values, dict):
             return 0
+        values = migrate_axis_config(values)
         n = 0
         for k in self._preset_keys():
             if k in values and values[k] is not None:

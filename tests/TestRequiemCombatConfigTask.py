@@ -114,7 +114,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
             RequiemCombatConfigTask.__init__(task)
 
         self.assertFalse(task.default_config[task.CONF_SECTION_ZANKOU])
-        self.assertTrue(task.default_config[task.CONF_COAXIS_COMBAT_ENABLE])
+        self.assertTrue(task.default_config[task.CONF_COAXIS_ZANKOU_ENABLE])
         self.assertTrue(task.default_config[task.CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT])
         self.assertIn(
             "关=保持RU的切人和环合普攻逻辑",
@@ -160,7 +160,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         self.assertEqual(
             task.config_type[task.CONF_SECTION_ZANKOU]["sub_configs"][True],
             [
-                task.CONF_COAXIS_COMBAT_ENABLE,
+                task.CONF_COAXIS_ZANKOU_ENABLE,
                 task.CONF_GROUP_ZANKOU_ATTACK,
                 task.CONF_GROUP_ZANKOU_GOLD_SKILL,
                 task.CONF_GROUP_COAXIS_KEY_TEST,
@@ -169,6 +169,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         self.assertEqual(
             task.config_type[task.CONF_GROUP_REQUIEM_COAXIS]["sub_configs"][True],
             [
+                task.CONF_COAXIS_REQUIEM_ENABLE,
                 task.CONF_COAXIS_REQUIEM_DURATION,
                 task.CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION,
                 task.CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT,

@@ -8,7 +8,7 @@ import numpy as np
 
 from src.char.Requiem import Requiem
 from src.lw.combat_ext import CombatExtMixin
-from src.lw.requiem_zankou_axis import REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID
+from src.lw.coaxis import REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID
 from src.lw.sound_ext import SoundContextExtMixin, SoundListenerExtMixin
 from src.sound_trigger.DodgeCounterTrigger import DodgeCounterTrigger
 from src.sound_trigger.SoundCombatContext import SoundCombatContext
@@ -499,8 +499,8 @@ class CombatDodgeOutcomeTests(unittest.TestCase):
 
     def test_requiem_ordinary_dodge_resumes_plain_normals_during_coaxis(self):
         config_task = SimpleNamespace(
-            config={RequiemCombatConfigTask.CONF_COAXIS_COMBAT_ENABLE: True},
-            CONF_COAXIS_COMBAT_ENABLE=RequiemCombatConfigTask.CONF_COAXIS_COMBAT_ENABLE,
+            config={RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE: True},
+            CONF_COAXIS_ZANKOU_ENABLE=RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE,
         )
         requiem = Requiem.__new__(Requiem)
         requiem.impl_id = REQUIEM_IMPL_ID

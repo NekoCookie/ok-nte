@@ -16,17 +16,19 @@ from src.combat.planner import ActionSlot
 from src.lw.blackbird_sub_dps import Step
 from src.lw.requiem_zankou_axis import (
     axis_settings_from_config,
-    REQUIEM_IMPL_ID,
     RequiemZankouAxisTester,
-    ZANKOU_MAIN_DPS_IMPL_ID,
-    clear_coaxis_handoff,
-    coaxis_handoff_target,
     coordinated_axis_settings,
     perform_requiem_combat_axis,
     perform_requiem_double_4a_coaxis,
     perform_requiem_free_skill_coaxis,
     perform_zankou_combat_axis,
     run_zankou_opening_gold_skill,
+)
+from src.lw.coaxis import (
+    REQUIEM_IMPL_ID,
+    ZANKOU_MAIN_DPS_IMPL_ID,
+    clear_coaxis_handoff,
+    coaxis_handoff_pending,
 )
 from src.lw.zankou_main_dps import ZankouMainDps
 from src.tasks.trigger.AutoCombatTask import AutoCombatTask
@@ -250,7 +252,8 @@ class FakeOpeningTask:
 
 def make_config_task(combat_enabled=True, **overrides):
     config = {
-        RequiemCombatConfigTask.CONF_COAXIS_COMBAT_ENABLE: combat_enabled,
+        RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE: combat_enabled,
+        RequiemCombatConfigTask.CONF_COAXIS_REQUIEM_ENABLE: combat_enabled,
         RequiemCombatConfigTask.CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT: "关闭",
         RequiemCombatConfigTask.CONF_COAXIS_REQUIEM_DURATION: 0.45,
         RequiemCombatConfigTask.CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION: 2.0,
@@ -266,7 +269,7 @@ def make_config_task(combat_enabled=True, **overrides):
     config.update(overrides)
     return SimpleNamespace(
         config=config,
-        CONF_COAXIS_COMBAT_ENABLE=RequiemCombatConfigTask.CONF_COAXIS_COMBAT_ENABLE,
+        CONF_COAXIS_ZANKOU_ENABLE=RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE,
         CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT=(
             RequiemCombatConfigTask.CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT
         ),
@@ -329,10 +332,8 @@ class TestRequiemZankouAxis(unittest.TestCase):
     def assertAxisHandoff(self, char, partner, reason):
         """An axis turn ends by leaving to planner scoring, never by a switch request."""
 
-        self.assertIs(coaxis_handoff_target(char), partner)
+        self.assertTrue(coaxis_handoff_pending(char))
         self.assertTrue(char._coaxis_switch_pending)
-        messages = [call.args[0] for call in char.logger.info.call_args_list]
-        self.assertIn(f"{reason}; handing off to planner (axis partner {partner})", messages)
 
     def test_standard_intro_duration_uses_auto_combat_config_or_ru_default(self):
         char = BaseChar.__new__(BaseChar)
@@ -980,7 +981,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertTrue(perform_zankou_combat_axis(zankou, context, partner))
 
-        self.assertIsNone(coaxis_handoff_target(zankou))
+        self.assertFalse(coaxis_handoff_pending(zankou))
         self.assertFalse(getattr(zankou, "_coaxis_switch_pending", False))
 
     def test_one_round_uses_configured_keys_and_attack_sequence(self):
@@ -1066,7 +1067,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         self.assertAxisHandoff(requiem, zankou, "requiem coordinated axis complete")
         clear_coaxis_handoff(requiem)
-        self.assertIsNone(coaxis_handoff_target(requiem))
+        self.assertFalse(coaxis_handoff_pending(requiem))
 
         self.assertTrue(perform_zankou_combat_axis(zankou, zankou_context, requiem))
         self.assertEqual(

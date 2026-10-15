@@ -602,7 +602,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                     down_time=0.05,
                 )
                 self.sleep(0.001)
-                if send_switch_attack:  # [lw] Input-sensitive custom openings need a clean first action.
+                if send_switch_attack and self.lw_switch_attack_allowed(switch_to):  # [lw]
                     self.click(action_name="switch_char_click", interval=0.3)
                 if switch_key_sent_at <= 0:
                     switch_key_sent_at = current_time

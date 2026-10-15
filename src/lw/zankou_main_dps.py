@@ -13,12 +13,12 @@ from src.lw.blackbird_sub_dps import (
     round_allows_switch_in,
     round_step,
 )
-from src.lw.combat_test_policy import LWCombatTestPolicyMixin
-from src.lw.requiem_zankou_axis import (
-    REQUIEM_IMPL_ID,
-    ZANKOU_MAIN_DPS_IMPL_ID,
+from src.lw.coaxis import (
     clear_coaxis_handoff,
     coordinated_axis_partner,
+)
+from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_zankou_combat_axis,
 )
@@ -34,6 +34,8 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        clear_coaxis_handoff(self)
+        self._coaxis_heavy_held = False
         # Awakening 2: joining a Scorch stores flame for the next ultimate (+150%).
         self.lw_stored_flame = False
 
@@ -58,8 +60,6 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         return coordinated_axis_partner(
             self,
             None,
-            self_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
-            partner_impl_id=REQUIEM_IMPL_ID,
         ) is not None
 
     def intro_motion_freeze_duration(self) -> float:
@@ -88,13 +88,26 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
     def wait_switch_cd(self):
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
-        if dark_star_relay(self):
+        if dark_star_relay(self) or getattr(self, "_coaxis_switch_pending", False):
             return
         super().wait_switch_cd()
 
     def switch_out(self):
         clear_coaxis_handoff(self)
         super().switch_out()
+
+    def switch_next_char(self, post_action=None, free_intro=False):
+        super().switch_next_char(post_action=post_action, free_intro=free_intro)
+        if self.is_current_char:
+            clear_coaxis_handoff(self)
+
+    def reset_state(self):
+        super().reset_state()
+        clear_coaxis_handoff(self)
+
+    def on_combat_end(self, chars):
+        super().on_combat_end(chars)
+        clear_coaxis_handoff(self)
 
     def prepare_for_sound_dodge(self):
         """Release a coordinated-axis heavy input before dodge handling continues."""
@@ -148,8 +161,6 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         partner = coordinated_axis_partner(
             self,
             context,
-            self_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
-            partner_impl_id=REQUIEM_IMPL_ID,
         )
         if partner is None:
             if self.lw_skills_disabled_for_test():

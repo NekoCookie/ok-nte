@@ -104,7 +104,7 @@ class TestCharacterConfigSections(unittest.TestCase):
                 task.CONF_GROUP_TUNING, task.CONF_GROUP_DODGE_TEST,
             ],
         )
-        self.assertEqual(children(task.CONF_SECTION_ZANKOU)[0], task.CONF_COAXIS_COMBAT_ENABLE)
+        self.assertEqual(children(task.CONF_SECTION_ZANKOU)[0], task.CONF_COAXIS_ZANKOU_ENABLE)
         self.assertEqual(children(task.CONF_SECTION_NANALLY), nanally.KEYS)
         self.assertEqual(
             children(task.CONF_GROUP_DODGE_TEST), [task.CONF_DODGE_TEST, task.CONF_DODGE_TEST_KEY]

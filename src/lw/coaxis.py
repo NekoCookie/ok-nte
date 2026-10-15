@@ -1,0 +1,125 @@
+"""[lw] Independent attack-overlap participation and planner handoff policy."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.char.BaseChar import BaseChar
+    from src.combat.planner import CombatContext
+
+REQUIEM_IMPL_ID = "builtin:requiem"
+ZANKOU_MAIN_DPS_IMPL_ID = "builtin:zankou_main_dps"
+BLACKBIRD_SUB_DPS_IMPL_ID = "builtin:blackbird_sub_dps"
+COAXIS_NORMAL_ATTACK_INTERVAL = 0.1
+
+
+def combat_config_task(char: "BaseChar"):
+    task = getattr(char, "task", None)
+    get_task_by_class = getattr(task, "get_task_by_class", None)
+    if not callable(get_task_by_class):
+        return None
+
+    from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
+
+    try:
+        return get_task_by_class(RequiemCombatConfigTask)
+    except (LookupError, RuntimeError, TypeError):
+        return None
+
+
+def _team_chars(char: "BaseChar", context: "CombatContext | None") -> list["BaseChar"]:
+    chars = getattr(context, "chars", None)
+    if not isinstance(chars, (list, tuple)):
+        chars = getattr(getattr(char, "task", None), "chars", None)
+    if not isinstance(chars, (list, tuple)):
+        return []
+    return [teammate for teammate in chars if teammate is not None]
+
+
+def coordinated_axis_partners(
+    char: "BaseChar", context: "CombatContext | None" = None
+) -> tuple["BaseChar", ...]:
+    """Enabled living teammates, independent of reaction and resource routing."""
+
+    if getattr(char, "is_dead", False):
+        return ()
+    session = getattr(getattr(char, "task", None), "_combat_session", None)
+    if session is not None and not session.switch_enabled:
+        return ()
+    config_task = combat_config_task(char)
+    config = getattr(config_task, "config", None)
+    if not hasattr(config, "get"):
+        return ()
+    from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
+
+    keys = {
+        REQUIEM_IMPL_ID: Conf.CONF_COAXIS_REQUIEM_ENABLE,
+        ZANKOU_MAIN_DPS_IMPL_ID: Conf.CONF_COAXIS_ZANKOU_ENABLE,
+        BLACKBIRD_SUB_DPS_IMPL_ID: Conf.CONF_COAXIS_BLACKBIRD_ENABLE,
+    }
+
+    def enabled(member):
+        key = keys.get(str(getattr(member, "impl_id", "")))
+        return key is not None and config.get(key, Conf.DEFAULT_CONFIG[key]) is True
+
+    if not enabled(char):
+        return ()
+    return tuple(
+        mate
+        for mate in _team_chars(char, context)
+        if mate is not char and not getattr(mate, "is_dead", False) and enabled(mate)
+    )
+
+
+def coordinated_axis_partner(
+    char: "BaseChar", context: "CombatContext | None" = None
+) -> "BaseChar | None":
+    """Choose an available handoff hint; the planner still owns the actual switch."""
+
+    partners = coordinated_axis_partners(char, context)
+    return min(
+        partners,
+        key=lambda mate: (not partner_switch_in_ready(mate), getattr(mate, "last_perform", 0)),
+        default=None,
+    )
+
+
+def migrate_axis_config(values: dict) -> dict:
+    """Migrate the retired pair switch once, including saved/imported presets."""
+
+    from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
+
+    migrated = dict(values)
+    if "实战启用合轴" in migrated:
+        enabled = migrated.pop("实战启用合轴") is True
+        migrated.setdefault(Conf.CONF_COAXIS_REQUIEM_ENABLE, enabled)
+        migrated.setdefault(Conf.CONF_COAXIS_ZANKOU_ENABLE, enabled)
+    return migrated
+
+
+def partner_switch_in_ready(partner: "BaseChar") -> bool:
+    can_switch_in = getattr(partner, "lw_can_switch_in", None)
+    if not callable(can_switch_in):
+        return True
+    try:
+        return bool(can_switch_in())
+    except (AttributeError, RuntimeError, TypeError):
+        return True
+
+
+def finish_axis_turn(char: "BaseChar", *, reason: str) -> None:
+    """Release the current character's field hold; publish no route or switch request."""
+
+    char._coaxis_switch_pending = True
+    log_info = getattr(getattr(char, "logger", None), "info", None)
+    if callable(log_info):
+        log_info(f"{reason}; handing off to planner")
+
+
+def coaxis_handoff_pending(char: "BaseChar | None") -> bool:
+    return char is not None and bool(getattr(char, "_coaxis_switch_pending", False))
+
+
+def clear_coaxis_handoff(char: "BaseChar") -> None:
+    char._coaxis_switch_pending = False

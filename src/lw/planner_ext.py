@@ -27,11 +27,13 @@ class CombatPlannerExtMixin:
             return True
 
     def lw_ignores_switch_cooldown(self, current_char, target) -> bool:
-        """A finished coordinated-axis turn returns to its partner without re-entry cooldown."""
+        """A finished overlap turn exempts enabled partners from the planner cooldown."""
 
-        from src.lw.requiem_zankou_axis import coaxis_handoff_target
+        from src.lw.coaxis import coaxis_handoff_pending, coordinated_axis_partners
 
-        return target is not None and coaxis_handoff_target(current_char) is target
+        return coaxis_handoff_pending(current_char) and any(
+            mate is target for mate in coordinated_axis_partners(current_char)
+        )
 
     def lw_switch_target_has_intro(self, current_char, target, intro_available: bool) -> bool:
         """Return whether this target is the current element-ring entry target."""

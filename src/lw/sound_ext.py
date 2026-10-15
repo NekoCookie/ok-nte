@@ -227,7 +227,7 @@ class SoundContextExtMixin:
     def lw_ordinary_dodge_wait_for_task(self, task) -> float:
         """Read the ordinary-dodge wait selected for the current character."""
 
-        from src.lw.requiem_zankou_axis import REQUIEM_IMPL_ID
+        from src.lw.coaxis import REQUIEM_IMPL_ID
         from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 
         config_key = RequiemCombatConfigTask.CONF_ORDINARY_DODGE_WAIT

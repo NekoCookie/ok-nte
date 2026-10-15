@@ -797,6 +797,13 @@ class CombatExtMixin(_TaskProxy):
 
         return isinstance(switch_to, ResourceSupportMixin)
 
+    def lw_switch_attack_allowed(self, switch_to) -> bool:
+        """Keep an overlap participant's entry free of incidental attack inputs."""
+
+        from src.lw.coaxis import coordinated_axis_partners
+
+        return not coordinated_axis_partners(switch_to)
+
     # ---------- 队伍快照 / 队伍变更检测 ----------
 
     def _normalize_team_snapshot(self, in_team, current_index, count, source="team"):

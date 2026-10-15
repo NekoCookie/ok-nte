@@ -334,6 +334,33 @@ ruff 未安装, 未运行; 未操作真实游戏窗口, 验收保持 `open`。
 修改 Python 文件的 `py_compile` 与 `git diff --check` 通过。ruff 未安装, 未运行。
 真实游戏窗口尚未操作, 同步账本继续保持 `open`。
 
+## 三角色独立合轴参与 (2026-10-15)
+
+沿用本账本当前 RU 基线, 不引入新的上游父提交或 planner 公开 API。
+用户所指合轴是通过切人让普攻/重击后续由游戏继续执行, 环合判定独立保留。
+新增 LW 公共参与策略与黑羽动作, RU 仅保留切人输入的最小 `[lw]` 接线。
+
+| 编号 | 触发条件与输入 | 预期结果与状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CA-01 | 三角色开关的全部 8 种组合, 含死亡、外部实现、禁止切人 | 只认内置安魂曲/残虹主C/黑羽副C; 自身及至少一名存活队友开启才合轴; 两人或三人动态参与; 禁止切人时停用 | `TestCoaxisParticipants.test_all_eight_switch_combinations`, `test_dead_external_and_switch_disabled_roles_cannot_join`, `test_blackbird_can_replace_requiem_in_zankou_plan` | 每个双人组合及三人组合各完成 10 次有效交接, 没有因固定搭档缺席卡住; 验证尾段在切人后仍继续 | 自动通过, 实机 open |
+| CA-02 | 三人无资源交接, 或辅助/环合就绪, 或动态关闭开关 | 同分按原 planner 较久未行动优先; 交接不发布固定切人/路线; 辅助资源与环合仍优先; 软件冷却豁免只对当前启用参与者, 保留真实入场许可 | `test_three_participants_are_served_by_normal_planner_tie_breaking`, `test_resource_and_reaction_choices_still_outrank_overlap`, `test_disabling_a_participant_removes_its_cooldown_exemption_immediately`, `TestCoaxisHandoff`, `TestCombatPlanner` | 无资源时 6 次调度覆盖三个角色; 辅助大招/环合就绪后下一次调度按原规则响应, 不被合轴锁定 | 自动通过, 实机 open |
+| CA-03 | 黑羽普攻、重击、预输入后的切人; 声音闪避或手动停止 | 普攻/长按/尾段等待默认 .93/.8/.2 秒, 预输入后立即交还调度; 入场静默 .2 秒; 不补切人/冷却普攻; 声音闪避中止旧尾段; 停止或异常 finally 释放长按 | `TestBlackbirdOverlap` 的动作轨迹、声音中断、手动停止、入场与离场等待; `test_switching_to_an_overlap_role_does_not_add_an_attack`, `test_sound_dodge_confirmation` | 1080p/1440p/2160p 各验证一次; 黑羽连续 10 次预输入后切人尾段仍打出; 长按中停止后鼠标释放且无新增动作; 各形态时序待校准 | 自动通过, 实机 open |
+| CA-04 | 黯星窗口内黑羽再次入场, 或队内无存活安魂曲 | 黑羽合轴不重放 Q/E, 不重开/延长窗口; 原爆发准备的入场约束保留; 无安魂曲时不等待不可能完成的黯星准备, 允许黑羽残虹独立合轴 | `test_window_allows_normals_without_replaying_qe_or_opening_another_window`, `test_reentry_does_not_extend_the_protected_window`, `test_burst_setup_still_controls_entry`, `test_blackbird_zankou_pair_does_not_wait_for_an_absent_requiem`, `TestBlackbirdSubDps` | 窗口内回场只输出合轴, 按原始时间到期; 无安魂曲队伍不出现 12 秒无效黯星准备等待 | 自动通过, 实机 open |
+| CA-05 | 读取旧配置或导入旧预设 | 旧总开关迁移至安魂曲/残虹各自开关, 不覆盖已有独立设置, 黑羽默认关闭; 用户配置文件不进入 Git | `TestCoaxisConfigMigration`, `TestRequiemCombatConfigTask`, `TestConfigGroup` | 已有关闭设置升级后仍关闭, 界面三个开关可分别保存; 新黑羽需主动开启 | 自动通过, 实机 open |
+
+契约迁移: 固定配对 helper 改为 `src/lw/coaxis.py` 的动态参与者查询;
+Requiem、ZankouMainDps、BlackbirdSubDps、planner LW 接线与声音配置常量导入全部迁移。
+已完成动作只保存“待交接”标志, 不再保存指定搭档; 离场、留场恢复和战斗结束清理标志。
+共享长按 helper 改为角色无关名称, 返回 `(dodged, dodge_time, outcome)` 不变,
+残虹继续原恢复流程, 黑羽在 `dodged=True` 时返回 `False` 且不排旧尾段。
+切人循环输入 helper 返回 `False` 时只省去附带攻击, 数字切人键、确认、超时和记录仍继续。
+不保留旧接口别名, 不引入工坊完整战斗流程或 `SleepChecks` 依赖。
+
+全量 `unittest discover -s tests -p "*.py" --top-level-directory .` 共 1239 项通过;
+最终角色/配置/声音/planner 专项 332 项通过, 修改的 18 个 Python 文件 `py_compile`
+与 `git diff --check` 通过。ruff 未安装, 未运行。
+未操作真实游戏窗口, 上述人工验收行及账本保持 `open`。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

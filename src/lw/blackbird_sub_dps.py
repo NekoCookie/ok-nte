@@ -30,10 +30,16 @@ Blackbird's turn; the routing above is the same in every mode:
 """
 
 import time
+from dataclasses import replace
 from enum import Enum
 
 from src.char.Blackbird import Blackbird
 from src.combat.planner import FieldClaim, FollowupStep, Planner
+from src.lw import blackbird_coaxis
+from src.lw.coaxis import (
+    clear_coaxis_handoff,
+    coordinated_axis_partners,
+)
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 
 MODE = "黑羽副C打法"
@@ -81,7 +87,8 @@ def configure_blackbird_sub_dps(task):
         ),
         WITCH_FIELD_LIMIT: "E+魔女强化E: 魔女形态里放出1发强化E就走, 放不出来时最多站场这么久",
         DARK_STAR_HOLD: (
-            "黑羽触发黯星下场后至少这么久不再切回(扣除大招时停), 让主C打满两段黯星"
+            "黯星保护时长(扣除大招时停); 合轴关闭时不回黑羽, "
+            "开启时可回场普攻/重击, 但不重放Q/E"
         ),
         ROUND_SETUP: (
             "安魂曲/残虹大招就绪后, 拿蓄焰/补早雾Q/等黑羽下一个E开黯星最多这么久(扣除大招时停), "
@@ -263,15 +270,26 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         super().__init__(*args, **kwargs)
         self._reset_dark_star_state()
 
+    def describe_role(self):
+        profile = super().describe_role()
+        if coordinated_axis_partners(self):
+            # Equal fallback preference lets ordinary planner tie-breaking serve all participants.
+            return replace(
+                profile, field_preference=Planner.FieldPreference.MAIN_DPS, max_field_time=0
+            )
+        return profile
+
     def combat_plan(self, context):
+        coaxis_enabled = bool(coordinated_axis_partners(self, context))
+        coaxis_window = coaxis_enabled and self.dark_star_step() is Step.WINDOW
         ultimate = self.click_ultimate_action(
-            can_execute=lambda _: not self.lw_skills_disabled_for_test(),
+            can_execute=lambda _: not self.lw_skills_disabled_for_test() and not coaxis_window,
         )
         # Unlike RU, a full cycle does not hold E back: E also marks the target, and the
         # full cycle swaps to the reaction teammate either way.
         skill = self.click_skill_action(
             add_tags=Planner.ActionTag.HIGH_PRIORITY,
-            can_execute=lambda _: not self.lw_skills_disabled_for_test(),
+            can_execute=lambda _: not self.lw_skills_disabled_for_test() and not coaxis_window,
         )
         relay = self.planner_action(
             tags={Planner.ActionTag.LEGACY_COMBO},
@@ -282,8 +300,17 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             priority_ready=lambda _: False,
         )
         claims = []
-        if self.skill_available() and not self.lw_skills_disabled_for_test():
+        if self.skill_available() and not self.lw_skills_disabled_for_test() and not coaxis_window:
             claims.append(FieldClaim.normal(reason="sub dps dark star cycle"))
+        coaxis = self.planner_action(
+            tags={Planner.ActionTag.DAMAGE, Planner.ActionTag.FIELD_TIME},
+            slot=Planner.ActionSlot.LEGACY_COMBO,
+            execute=lambda ctx: blackbird_coaxis.perform_blackbird_axis(self, ctx),
+            name=f"{self}_coordinated_axis",
+            reason="blackbird attack overlap",
+            can_execute=lambda _: coaxis_enabled,
+            priority_ready=lambda _: coaxis_enabled,
+        )
 
         def quick_turn():
             # Q1 -> Q2 -> E: the Witch form only lingers when Q2 did not come out, which
@@ -320,6 +347,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
                 return
+            # During the protected window, attack overlap does not replay Q/E setup.
+            if coaxis_enabled and self.dark_star_step() is Step.WINDOW:
+                yield coaxis
+                return
+            if coaxis_enabled and self.lw_skills_disabled_for_test():
+                yield coaxis
+                return
             yield from (witch_turn() if self.witch_mode() else quick_turn())
             if self.stint_opens_dark_star and context is not None:
                 requiem = self.team_requiem()
@@ -331,13 +365,25 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                         until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
                         on_finish=self._finish_dark_star_relay,
                     )
+                    return
+            if coaxis_enabled:
+                yield coaxis
 
-        return self.plan(skill, ultimate, claims=claims, entry=entry)
+        return self.plan(skill, ultimate, coaxis, claims=claims, entry=entry)
+
+    def intro_motion_freeze_duration(self) -> float:
+        if coordinated_axis_partners(self):
+            return blackbird_coaxis.seconds(self, blackbird_coaxis.INTRO_DURATION)
+        return super().intro_motion_freeze_duration()
 
     def wait_intro(self, time_out=-1, click=True):
-        """Cast Q1 right after the ring entry instead of the intro normal attacks."""
+        """Keep overlap entry silent, otherwise cast Q1 right after the ring entry."""
 
-        if self.has_intro and self.dark_star_step() is not Step.INACTIVE:
+        if self.has_intro and coordinated_axis_partners(self):
+            duration = blackbird_coaxis.seconds(self, blackbird_coaxis.INTRO_DURATION)
+            self.sleep(duration if time_out < 0 else min(time_out, duration))
+            return
+        if self.has_intro and not self.is_dead and not self.lw_skills_disabled_for_test():
             self.logger.info("blackbird ring entry goes straight to ultimate")
             return
         super().wait_intro(time_out=time_out, click=click)
@@ -392,7 +438,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if step is Step.SAKIRI:
             # Take a full Requiem's cycle (Dark Star) before Sakiri's Q.
             return self.requiem_cycle_full_on_field()
+        if coordinated_axis_partners(self) and step in (
+            Step.IDLE, Step.WINDOW, Step.OPEN_WAIT, Step.LATE,
+        ):
+            return True
         return step in (Step.IDLE, Step.OPEN, Step.LATE) and bool(self.skill_available())
+
+    def prepare_for_sound_dodge(self):
+        if getattr(self, "_coaxis_heavy_held", False):
+            self.task.mouse_up()
+            self._coaxis_heavy_held = False
 
     def requiem_cycle_full_on_field(self) -> bool:
         requiem = self.team_requiem()
@@ -405,21 +460,35 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def wait_switch_cd(self):
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
+        if getattr(self, "_coaxis_switch_pending", False):
+            return
         if self.is_current_char and self.dark_star_step() is Step.SAKIRI:
             return
         super().wait_switch_cd()
 
+    def switch_next_char(self, post_action=None, free_intro=False):
+        super().switch_next_char(post_action=post_action, free_intro=free_intro)
+        if self.is_current_char:
+            clear_coaxis_handoff(self)
+
     def dark_star_step(self) -> Step:
         """Current step of the team's Dark Star round, derived from what is observable."""
 
-        if getattr(self, "is_dead", False) or self.lw_skills_disabled_for_test():
+        if (
+            getattr(self, "is_dead", False)
+            or self.lw_skills_disabled_for_test()
+            or self.team_requiem() is None
+        ):
             return Step.INACTIVE
         config = self._lw_config()
-        if self.is_current_char and self.round_start < 0:
+        # Coaxis re-entry does not end the window or restart the burst setup.
+        in_window = (
+            self.left_field_time >= 0
+            and (not self.is_current_char or bool(coordinated_axis_partners(self)))
+            and self._elapsed(self.left_field_time) < config_seconds(config, DARK_STAR_HOLD)
+        )
+        if self.is_current_char and self.round_start < 0 and not in_window:
             return Step.IDLE
-        in_window = not self.is_current_char and self._elapsed(
-            self.left_field_time
-        ) < config_seconds(config, DARK_STAR_HOLD)
         # Both main DPS ultimates need cooldown and energy; the icon covers both.
         if not self._main_dps_ultimate_ready():
             self.round_start = -1.0
@@ -516,6 +585,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return self.time_elapsed_accounting_for_freeze(since)
 
     def switch_out(self):
+        clear_coaxis_handoff(self)
         super().switch_out()
         self._finish_dark_star_relay()
 
@@ -552,6 +622,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self._reset_dark_star_state()
 
     def _reset_dark_star_state(self):
+        clear_coaxis_handoff(self)
+        self._coaxis_heavy_held = False
         self.in_ult = False
         self.left_field_time = -1.0
         self.round_start = -1.0

@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Protocol
 
 from src.Labels import Labels
+from src.lw.coaxis import (
+    COAXIS_NORMAL_ATTACK_INTERVAL,
+    ZANKOU_MAIN_DPS_IMPL_ID,
+    combat_config_task,
+    coordinated_axis_partner,
+    finish_axis_turn,
+    partner_switch_in_ready,
+)
 
 if TYPE_CHECKING:
     from src.char.BaseChar import BaseChar
@@ -14,9 +23,6 @@ if TYPE_CHECKING:
     from src.lw.sound_ext import SoundDodgeOutcome
 
 
-REQUIEM_IMPL_ID = "builtin:requiem"
-ZANKOU_MAIN_DPS_IMPL_ID = "builtin:zankou_main_dps"
-COAXIS_NORMAL_ATTACK_INTERVAL = 0.1
 GOLD_SKILL_CONFIRM_TIMEOUT = 0.35
 GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
@@ -52,59 +58,6 @@ class _GoldSkillAttempt:
     input_count: int = 0
 
 
-def _config_task(char: "BaseChar"):
-    task = getattr(char, "task", None)
-    get_task_by_class = getattr(task, "get_task_by_class", None)
-    if not callable(get_task_by_class):
-        return None
-
-    from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
-
-    try:
-        return get_task_by_class(RequiemCombatConfigTask)
-    except (LookupError, RuntimeError, TypeError):
-        return None
-
-
-def _team_chars(char: "BaseChar", context: "CombatContext | None") -> list["BaseChar"]:
-    chars = getattr(context, "chars", None)
-    if not isinstance(chars, (list, tuple)):
-        chars = getattr(getattr(char, "task", None), "chars", None)
-    if not isinstance(chars, (list, tuple)):
-        return []
-    return [teammate for teammate in chars if teammate is not None]
-
-
-def coordinated_axis_partner(
-    char: "BaseChar",
-    context: "CombatContext | None",
-    *,
-    self_impl_id: str,
-    partner_impl_id: str,
-) -> "BaseChar | None":
-    """Return the paired template only when automatic combat axis is enabled."""
-
-    if str(getattr(char, "impl_id", "")) != self_impl_id:
-        return None
-    config_task = _config_task(char)
-    config = getattr(config_task, "config", None)
-    if not hasattr(config, "get"):
-        return None
-    enable_key = getattr(config_task, "CONF_COAXIS_COMBAT_ENABLE", "")
-    if not enable_key or not bool(config.get(enable_key, False)):
-        return None
-    return next(
-        (
-            teammate
-            for teammate in _team_chars(char, context)
-            if teammate is not char
-            and not bool(getattr(teammate, "is_dead", False))
-            and str(getattr(teammate, "impl_id", "")) == partner_impl_id
-        ),
-        None,
-    )
-
-
 def axis_settings_from_config(config_task) -> CoordinatedAxisSettings:
     """Read axis settings from the character config task; missing or invalid values (or no task)
     fall back to RequiemCombatConfigTask.DEFAULT_CONFIG, the single source of defaults."""
@@ -119,7 +72,8 @@ def axis_settings_from_config(config_task) -> CoordinatedAxisSettings:
 
     def number(key):
         try:
-            return max(0.0, float(value(key)))
+            result = float(value(key))
+            return max(0.0, result) if math.isfinite(result) else float(Conf.DEFAULT_CONFIG[key])
         except (TypeError, ValueError):
             return float(Conf.DEFAULT_CONFIG[key])
 
@@ -166,7 +120,7 @@ def axis_settings_from_config(config_task) -> CoordinatedAxisSettings:
 def coordinated_axis_settings(char: "BaseChar") -> CoordinatedAxisSettings:
     """Read the shared test/combat timings from the character config."""
 
-    return axis_settings_from_config(_config_task(char))
+    return axis_settings_from_config(combat_config_task(char))
 
 
 def _run_combat_normal_attacks(
@@ -187,7 +141,7 @@ def _run_combat_normal_attacks(
     return bool(stop_when is not None and stop_when())
 
 
-def _last_sound_dodge_time(char: "BaseChar") -> float:
+def last_sound_dodge_time(char: "BaseChar") -> float:
     """Read the last completed sound-triggered dodge without coupling to trigger internals."""
 
     getter = getattr(getattr(char, "task", None), "last_dodge_time", None)
@@ -217,7 +171,7 @@ def _sound_dodge_since(
     recorded_at: float,
 ) -> tuple[bool, float, "SoundDodgeOutcome | None"]:
     _flush_pending_sound_dodge(char)
-    current_at = _last_sound_dodge_time(char)
+    current_at = last_sound_dodge_time(char)
     dodged = current_at > recorded_at
     outcome = _last_sound_dodge_outcome(char) if dodged else None
     return dodged, max(recorded_at, current_at), outcome
@@ -516,8 +470,6 @@ def run_zankou_opening_gold_skill(task) -> bool:
     partner = coordinated_axis_partner(
         zankou,
         None,
-        self_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
-        partner_impl_id=REQUIEM_IMPL_ID,
     )
     if partner is None:
         return False
@@ -676,7 +628,7 @@ def _run_normal_attacks_until_sound_dodge(
     return False, False, dodge_at, None
 
 
-def _run_zankou_heavy_until_sound_dodge(
+def run_coaxis_heavy_until_sound_dodge(
     char: "BaseChar",
     duration: float,
     dodge_at: float,
@@ -799,42 +751,11 @@ def perform_requiem_combat_axis(
     if interrupted:
         return _resume_requiem_axis_after_interrupt(char, context, partner)
 
-    _hand_off_axis(
+    finish_axis_turn(
         char,
-        partner,
         reason="requiem coordinated axis complete",
     )
     return True
-
-
-def _hand_off_axis(char: "BaseChar", partner: "BaseChar", *, reason: str) -> None:
-    """End an axis turn and let ordinary planner scoring choose who comes next.
-
-    The axis is no-resource field time, so it publishes no switch request: the partner
-    normally wins as main-DPS field time, while any teammate with a real resource
-    (ultimate, skill claim, support buff) outranks it without a per-role whitelist.
-    ``coaxis_handoff_target`` only exempts the partner from the re-entry cooldown.
-    """
-
-    # MainDps normally keeps the current character; the flag clears when it leaves.
-    char._coaxis_switch_pending = True
-    char._coaxis_handoff_to = partner
-    log_info = getattr(getattr(char, "logger", None), "info", None)
-    if callable(log_info):
-        log_info(f"{reason}; handing off to planner (axis partner {partner})")
-
-
-def coaxis_handoff_target(char: "BaseChar | None") -> "BaseChar | None":
-    """Return the partner of a finished axis turn that is still waiting to switch."""
-
-    if char is None or not getattr(char, "_coaxis_switch_pending", False):
-        return None
-    return getattr(char, "_coaxis_handoff_to", None)
-
-
-def clear_coaxis_handoff(char: "BaseChar") -> None:
-    char._coaxis_switch_pending = False
-    char._coaxis_handoff_to = None
 
 
 def _requiem_axis_interrupt_pending(char: "BaseChar") -> bool:
@@ -894,9 +815,8 @@ def perform_requiem_ordinary_dodge_coaxis(
             continue
         break
 
-    _hand_off_axis(
+    finish_axis_turn(
         char,
-        partner,
         reason="requiem ordinary-dodge coordinated axis complete",
     )
     return True
@@ -923,9 +843,8 @@ def perform_requiem_double_4a_coaxis(
     log_info = getattr(logger, "info", None)
     if callable(log_info):
         log_info("requiem perfect-dodge double-4a complete; ending axis turn")
-    _hand_off_axis(
+    finish_axis_turn(
         char,
-        partner,
         reason="requiem perfect-dodge double-4a complete",
     )
     return True
@@ -947,18 +866,8 @@ def perform_requiem_free_skill_coaxis(
     )
     if interrupted:
         return _resume_requiem_axis_after_interrupt(char, context, partner)
-    _hand_off_axis(char, partner, reason="requiem free skill coordinated axis complete")
+    finish_axis_turn(char, reason="requiem free skill coordinated axis complete")
     return True
-
-
-def _partner_switch_in_ready(partner: "BaseChar") -> bool:
-    can_switch_in = getattr(partner, "lw_can_switch_in", None)
-    if not callable(can_switch_in):
-        return True
-    try:
-        return bool(can_switch_in())
-    except (AttributeError, RuntimeError, TypeError):
-        return True
 
 
 def _zankou_should_yield_to_planner(char: "BaseChar") -> bool:
@@ -975,24 +884,31 @@ def _finish_zankou_axis(
     *,
     reason: str,
 ) -> None:
-    """Return to Requiem when allowed, otherwise fill until planner has a real alternative."""
+    """Yield to enabled partners, with a bounded wait while their entry is blocked."""
 
     logger = getattr(char, "logger", None)
     log_info = getattr(logger, "info", None)
     waited = False
-    while not _partner_switch_in_ready(partner) and not _zankou_should_yield_to_planner(char):
+    deadline = char.now() + 3.0
+    while not partner_switch_in_ready(partner) and not _zankou_should_yield_to_planner(char):
+        alternative = coordinated_axis_partner(char)
+        if alternative is not None and partner_switch_in_ready(alternative):
+            partner = alternative
+            break
+        if char.now() >= deadline:
+            return
         if not waited and callable(log_info):
-            log_info("zankou axis holds normal attacks while requiem real skill is active")
+            log_info("zankou axis holds normal attacks while overlap partners are unavailable")
         waited = True
         char.normal_attack()
         char.sleep(COAXIS_NORMAL_ATTACK_INTERVAL)
 
-    if not _partner_switch_in_ready(partner):
+    if not partner_switch_in_ready(partner):
         if callable(log_info):
-            log_info("zankou axis yields to planner before requiem real skill ends")
+            log_info("zankou axis yields to planner while overlap partners are unavailable")
         return
 
-    _hand_off_axis(char, partner, reason=reason)
+    finish_axis_turn(char, reason=reason)
 
 
 def perform_zankou_combat_axis(
@@ -1003,12 +919,12 @@ def perform_zankou_combat_axis(
     """Run Zankou's field time; recover from a sound dodge by restarting the axis."""
 
     settings = coordinated_axis_settings(char)
-    dodge_at = _last_sound_dodge_time(char)
+    dodge_at = last_sound_dodge_time(char)
     while True:
         dodge_outcome = None
         # Entry timing is handled before this action. The combat axis always begins
         # with heavy attack, while the standalone tester keeps its own switch delay.
-        dodged, dodge_at, dodge_outcome = _run_zankou_heavy_until_sound_dodge(
+        dodged, dodge_at, dodge_outcome = run_coaxis_heavy_until_sound_dodge(
             char,
             settings.zankou_hold_duration,
             dodge_at,

@@ -5,6 +5,9 @@ import cv2
 import numpy as np
 import win32con
 
+from src.combat import requiem_combo
+from src.combat.planner import ActionSlot, ActionTag, FollowupStep
+from src.Labels import Labels
 from src.lw.blackbird_sub_dps import (
     dark_star_relay,
     dark_star_setup_pending,
@@ -12,16 +15,14 @@ from src.lw.blackbird_sub_dps import (
     perform_dark_star_relay,
     round_allows_switch_in,
 )
-from src.lw.combat_templates import MainDps
-from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
-from src.combat import requiem_combo
-from src.combat.planner import ActionSlot, ActionTag, FollowupStep
-from src.Labels import Labels
-from src.lw.requiem_zankou_axis import (
-    REQUIEM_IMPL_ID,
+from src.lw.coaxis import (
     ZANKOU_MAIN_DPS_IMPL_ID,
     clear_coaxis_handoff,
     coordinated_axis_partner,
+)
+from src.lw.combat_templates import MainDps
+from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
+from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_requiem_combat_axis,
     perform_requiem_double_4a_coaxis,
@@ -200,12 +201,10 @@ class Requiem(MainDps):
         窗口外续打 各是独立声明动作, execute 复用现有方法(combo 时序、cast_real_skill、续打状态机
         一行不改), entry generator 编排分支顺序。双4a 是原子动作、整段包进一个
         LEGACY_COMBO action(planner 为 combo 迁移预留的槽), 不拆内部跳A时序。"""
-        # [lw] The optional Requiem/Zankou combat axis is implemented in src/lw.
+        # [lw] Attack overlap with enabled teammates is implemented in src/lw.
         coaxis_partner = coordinated_axis_partner(
             self,
             context,
-            self_impl_id=REQUIEM_IMPL_ID,
-            partner_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
         )
         # [lw] The shared test switch suppresses only E/Q; G and a paired axis remain active.
         ultimate = self.planner_action(
@@ -354,8 +353,6 @@ class Requiem(MainDps):
             coaxis_partner = coordinated_axis_partner(
                 self,
                 context,
-                self_impl_id=REQUIEM_IMPL_ID,
-                partner_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
             )
             if coaxis_partner is not None and context is not None:
                 return perform_requiem_free_skill_coaxis(self, context, coaxis_partner)
@@ -375,7 +372,7 @@ class Requiem(MainDps):
     def wait_switch_cd(self):  # [lw]
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
-        if dark_star_relay(self):
+        if dark_star_relay(self) or getattr(self, "_coaxis_switch_pending", False):
             return
         super().wait_switch_cd()
 
@@ -739,8 +736,6 @@ class Requiem(MainDps):
         coaxis_partner = coordinated_axis_partner(
             self,
             None,
-            self_impl_id=REQUIEM_IMPL_ID,
-            partner_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
         )
         if coaxis_partner is not None:
             self._coaxis_ordinary_dodge_restart_pending = True
@@ -824,8 +819,6 @@ class Requiem(MainDps):
         partner = coordinated_axis_partner(
             self,
             context,
-            self_impl_id=REQUIEM_IMPL_ID,
-            partner_impl_id=ZANKOU_MAIN_DPS_IMPL_ID,
         )
         settings = coordinated_axis_settings(self)
         if partner is None or not settings.requiem_real_skill_switch_slot:
@@ -853,17 +846,17 @@ class Requiem(MainDps):
             return
 
         self._coaxis_real_skill_handoff_until = self.skill_off_field_until
-        if target is partner:
+        if getattr(target, "impl_id", "") == ZANKOU_MAIN_DPS_IMPL_ID:
             context.request_route(
                 [
                     FollowupStep.for_action(
-                        partner,
+                        target,
                         ActionSlot.ULTIMATE,
                         reason="requiem real skill zankou ultimate",
                         optional=True,
                     ),
                     FollowupStep.for_action(
-                        partner,
+                        target,
                         ActionSlot.LEGACY_COMBO,
                         reason="requiem real skill zankou axis",
                     ),
