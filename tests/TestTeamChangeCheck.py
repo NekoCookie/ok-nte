@@ -307,6 +307,15 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t._reload_combat_team.assert_not_called()
         self.assertIsNone(t._roster_monitor()._size_candidate)
 
+        # Off field afterwards, her redrawn portrait still does not drop her.
+        t.chars[0].is_current_char = True
+        t.chars[1].is_current_char = False
+        t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
+        with mock.patch("src.lw.combat_ext.time.time", side_effect=[20.0, 21.0]):
+            self.assertTrue(t._reload_if_team_size_changed())
+            self.assertTrue(t._reload_if_team_size_changed())
+        t._reload_combat_team.assert_not_called()
+
     def test_a_redrawn_portrait_state_rejects_the_shrink(self):
         # Live regression: Blackbird's Witch form scored slot2 at 0.42-0.48, the roster
         # dropped her and her Witch state, and the next Q was sent as a fresh Q1.

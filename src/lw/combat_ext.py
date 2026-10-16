@@ -37,6 +37,8 @@ logger = Logger.get_logger(__name__)
 def _portrait_unreliable(char) -> bool:
     """A character state that redraws the team portrait (e.g. Blackbird's Witch form)."""
 
+    if getattr(char, "lw_portrait_seen_redrawn", False) is True:
+        return True
     check = getattr(char, "lw_portrait_unreliable", None)
     return callable(check) and check() is True
 
@@ -1254,7 +1256,10 @@ class CombatExtMixin(_TaskProxy):
         ]
         if on_field:
             # A form change redraws the on-field portrait (live: Requiem after G, 0.31-0.34);
-            # the character acting on field has not left the team.
+            # the character acting on field has not left the team. The form can outlast her
+            # stint, so her portrait stays untrusted for the rest of this roster.
+            for index in on_field:
+                setattr(self.chars[index], "lw_portrait_seen_redrawn", True)
             self._roster_monitor().clear_size()
             self.log_info(
                 f"team shrink ignored {self.team_size} -> {observed_count}; "
