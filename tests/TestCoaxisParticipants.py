@@ -500,6 +500,39 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual(first.clock, 0.4)
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
+    def test_two_partners_take_turns_with_blackbird_in_between(self):
+        char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
+        requiem = SimpleNamespace(impl_id=IDS[0], is_dead=False, index=0, last_perform=5.0)
+        zankou = char.task.chars[1]
+        zankou.index, zankou.last_perform = 1, 9.0
+        char.index = 2
+        char.task.chars = [requiem, zankou, char]
+        context = mock.Mock()
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
+        steps = context.request_route.call_args.args[0]
+        # Requiem was off field longest; then straight back to Blackbird.
+        self.assertEqual([step.target_indices for step in steps], [{0}, {2}])
+        self.assertTrue(steps[0].wait_for_turn)
+        self.assertFalse(steps[1].wait_for_turn)
+        until = context.request_route.call_args.kwargs["until"]
+        self.assertFalse(until())
+        char.witch_axis_stage = None  # Q2 closed the Witch form
+        self.assertTrue(until())
+
+        requiem.last_perform = 12.0  # Requiem just took her turn: Zankou goes next
+        char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+        context = mock.Mock()
+        blackbird_coaxis.perform_blackbird_axis(char, context)
+        steps = context.request_route.call_args.args[0]
+        self.assertEqual([step.target_indices for step in steps], [{1}, {2}])
+
+    def test_one_partner_needs_no_route(self):
+        char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
+        char.task.chars[1].index = 1
+        context = mock.Mock()
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
+        context.request_route.assert_not_called()
+
     def test_teammate_ultimates_are_reserved_while_a4_waits_for_a5(self):
         for stage, reserved in (
             (blackbird_coaxis.STAGE_OPENED, True),
