@@ -295,6 +295,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return profile
 
     def combat_plan(self, context):
+        # The combat her state belongs to; a later combat does not inherit it.
+        self.state_session = getattr(self.task, "combat_session", None)
         coaxis_enabled = bool(coordinated_axis_partners(self, context))
 
         def resource_turn_allowed(_):
@@ -775,9 +777,21 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     )
 
     def lw_export_combat_state(self) -> dict:
-        return {name: getattr(self, name) for name in self._COMBAT_STATE_FIELDS}
+        state = {name: getattr(self, name) for name in self._COMBAT_STATE_FIELDS}
+        state["session"] = getattr(self, "state_session", None)
+        return state
 
     def lw_import_combat_state(self, state: dict) -> None:
+        """Carry the state over a team reload inside the same combat only.
+
+        RU resets only the character on field at combat end, so after a restarted fight
+        an off-field Blackbird would bring her Witch form and its used time along.
+        """
+
+        if state.get("session") is not getattr(self.task, "combat_session", None):
+            if state.get("in_ult") or state.get("witch_axis_stage") is not None:
+                self.logger.info("blackbird state from an earlier combat dropped")
+            return
         for name in self._COMBAT_STATE_FIELDS:
             if name in state:
                 setattr(self, name, state[name])

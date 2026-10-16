@@ -555,6 +555,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-21 | 黑羽合轴魔女 Q2 时机可调 | 新配置“黑羽魔女Q2提前量(s)”(默认4, 沿用 RU ULT_RETURN_LEAD_TIME), 累计站场达 15-提前量 放 Q2; 放 Q2 时记日志 | `test_witch_stints_keep_q2_until_the_form_is_about_to_run_out` | 调小后能多打一轮强化E且魔女形态不先结束 | 自动通过, 实机 open |
 | CA-22 | 黑羽 Q1 演出刚结束、in_ult 未置位时的队伍减员误判 | 从按 Q1 起(`witch_q1_casting`)即视为头像改变, 不认减员 | `test_portrait_counts_as_redrawn_from_the_witch_q1_press` | 实机 20:54:28 Q1 段开头判 2->1, 识别回来后再按 Q 成了 Q2; 修后 Q1 段开头也出现 “portrait changed by its character state” | 自动通过, 实机 open |
 | CA-23 | 黑羽魔女站场计时遇到慢切人 | 每段只计到黑羽最后一次输入(`mark_stint_end`), 之后切人耗时不计; ≥1s 记日志 | `test_a_slow_hand_off_after_the_stint_is_not_witch_time` | 实机 20:59:54 切残虹耗 5.4s 被算进魔女时间, 累计跳到 13.4s 回场即 Q2; 修后日志 “witch time excludes a X s hand-off” | 自动通过, 实机 open |
+| CA-24 | 重开战斗时黑羽在场下 | RU 战斗结束只重置在场角色, 加载新队伍又会导入旧状态; 状态记所属 combat_session, 新一场不导入 | `test_witch_state_does_not_carry_into_a_new_combat` | 残虹在场时重开 Boss, 新一场黑羽不带魔女状态/已用时间; 丢弃时日志 “state from an earlier combat dropped” | 自动通过, 实机 open |
 
 ## 完成门禁
 

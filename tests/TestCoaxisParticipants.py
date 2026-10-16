@@ -846,6 +846,29 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
         self.assertAlmostEqual(blackbird.witch_field_used, 3.0)
 
+    def test_witch_state_does_not_carry_into_a_new_combat(self):
+        # RU resets only the character on field at combat end; Zankou was on field.
+        team, _ = self.witch_team()
+        blackbird = team.blackbird
+        old_session = SimpleNamespace()
+        blackbird.task.combat_session = old_session
+        blackbird.state_session = old_session
+        blackbird.witch_field_used = 12.0
+        state = blackbird.lw_export_combat_state()
+
+        blackbird.task.combat_session = None  # the combat ended, the next one loads chars
+        fresh = blackbird
+        fresh.reset_state()
+        fresh.lw_import_combat_state(state)
+        self.assertFalse(fresh.in_ult)
+        self.assertIsNone(fresh.witch_axis_stage)
+        self.assertEqual(fresh.witch_field_used, 0.0)
+
+        blackbird.task.combat_session = old_session  # a team reload inside that combat
+        fresh.lw_import_combat_state(state)
+        self.assertTrue(fresh.in_ult)
+        self.assertEqual(fresh.witch_field_used, 12.0)
+
     def test_a_slow_hand_off_after_the_stint_is_not_witch_time(self):
         # Live: the switch to Zankou took 5.4s and pushed the count straight to Q2.
         team, _ = self.witch_team(stage=None)
