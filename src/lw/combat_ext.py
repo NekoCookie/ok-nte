@@ -857,6 +857,28 @@ class CombatExtMixin(_TaskProxy):
 
         return not coordinated_axis_partners(switch_to)
 
+    # RU's switch attack interval; 0.1s matches the overlap normal attack rhythm.
+    SWITCH_ATTACK_INTERVAL = 0.3
+    A5_RETURN_ATTACK_INTERVAL = 0.1
+
+    def lw_switch_attack_interval(self, current_char, switch_to) -> float | None:
+        """Attack interval while the switch key repeats, or None for no attack.
+
+        User rule: back from Zankou's overlap to a Blackbird whose A4 is queued, normals go
+        on every 0.1s through the switch; a pause there breaks her attack string.
+        """
+
+        from src.lw import blackbird_coaxis
+        from src.lw.zankou_main_dps import ZankouMainDps
+
+        if isinstance(current_char, ZankouMainDps) and blackbird_coaxis.a5_stint_pending(
+            switch_to
+        ):
+            return self.A5_RETURN_ATTACK_INTERVAL
+        if not self.lw_switch_attack_allowed(switch_to):
+            return None
+        return self.SWITCH_ATTACK_INTERVAL
+
     # Real switches confirm by health change in 0.2-0.36s in live logs.
     SWITCH_ASSUMED_AFTER = 0.35
 

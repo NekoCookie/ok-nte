@@ -236,6 +236,19 @@ class TestCoaxisParticipants(unittest.TestCase):
         config[KEYS[2]] = False
         self.assertTrue(combat_task.lw_switch_attack_allowed(task.chars[2]))
 
+    def test_back_from_zankou_to_a_queued_a4_attacks_through_the_switch(self):
+        # User rule: Zankou's overlap done, normals go on every 0.1s while switching back
+        # to Blackbird for A5; the pause there broke her attack string.
+        team = blackbird_team()
+        combat_task = BaseCombatTask.__new__(BaseCombatTask)
+        blackbird, zankou, requiem = team.blackbird, team.zankou, team.requiem
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        self.assertEqual(combat_task.lw_switch_attack_interval(zankou, blackbird), 0.1)
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+        self.assertIsNone(combat_task.lw_switch_attack_interval(zankou, blackbird))
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        self.assertIsNone(combat_task.lw_switch_attack_interval(requiem, blackbird))
+
 
 class TestBlackbirdOverlap(unittest.TestCase):
     def setUp(self):

@@ -575,6 +575,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-41 | (已撤销) 切人确认被掉血误判 | 前提错误: 用户确认游戏里切残虹很快; Q1 后在场标记滞留在黑羽格子上, 拿标记否决血条变化反而拖住真实切人, 已 revert, 见 CA-43 | 删除 `TestSwitchHealthChange` | - | 已撤销 |
 | CA-42 | 早雾 Q 下场识别漏判使黑羽抢先开大 | 实机 02:37/02:42: 早雾大招图标先读 0.73/0.77, 黑羽环合入场后读 0.65-0.68(RU 阈值 0.7)判未就绪, 黑羽跳过早雾直接开大; 同类 0.62-0.68 读数后早雾都能立即放出 Q。`sakiri_ultimate_ready`: 本场读到过就绪且之后早雾没放过 Q 则仍算就绪 | `test_a_sakiri_q_seen_ready_stays_ready_until_she_casts_it` | 早雾 Q 好时黑羽环合后先切早雾 | 自动通过, 实机 open |
 | CA-43 | 黑羽魔女头像让切人确认失真 | 用户确认游戏里切残虹很快; 日志: 黑羽 Q1 段后在场标记滞留在她格子约 2.3s, 两人血条都满时血条无变化, 残虹上场后空等 2.3s 才确认、A4 丢失; 回黑羽时首轮索引检查在按键前就命中她的格子(0.03s 误确认)。切出/切入头像被角色状态重绘(`lw_portrait_unreliable`)的角色: 目标格子不用索引确认; 按键后 0.35s 仍无血条变化则按已切换处理 | `TestSwitchMarkerUnreliable` | Q1 后切残虹不再空等; 日志 `detected by key sent with the marker unreadable` | 自动通过, 实机 open |
+| CA-44 | 残虹合轴后切回黑羽时停攻 | 用户: 切回黑羽时程序停攻等确认, 黑羽像发呆、段数断。合轴搭档入场原本不补切人普攻; 残虹切回 A4 待 A5 的黑羽时, 切人按键期间每 0.1s 补普攻(`lw_switch_attack_interval`) | `test_back_from_zankou_to_a_queued_a4_attacks_through_the_switch` | 切回黑羽不再停顿 | 自动通过, 实机 open |
 
 ## 完成门禁
 
