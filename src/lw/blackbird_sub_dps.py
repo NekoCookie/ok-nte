@@ -27,6 +27,8 @@ Blackbird's turn; the routing above is the same in every mode:
 - E + Witch: Q2 first if the Witch form is still up; E unless her cycle is already full
   (a free full cycle); Q1 and a Witch turn until one enhanced E (capped). She leaves in
   Witch form, which pauses off field, and finishes it with Q2 next time.
+  With overlap on, Q1 is followed by short Witch-form overlap stints instead (see
+  blackbird_coaxis); Q2 comes before the form runs out or ahead of the E that opens Dark Star.
 """
 
 import time
@@ -42,6 +44,7 @@ from src.lw.coaxis import (
     coordinated_axis_partners,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.config_group import config_group
 
 MODE = "黑羽副C打法"
 MODE_SAKIRI_OPENING = "早雾起手(黑羽Q1Q2E)"
@@ -62,8 +65,10 @@ SAKIRI_CHARGE = "早雾攒大招最长(s)"
 ZANKOU_FLAME = "残虹大招前先拿蓄焰(2觉)"
 WITCH_FIELD_LIMIT = "黑羽魔女形态站场上限(s)"
 KEYS = [MODE, DARK_STAR_HOLD, ROUND_SETUP, SAKIRI_CHARGE, ZANKOU_FLAME, WITCH_FIELD_LIMIT]
+GROUP = "黑羽副C与黯星协作"
 # 黑羽副C配置的唯一默认值来源: 界面默认值和读不到配置时的兜底都读这里。
 DEFAULTS = {
+    GROUP: False,
     MODE: MODE_ZANKOU_OPENING,
     DARK_STAR_HOLD: 10.0,
     ROUND_SETUP: 12.0,
@@ -78,8 +83,10 @@ SAKIRI_BUFF_MARGIN = 4.0
 
 def configure_blackbird_sub_dps(task):
     task.default_config.update(DEFAULTS)
+    task.config_type[GROUP] = config_group(KEYS)
     task.config_type[MODE] = {"type": "drop_down", "options": MODES}
     task.config_description.update({
+        GROUP: "黑羽副C打法, 黯星保护/准备时长, 早雾攒大招, 残虹蓄焰, 魔女形态站场上限",
         MODE: (
             "切人路线相同, 只有黑羽上场放什么不同: Q1Q2E=Q1->Q2->E; "
             "E+魔女强化E=残留魔女先Q2, 自己环合没满先放普通E, 再Q1+魔女平A+1发强化E, "
@@ -276,6 +283,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if not coaxis_idle_allowed(self):
             return replace(profile, max_field_time=0)
         if coordinated_axis_partners(self):
+            if getattr(self, "witch_axis_stage", None) is None:
+                # Her overlap is a Witch-form rotation; outside it she only enters for resources.
+                return replace(profile, max_field_time=0)
             # Equal fallback preference lets ordinary planner tie-breaking serve all participants.
             return replace(
                 profile, field_preference=Planner.FieldPreference.MAIN_DPS, max_field_time=0
@@ -302,6 +312,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             add_tags=Planner.ActionTag.HIGH_PRIORITY,
             can_execute=resource_turn_allowed,
         )
+        # Q2 of an overlap Witch form: due by its own clock, not by the round's Q/E holds.
+        close_witch = self.click_ultimate_action(
+            name=f"{self}_witch_q2",
+            reason="blackbird closes the witch form",
+            can_execute=lambda _: self.witch_q2_wanted() and not self.lw_skills_disabled_for_test(),
+        )
         relay = self.planner_action(
             tags={Planner.ActionTag.LEGACY_COMBO},
             slot=Planner.ActionSlot.LEGACY_COMBO,
@@ -318,9 +334,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             slot=Planner.ActionSlot.LEGACY_COMBO,
             execute=lambda ctx: blackbird_coaxis.perform_blackbird_axis(self, ctx),
             name=f"{self}_coordinated_axis",
-            reason="blackbird attack overlap",
+            reason="blackbird witch form overlap",
             can_execute=lambda ctx: bool(coordinated_axis_partners(self, ctx)),
-            priority_ready=lambda _: coaxis_enabled,
+            priority_ready=lambda _: coaxis_enabled and self.witch_axis_stage is not None,
         )
 
         def quick_turn():
@@ -336,14 +352,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         def witch_turn():
             if self.in_ult and (yield ultimate):
-                self.in_ult = False  # Q2 closes the Witch form kept from last time
+                self.end_witch_axis()  # Q2 closes the Witch form kept from last time
             if self.is_cycle_full():
                 self.stint_opens_dark_star = True  # E would only refill a full cycle
             elif (yield skill):
                 self.stint_opens_dark_star = True
             if not self.in_ult and (yield ultimate.repeat_for_entry()):
                 self.in_ult = True
-                self.perform_in_ult(context, skill)
+                if coaxis_enabled:
+                    # The Witch form is spent in overlap stints instead of one long stand.
+                    self.start_witch_axis()
+                else:
+                    self.perform_in_ult(context, skill)
 
         def entry():
             if (
@@ -358,6 +378,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
                 return
+            if coaxis_enabled and self.witch_axis_stage is not None:
+                self.witch_stint_start = self._stamp()
+                if not self.witch_q2_wanted():
+                    yield coaxis
+                    return
+                yield close_witch
+                self.end_witch_axis()
             # During the protected window, attack overlap does not replay Q/E setup.
             if coaxis_enabled and self.dark_star_step() is Step.WINDOW:
                 yield coaxis
@@ -381,7 +408,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if coaxis_enabled:
                 yield coaxis
 
-        return self.plan(skill, ultimate, coaxis, claims=claims, entry=entry)
+        return self.plan(skill, ultimate, close_witch, coaxis, claims=claims, entry=entry)
 
     def intro_motion_freeze_duration(self) -> float:
         if coordinated_axis_partners(self):
@@ -450,11 +477,40 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if step is Step.SAKIRI:
             # Take a full Requiem's cycle (Dark Star) before Sakiri's Q.
             return self.requiem_cycle_full_on_field()
-        if coordinated_axis_partners(self) and step in (
-            Step.IDLE, Step.WINDOW, Step.OPEN_WAIT, Step.LATE,
+        if (
+            coordinated_axis_partners(self)
+            and self.witch_axis_stage is not None
+            and step in (Step.IDLE, Step.WINDOW, Step.OPEN_WAIT, Step.OPEN, Step.LATE)
         ):
             return True
         return step in (Step.IDLE, Step.OPEN, Step.LATE) and bool(self.skill_available())
+
+    def start_witch_axis(self):
+        self.witch_axis_stage = blackbird_coaxis.STAGE_OPENED
+        self.witch_field_used = 0.0
+        self.witch_stint_start = self._stamp()
+        self.logger.info(f"blackbird witch form overlap start, {blackbird_coaxis.scheme(self)}")
+
+    def end_witch_axis(self):
+        self.in_ult = False
+        self.witch_axis_stage = None
+        self.witch_field_used = 0.0
+        self.witch_stint_start = -1.0
+
+    def witch_q2_due(self) -> bool:
+        """Whether the Witch form, which only runs on field, is about to run out."""
+
+        used = self.witch_field_used
+        if self.witch_stint_start >= 0:
+            used += self._elapsed(self.witch_stint_start)
+        return used >= self.ULT_DURATION - self.ULT_RETURN_LEAD_TIME
+
+    def witch_q2_wanted(self) -> bool:
+        """Q2 before the Witch form runs out, or ahead of the E that opens Dark Star."""
+
+        return self.witch_axis_stage is not None and (
+            self.witch_q2_due() or self.dark_star_step() is Step.OPEN
+        )
 
     def prepare_for_sound_dodge(self):
         if getattr(self, "_coaxis_heavy_held", False):
@@ -613,6 +669,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     def switch_out(self):
         clear_coaxis_handoff(self)
+        if self.witch_axis_stage is not None and self.witch_stint_start >= 0:
+            self.witch_field_used += self._elapsed(self.witch_stint_start)
+            self.witch_stint_start = -1.0
+            if self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
+                # The Q1 stint left early (Dark Star route); the next stint starts the string.
+                self.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
         super().switch_out()
         self._finish_dark_star_relay()
 
@@ -641,6 +703,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         "dark_star_opened",
         "in_ult",
         "opening_turn_complete",
+        "witch_axis_stage",
+        "witch_field_used",
     )
 
     def lw_export_combat_state(self) -> dict:
@@ -665,6 +729,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.stint_opens_dark_star = False
         self.dark_star_opened = False
         self.opening_turn_complete = False
+        self.witch_axis_stage = None
+        self.witch_field_used = 0.0
+        self.witch_stint_start = -1.0
         self._main_ult_frame = None
         self._main_ult_ready = False
 

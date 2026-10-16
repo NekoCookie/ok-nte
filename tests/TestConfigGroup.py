@@ -3,6 +3,8 @@
 import unittest
 from unittest import mock
 
+from src.lw import blackbird_coaxis
+from src.lw import blackbird_sub_dps as blackbird
 from src.lw import nanally_super_jump as nanally
 from src.lw.activity import GROUP as ACTIVITY_GROUP
 from src.lw.config_group import (
@@ -105,6 +107,18 @@ class TestCharacterConfigSections(unittest.TestCase):
             ],
         )
         self.assertEqual(children(task.CONF_SECTION_ZANKOU)[0], task.CONF_COAXIS_ZANKOU_ENABLE)
+        self.assertEqual(
+            children(task.CONF_SECTION_BLACKBIRD),
+            [
+                blackbird_coaxis.GROUP_SETTINGS, blackbird_coaxis.GROUP_COMMUNITY,
+                blackbird_coaxis.GROUP_BILIBILI, blackbird.GROUP,
+            ],
+        )
+        groups = {**blackbird_coaxis.GROUPS, blackbird.GROUP: blackbird.KEYS}
+        for group, keys in groups.items():
+            self.assertTrue(is_config_group(task.config_type[group]))
+            self.assertEqual(children(group), keys)
+            self.assertIn(group, task.config_description)
         self.assertEqual(children(task.CONF_SECTION_NANALLY), nanally.KEYS)
         self.assertEqual(
             children(task.CONF_GROUP_DODGE_TEST), [task.CONF_DODGE_TEST, task.CONF_DODGE_TEST_KEY]

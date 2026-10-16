@@ -154,26 +154,33 @@ class TestCoaxisParticipants(unittest.TestCase):
                          {action.name for action in requiem.combat_plan(context).actions})
 
     def test_three_participants_are_served_by_normal_planner_tie_breaking(self):
-        task, _ = configured_team()
-        blackbird, _, state = _make_blackbird(task, ult_ready=False, skill_ready=False)
-        blackbird.index, blackbird.impl_id = 2, IDS[2]
-        blackbird.last_perform, blackbird.last_switch_time = 0, -1
-        blackbird._lw_config = lambda: task.get_task_by_class(None).config
-        blackbird.is_cycle_full = lambda: False
-        state["main_ult"] = False
-        task.chars[2] = blackbird
-        planner = CombatPlanner(task)
-        planner.reset(task.chars)
-        current = task.chars[0]
-        visited = []
-        for turn in range(1, 7):
-            for char in task.chars:
-                char.is_current_char = char is current
-            current.last_perform = turn
-            finish_axis_turn(current, reason="test overlap tail")
-            current = planner.decide_switch(current).target
-            visited.append(current.index)
-        self.assertEqual(visited, [1, 2, 0, 1, 2, 0])
+        # Blackbird's overlap is a Witch-form rotation; outside it the other two keep theirs.
+        for stage, expected in (
+            (blackbird_coaxis.STAGE_FIRST, [1, 2, 0, 1, 2, 0]),
+            (None, [1, 0, 1, 0, 1, 0]),
+        ):
+            with self.subTest(witch_stage=stage):
+                task, _ = configured_team()
+                blackbird, _, state = _make_blackbird(task, ult_ready=False, skill_ready=False)
+                blackbird.index, blackbird.impl_id = 2, IDS[2]
+                blackbird.last_perform, blackbird.last_switch_time = 0, -1
+                blackbird._lw_config = lambda: task.get_task_by_class(None).config
+                blackbird.is_cycle_full = lambda: False
+                blackbird.witch_axis_stage = stage
+                state["main_ult"] = False
+                task.chars[2] = blackbird
+                planner = CombatPlanner(task)
+                planner.reset(task.chars)
+                current = task.chars[0]
+                visited = []
+                for turn in range(1, 7):
+                    for char in task.chars:
+                        char.is_current_char = char is current
+                    current.last_perform = turn
+                    finish_axis_turn(current, reason="test overlap tail")
+                    current = planner.decide_switch(current).target
+                    visited.append(current.index)
+                self.assertEqual(visited, expected)
 
     def test_resource_and_reaction_choices_still_outrank_overlap(self):
         task, _ = configured_team()
@@ -218,6 +225,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.blackbird.left_field_time = _Clock.now - 2
         team.state["main_ult"] = False
         self.assertIs(team.blackbird.dark_star_step(), Step.WINDOW)
+        self.assertFalse(team.blackbird.lw_can_switch_in())  # no Witch form: no idle stint
+        team.blackbird.in_ult = True
+        team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
         self.assertTrue(team.blackbird.lw_can_switch_in())
         team.put_on_field(team.blackbird)
         team.blackbird.ultimate_available = mock.Mock(return_value=True)
@@ -295,12 +305,18 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.put_on_field(team.blackbird)
                 with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
                     _run_entry(team.blackbird)
-                expected = (
-                    ["Sakiri Q", "E", "Q", "enhanced E"]
-                    if mode == MODE_ZANKOU_OPENING_WITCH
-                    else ["Sakiri Q", "Q", "Q", "E"]
-                )
+                if mode != MODE_ZANKOU_OPENING_WITCH:
+                    expected = ["Sakiri Q", "Q", "Q", "E"]
+                elif enabled:
+                    # Overlap spends the Witch form in stints instead of standing on field.
+                    expected = ["Sakiri Q", "E", "Q"]
+                else:
+                    expected = ["Sakiri Q", "E", "Q", "enhanced E"]
                 self.assertEqual(casts, expected)
+                self.assertEqual(
+                    team.blackbird.witch_axis_stage is not None,
+                    enabled and mode == MODE_ZANKOU_OPENING_WITCH,
+                )
                 self.assertTrue(team.blackbird.opening_turn_complete)
 
     def test_expected_blackbird_resources_cannot_bypass_sakiri_setup(self):
@@ -384,35 +400,86 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIs(team.blackbird.dark_star_step(), Step.IDLE)
         self.assertEqual(team.blackbird.left_field_time, 98)
 
-    def attack_char(self, dodge_times=()):
+    def attack_char(self, scheme, stage, dodge_times=()):
         config_task = make_config_task(**{
-            blackbird_coaxis.NORMAL_DURATION: 0.3, blackbird_coaxis.HEAVY_DURATION: 0.8,
-            blackbird_coaxis.FOLLOWUP_DELAY: 0.2, KEYS[2]: True,
+            KEYS[2]: True, blackbird_coaxis.SCHEME: scheme,
+            blackbird_coaxis.COMMUNITY_A123: 0.3, blackbird_coaxis.BILIBILI_A1_A4: 0.4,
         })
         char = FakeCombatChar(config_task, dodge_times=dodge_times)
         char.impl_id = IDS[2]
         char._lw_config = lambda: config_task.config
+        char.lw_skills_disabled_for_test = lambda: False
+        char.witch_axis_stage = stage
         char.task.chars = [char, SimpleNamespace(impl_id=IDS[1], is_dead=False)]
         return char
 
-    def test_queues_the_followup_attack_and_yields_without_a_fixed_switch(self):
-        char = self.attack_char()
+    @staticmethod
+    def inputs(char):
+        return [e[0] for e in char.events if e[0] in ("tap", "gold_skill", "hold")]
+
+    def run_stint(self, scheme, stage):
+        char = self.attack_char(scheme, stage)
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertTrue(coaxis_handoff_pending(char))
-        self.assertEqual(char.events[-1][0], "tap")
-        self.assertAlmostEqual(char.events[-1][1], 1.31)
-        self.assertAlmostEqual([e[1] for e in char.events if e[0] == "hold"][0], 0.8)
         self.assertIsNone(char._heavy_started_at)
+        return char
 
-    def test_dodge_during_charge_releases_input_and_does_not_queue_stale_tail(self):
-        char = self.attack_char(dodge_times=(0.5,))
+    def test_community_stints_follow_the_workshop_script(self):
+        community = blackbird_coaxis.SCHEME_COMMUNITY
+        opened = self.run_stint(community, blackbird_coaxis.STAGE_OPENED)
+        self.assertEqual(self.inputs(opened), ["tap"])
+        self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
+        first = self.run_stint(community, blackbird_coaxis.STAGE_FIRST)
+        self.assertEqual(set(self.inputs(first)), {"tap"})
+        self.assertAlmostEqual(first.clock, 0.3)
+        self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
+        loop = self.run_stint(community, blackbird_coaxis.STAGE_SECOND)
+        self.assertEqual(self.inputs(loop), ["tap", "tap", "gold_skill", "hold", "tap"])
+        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 1.03)
+        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "hold"][0], 0.8)
+        self.assertEqual(loop.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
+    def test_bilibili_stints_alternate_a4_queue_and_a5_skill_heavy(self):
+        bilibili = blackbird_coaxis.SCHEME_BILIBILI
+        opened = self.run_stint(bilibili, blackbird_coaxis.STAGE_OPENED)
+        self.assertEqual(self.inputs(opened), [])
+        self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
+        first = self.run_stint(bilibili, blackbird_coaxis.STAGE_FIRST)
+        self.assertEqual(set(self.inputs(first)), {"tap"})
+        self.assertAlmostEqual(first.clock, 0.4)
+        self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
+        second = self.run_stint(bilibili, blackbird_coaxis.STAGE_SECOND)
+        self.assertEqual(self.inputs(second), ["tap", "gold_skill", "hold"])
+        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.78)
+        self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
+    def test_outside_the_witch_form_overlap_yields_without_input(self):
+        char = self.run_stint(blackbird_coaxis.SCHEME_BILIBILI, None)
+        self.assertEqual(self.inputs(char), [])
+        self.assertIsNone(char.witch_axis_stage)
+
+    def test_skill_test_mode_keeps_the_attacks_but_not_the_enhanced_skill(self):
+        char = self.attack_char(blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND)
+        char.lw_skills_disabled_for_test = lambda: True
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assertEqual(self.inputs(char), ["tap", "hold"])
+
+    def test_dodge_during_charge_releases_input_and_restarts_the_string(self):
+        char = self.attack_char(
+            blackbird_coaxis.SCHEME_COMMUNITY, blackbird_coaxis.STAGE_SECOND, dodge_times=(1.5,)
+        )
         self.assertFalse(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertIsNone(char._heavy_started_at)
         self.assertFalse(coaxis_handoff_pending(char))
-        self.assertLess(char.clock, 1.0)
+        self.assertEqual(self.inputs(char)[-1], "hold")  # no stale queued normal
+        self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
     def test_manual_stop_during_charge_releases_input(self):
-        char = self.attack_char()
+        char = self.attack_char(blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND)
         original_sleep = char.sleep
 
         def stop_in_charge(duration):
@@ -425,6 +492,86 @@ class TestBlackbirdOverlap(unittest.TestCase):
             blackbird_coaxis.perform_blackbird_axis(char, None)
         self.assertIsNone(char._heavy_started_at)
         self.assertFalse(coaxis_handoff_pending(char))
+
+    def witch_team(self, stage=blackbird_coaxis.STAGE_FIRST):
+        """Blackbird on field with overlap on, in a Witch form or about to open one."""
+
+        team = blackbird_team()
+        team.blackbird._lw_config()[MODE] = MODE_ZANKOU_OPENING_WITCH
+        team.zankou.lw_stored_flame = True
+        team.blackbird.opening_turn_complete = True
+        team.blackbird.dark_star_opened = True
+        team.blackbird.is_cycle_full = lambda: False
+        team.blackbird.in_ult = stage is not None
+        team.blackbird.witch_axis_stage = stage
+        team.blackbird.round_start = _Clock.now  # the round started while she was off field
+        team.put_on_field(team.blackbird)
+        casts = []
+        blackbird = team.blackbird
+
+        def click_ultimate():
+            casts.append("Q2" if blackbird.in_ult else "Q1")
+            team.state["ult"] = not blackbird.in_ult  # Q2 puts the ultimate on cooldown
+            return True
+
+        blackbird.click_ultimate = click_ultimate
+        blackbird.click_skill = lambda **_: casts.append("E") or True
+        blackbird.perform_in_ult = lambda *_: casts.append("enhanced E stand")
+        return team, casts
+
+    def test_witch_q1_starts_overlap_stints_instead_of_standing_on_field(self):
+        team, casts = self.witch_team(stage=None)
+        self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(team.blackbird)
+        self.assertEqual(casts, ["E", "Q1"])
+        self.assertTrue(team.blackbird.in_ult)
+        self.assertEqual(team.blackbird.witch_axis_stage, blackbird_coaxis.STAGE_OPENED)
+
+    def test_witch_stints_keep_q2_until_the_form_is_about_to_run_out(self):
+        team, casts = self.witch_team()
+        team.state["main_ult"] = False
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True) as run:
+            _run_entry(team.blackbird)
+        run.assert_called_once()
+        self.assertEqual(casts, [])
+        self.assertTrue(team.blackbird.in_ult)
+
+        team.blackbird.witch_field_used = (
+            team.blackbird.ULT_DURATION - team.blackbird.ULT_RETURN_LEAD_TIME
+        )
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(team.blackbird)
+        self.assertEqual(casts[0], "Q2")
+        self.assertFalse(team.blackbird.in_ult)
+        self.assertIsNone(team.blackbird.witch_axis_stage)
+
+    def test_dark_star_round_closes_the_witch_form_with_q2_before_e(self):
+        team, casts = self.witch_team()
+        self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(team.blackbird)
+        self.assertEqual(casts, ["Q2", "E"])
+        self.assertIsNone(team.blackbird.witch_axis_stage)
+        self.assertTrue(team.blackbird.stint_opens_dark_star)
+
+    def test_witch_time_only_counts_on_field_and_survives_reload(self):
+        team, _ = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        blackbird.in_ult = True
+        blackbird.start_witch_axis()
+        _Clock.now += 3.0
+        blackbird.switch_out()
+        self.assertAlmostEqual(blackbird.witch_field_used, 3.0)
+        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        _Clock.now += 20.0  # off field: the Witch form is paused
+        self.assertFalse(blackbird.witch_q2_due())
+        state = blackbird.lw_export_combat_state()
+        blackbird.on_combat_end(team.task.chars)
+        self.assertIsNone(blackbird.witch_axis_stage)
+        blackbird.lw_import_combat_state(state)
+        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        self.assertAlmostEqual(blackbird.witch_field_used, 3.0)
 
     def test_entry_wait_and_finished_handoff_do_not_inject_normals(self):
         team = blackbird_team()

@@ -487,6 +487,23 @@ ruff未安装; 未操作真实游戏窗口, 上述人工验收行及账本保持
 `unittest tests.TestCoaxisParticipants tests.TestBlackbirdSubDps tests.TestRequiemCombatConfigTask tests.TestConfigGroup`
 共 125 项通过。未操作真实游戏窗口, 保留实机验收 open。
 
+## 黑羽魔女形态分段合轴 (2026-10-16)
+
+复核已导入的工坊原稿 `安残黑早合轴方案_Type-C_1.0.0/blackbird_type-c.py` 后确认:
+CA-03 的“普攻 → 长按 → 预输入”只摘取了原稿时间参数, 丢掉了开大后跨站场的分段动作;
+且合轴开启时魔女打法 Q1 后仍站场平A到强化E才离场, 与合轴冲突。
+原稿环合等待确为 .2 秒, 上一节“.2 秒不能归因于社区默认”的结论有误, 默认值仍保持 1.3 秒。
+本节以 CA-07~CA-09 取代 CA-03 的动作轨迹预期, CA-04 的窗口保护仅对魔女形态回场生效。
+旧键“黑羽合轴普攻时长/长按时长/重击后普攻等待”退役, 由框架加载时移除。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CA-07 | 魔女打法, 黑羽合轴开启, 黑羽入场放 Q1 | Q1 后不执行站场平A等强化E, 开始魔女形态分段; 关闭合轴时保持原站场行为 | `test_witch_q1_starts_overlap_stints_instead_of_standing_on_field`, `test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening` 合轴开/关分支 | 开大后 3 次观察 Q1 后很快离场, 不再打满 5 段平A放强化E | 自动通过, 实机 open |
+| CA-08 | 魔女形态内回场, 社区版/b站版切换, 声音闪避, 手动停止, 技能测试模式 | 社区版: Q1 站场补 1 次普攻, 随后 A1-A3, 之后每次 A→A→强化E→重击→预输入; b站版: A1-A3 并预输入 A4 与 A5→强化E→重击交替; 每段完成交还调度; 闪避中止并从 A1-A3 重来; 停止释放长按; 测试模式不放强化E | `test_community_stints_follow_the_workshop_script`, `test_bilibili_stints_alternate_a4_queue_and_a5_skill_heavy`, `test_dodge_during_charge_releases_input_and_restarts_the_string`, `test_manual_stop_during_charge_releases_input`, `test_skill_test_mode_keeps_the_attacks_but_not_the_enhanced_skill` | 两版各连续 3 轮观察离场后预输入攻击继续, 回场接段正确; b站版默认时序由社区值推导, 需实机标定 | 自动通过, 实机 open |
+| CA-09 | 魔女形态累计站场接近 11 秒, 或黯星准备轮需要黑羽 E; 无魔女形态时的无资源调度; 队伍重载 | 先 Q2 收尾再按原流程放 E; 离场时间不计魔女时长; 无魔女形态时不参与无资源接棒, 安魂曲/残虹继续两人合轴; 分段进度与已用时长随重载保留, 战斗结束清理 | `test_witch_stints_keep_q2_until_the_form_is_about_to_run_out`, `test_dark_star_round_closes_the_witch_form_with_q2_before_e`, `test_witch_time_only_counts_on_field_and_survives_reload`, `test_three_participants_are_served_by_normal_planner_tie_breaking`, `test_window_allows_normals_without_replaying_qe_or_opening_another_window` | 一次完整魔女形态内 Q2 不丢失; 黯星轮先 Q2 后 E; 未开大时三人轮转不出现黑羽空站场 | 自动通过, 实机 open |
+
+全量 `unittest discover -s tests -p "*.py"` 1263 项通过。未操作真实游戏窗口, 保留实机验收 open。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

@@ -383,10 +383,17 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     self.CONF_COAXIS_ZANKOU_SWITCH_KEY,
                     self.CONF_COAXIS_ZANKOU_SWITCH_DELAY,
                 ]),
-                # [lw] 黑羽: 副C模板的黯星期间不回场时长。
+                # [lw] 黑羽: 合轴设置 / 社区版时序 / b站版时序 / 副C与黯星协作。
                 self.CONF_SECTION_BLACKBIRD: config_group([
-                    *blackbird_coaxis.KEYS, *blackbird.KEYS,
+                    *blackbird_coaxis.GROUPS, blackbird.GROUP,
                 ]),
+                **{
+                    group: config_group(keys)
+                    for group, keys in blackbird_coaxis.GROUPS.items()
+                },
+                blackbird_coaxis.SCHEME: {
+                    "type": "drop_down", "options": blackbird_coaxis.SCHEMES,
+                },
                 # [lw] 娜娜莉: 超级跳宏(原独立任务"娜娜莉超级跳"合并进来)。
                 self.CONF_SECTION_NANALLY: config_group(nanally.KEYS),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: {
@@ -463,7 +470,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_GROUP_ZANKOU_ATTACK: "合轴中残虹的环合静默等待, 长按/普攻/声音闪避后普攻时长",
                 self.CONF_GROUP_ZANKOU_GOLD_SKILL: "合轴中强化E(黄E)打断, 开局黄E后切辅助",
                 self.CONF_GROUP_COAXIS_KEY_TEST: "按合轴触发键开始/停止的独立按键测试(需开通用里的手动按键总开关)",
-                self.CONF_SECTION_BLACKBIRD: "黑羽合轴动作时序与副C黯星爆发配置; 合轴与环合切人分别判断",
+                self.CONF_SECTION_BLACKBIRD: "黑羽合轴设置, 社区版/b站版合轴时序, 副C与黯星协作",
                 self.CONF_SECTION_NANALLY: "娜娜莉超级跳宏",
                 self.CONF_GROUP_TRIGGER: "侧键4A宏的触发键/触发方式",
                 self.CONF_GROUP_SUPPORT_PREEMPTION: "辅助技能切人以及 Q/E 资源提权开关",
