@@ -686,6 +686,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 return char
         return None
 
+    def lw_portrait_unreliable(self) -> bool:
+        # The Witch form redraws her team portrait (slot score about 0.45 in game logs).
+        return bool(self.in_ult)
+
     def lw_skill_on_cd(self) -> bool:
         return bool(self.task.has_cd("skill"))
 

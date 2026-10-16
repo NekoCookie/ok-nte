@@ -34,6 +34,13 @@ else:
 logger = Logger.get_logger(__name__)
 
 
+def _portrait_unreliable(char) -> bool:
+    """A character state that redraws the team portrait (e.g. Blackbird's Witch form)."""
+
+    check = getattr(char, "lw_portrait_unreliable", None)
+    return callable(check) and check() is True
+
+
 class CombatExtMixin(_TaskProxy):
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
@@ -1194,6 +1201,20 @@ class CombatExtMixin(_TaskProxy):
         log_candidate: bool = False,
     ) -> bool:
         """Keep the roster when an allegedly removed portrait is still visible."""
+
+        changed = [
+            index
+            for index in range(observed_count, self.team_size)
+            if _portrait_unreliable(safe_get(self.chars, index))
+        ]
+        if changed:
+            self._roster_monitor().clear_size()
+            slot_text = ", ".join(str(index + 1) for index in changed)
+            self.log_info(
+                f"team shrink ignored {self.team_size} -> {observed_count}; "
+                f"slot {slot_text} portrait changed by its character state"
+            )
+            return True
 
         try:
             scores = self.lw_dump_char_slot_scores()

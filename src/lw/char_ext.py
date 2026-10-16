@@ -37,6 +37,11 @@ class CharExtMixin(_CharProxy):
 
         return team_ultimates_held(self)
 
+    def lw_portrait_unreliable(self) -> bool:
+        """True while a character state redraws the team portrait; team shrink is ignored."""
+
+        return False
+
     def lw_skill_cooldown_hint(self):
         """返回技能结算使用的标称 CD；未知角色交给 CombatExt 的保守占位。"""
 

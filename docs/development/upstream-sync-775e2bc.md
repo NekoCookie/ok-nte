@@ -551,6 +551,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-17 | 黑羽强化E图标判亮与放出确认 | 白色占比 `>= 0.08` 才算亮(RU 任一白点即亮会在切人时误判); 按后连续 `0.2s` 暗才算放出, 闪暗又亮回则补按 | `test_a_press_that_only_blinks_the_icon_is_pressed_again`, `test_a_faint_icon_below_the_lit_ratio_is_not_pressed`, 两版分段回归 | 日志 “icon 0.xxx” 记录入场/亮起/确认占比; 不再出现 E 亮着却记为已放 | 自动通过, 实机 open |
 | CA-18 | 残虹切回黑羽时强化E图标闪亮一下(实际放不出) | 图标须连续亮 `0.3s` 才算亮, 短闪记日志后忽略; 连点普攻照常 | `test_a_switch_in_flash_of_the_icon_is_not_pressed`, 两版分段与提前亮回归 | 回场不再立刻按E; 日志 “flashed lit for X s” 给出闪烁时长, 用来核对 0.3s 是否够 | 自动通过, 实机 open |
 | CA-19 | 黑羽强化E放出确认 | 优先认技能框冷却(`has_cd`), 读不到冷却才用连续 `0.2s` 变暗 | `test_the_cast_is_confirmed_by_the_cooldown_or_else_a_steady_dark_icon` | 日志 `confirmed by cooldown` 为主; 若总是 `by dark` 说明冷却读不到, 需回看 | 自动通过, 实机 open |
+| CA-20 | 黑羽魔女形态期间队伍减员误判 | 被判移除的槽位角色 `lw_portrait_unreliable()` 为真(黑羽 in_ult)时不认减员 | `test_a_redrawn_portrait_state_rejects_the_shrink` | 实机曾因头像分0.42-0.48判 2->1, 丢掉黑羽和魔女状态, 回来后把 Q2 当 Q1 按, 表现为 Q1 后一直站场到 Q2; 修后日志 “portrait changed by its character state” | 自动通过, 实机 open |
 
 ## 完成门禁
 
