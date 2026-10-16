@@ -11,9 +11,15 @@ from unittest import mock
 from ok import TaskDisabledException
 
 from src.combat.BaseCombatTask import BaseCombatTask
-from src.combat.planner import ActionTag, CombatPlanner, FieldPreference
+from src.combat.planner import ActionSlot, ActionTag, CombatPlanner, ExpectedEntry, FieldPreference
 from src.lw import blackbird_coaxis
-from src.lw.blackbird_sub_dps import Step
+from src.lw.blackbird_sub_dps import (
+    MODE,
+    MODE_ZANKOU_OPENING,
+    MODE_ZANKOU_OPENING_WITCH,
+    SAKIRI_CHARGE,
+    Step,
+)
 from src.lw.coaxis import (
     BLACKBIRD_SUB_DPS_IMPL_ID,
     REQUIEM_IMPL_ID,
@@ -232,30 +238,112 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(team.blackbird.lw_can_switch_in())
 
     def test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening(self):
-        for enabled, main_ult in itertools.product((False, True), repeat=2):
-            with self.subTest(coaxis=enabled, main_ult=main_ult):
+        for enabled, main_ult, mode in itertools.product(
+            (False, True), (False, True), (MODE_ZANKOU_OPENING, MODE_ZANKOU_OPENING_WITCH)
+        ):
+            with self.subTest(coaxis=enabled, main_ult=main_ult, mode=mode):
+                _Clock.now = 100.0
                 team = blackbird_team(enabled=enabled)
+                team.blackbird._lw_config().update({SAKIRI_CHARGE: 3.0, MODE: mode})
                 team.state["main_ult"] = main_ult
                 team.zankou.lw_stored_flame = True
                 team.sakiri.last_ultimate_time = -1
+                team.put_on_field(team.requiem)
+                self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
+                # Ring entry and G retries take longer than the configured charge budget.
+                _Clock.now += 5.0
                 team.blackbird.lw_on_element_reaction(team.requiem)
                 self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
                 team.put_on_field(team.blackbird)
                 casts = []
                 team.blackbird.click_ultimate = lambda: casts.append("Q") or True
                 team.blackbird.click_skill = lambda **_: casts.append("E") or True
+                team.blackbird.is_cycle_full = lambda: False
+                team.blackbird.perform_in_ult = lambda *_: casts.append("enhanced E")
                 with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
                     _run_entry(team.blackbird)
                 self.assertEqual(casts, [])
-                team.put_on_field(team.sakiri)
-                team.sakiri.last_ultimate_time = _Clock.now
+                sakiri = team.sakiri
+                sakiri.index = 3
+                sakiri.last_perform, sakiri.last_switch_time = 0, -1
+                sakiri.team_has_main_dps = lambda: True
+                sakiri.lw_skills_disabled_for_test = lambda: False
+                sakiri.needs_resource_probe = lambda: False
+                sakiri.recently_used_resource = lambda: False
+                sakiri.skill_available = lambda: False
+                sakiri.ultimate_available = lambda: sakiri.last_ultimate_time < 0
+                sakiri.update_resource_after_perform = mock.Mock()
+
+                def sakiri_q():
+                    casts.append("Sakiri Q")
+                    sakiri.last_ultimate_time = _Clock.now
+                    return True
+
+                sakiri.click_ultimate = sakiri_q
+                planner = CombatPlanner(team.task)
+                planner.reset(team.task.chars)
+                self.assertIs(planner.decide_switch(team.blackbird).target, sakiri)
+                team.put_on_field(sakiri)
+                _run_entry(sakiri)
                 self.assertTrue(team.blackbird.lw_can_switch_in())
                 self.assertTrue(team.blackbird.combat_plan(None).claims)
                 team.put_on_field(team.blackbird)
                 with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
                     _run_entry(team.blackbird)
-                self.assertEqual(casts, ["Q", "Q", "E"])
+                expected = (
+                    ["Sakiri Q", "E", "Q", "enhanced E"]
+                    if mode == MODE_ZANKOU_OPENING_WITCH
+                    else ["Sakiri Q", "Q", "Q", "E"]
+                )
+                self.assertEqual(casts, expected)
                 self.assertTrue(team.blackbird.opening_turn_complete)
+
+    def test_expected_blackbird_resources_cannot_bypass_sakiri_setup(self):
+        for slot in (ActionSlot.ULTIMATE, ActionSlot.SKILL):
+            with self.subTest(slot=slot):
+                _Clock.now = 100.0
+                team = blackbird_team()
+                team.zankou.lw_stored_flame = True
+                team.sakiri.last_ultimate_time = -1
+                team.put_on_field(team.blackbird)
+                casts = []
+                team.blackbird.click_ultimate = lambda: casts.append("Q") or True
+                team.blackbird.click_skill = lambda **_: casts.append("E") or True
+                planner = CombatPlanner(team.task)
+                planner.reset(team.task.chars)
+                planner.expect_entry_action(team.blackbird, ExpectedEntry(slot=slot))
+                planner.perform_entry_expected_action(team.blackbird)
+                planner.perform_current_char(team.blackbird)
+                self.assertEqual(casts, [])
+                self.assertFalse(team.blackbird.opening_turn_complete)
+
+    def test_delayed_ring_keeps_requiem_ultimate_blocked_before_sakiri_q(self):
+        _Clock.now = 100.0
+        team = blackbird_team()
+        team.blackbird._lw_config()[SAKIRI_CHARGE] = 3.0
+        team.zankou.lw_stored_flame = True
+        team.sakiri.last_ultimate_time = -1
+        requiem = make_requiem(FakeClock(), skill_available=False)
+        requiem.task, requiem.impl_id, requiem.index = team.task, IDS[0], 0
+        requiem.is_dead, requiem.has_intro = False, False
+        requiem.last_perform, requiem.last_switch_time = 0, -1
+        requiem.ultimate_available.return_value = True
+        team.task.chars[team.task.chars.index(team.requiem)] = requiem
+        team.put_on_field(requiem)
+        self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
+        _Clock.now += 5.0
+        team.blackbird.lw_on_element_reaction(requiem)
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        planner.expect_entry_action(requiem, ExpectedEntry(slot=ActionSlot.ULTIMATE))
+        planner.perform_entry_expected_action(requiem)
+        planner.perform_current_char(requiem)
+        requiem.click_ultimate.assert_not_called()
+        team.sakiri.last_ultimate_time = _Clock.now
+        team.blackbird.opening_turn_complete = True
+        planner.expect_entry_action(requiem, ExpectedEntry(slot=ActionSlot.ULTIMATE))
+        planner.perform_entry_expected_action(requiem)
+        requiem.click_ultimate.assert_called_once()
 
     def test_first_blackbird_setup_state_survives_team_reload_and_resets_after_combat(self):
         team = blackbird_team()

@@ -96,8 +96,8 @@ def configure_blackbird_sub_dps(task):
             "超时放开主C大招和切人限制, 按普通逻辑打"
         ),
         SAKIRI_CHARGE: (
-            "主C大招就绪而早雾buff已过时, 早雾上场放Q; Q没好就留场平A+E攒, 最多这么久, "
-            "超时不等早雾"
+            "早雾buff不足时先上场放Q; Q没好才从实际开始攒能计时, 最多这么久; "
+            "环合、中转和G等待不消耗攒能时长, 总准备超时仍放行"
         ),
         ZANKOU_FLAME: (
             "开=残虹大招前先让残虹环合安魂曲(浊燃)拿蓄焰(2觉/4觉增伤); 没有2觉就关"
@@ -284,15 +284,23 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     def combat_plan(self, context):
         coaxis_enabled = bool(coordinated_axis_partners(self, context))
-        coaxis_window = coaxis_enabled and self.dark_star_step() is Step.WINDOW
+
+        def resource_turn_allowed(_):
+            step = self.dark_star_step()
+            return (
+                not self.lw_skills_disabled_for_test()
+                and step not in (Step.FLAME, Step.SAKIRI)
+                and not (coaxis_enabled and step is Step.WINDOW)
+            )
+
         ultimate = self.click_ultimate_action(
-            can_execute=lambda _: not self.lw_skills_disabled_for_test() and not coaxis_window,
+            can_execute=resource_turn_allowed,
         )
         # Unlike RU, a full cycle does not hold E back: E also marks the target, and the
         # full cycle swaps to the reaction teammate either way.
         skill = self.click_skill_action(
             add_tags=Planner.ActionTag.HIGH_PRIORITY,
-            can_execute=lambda _: not self.lw_skills_disabled_for_test() and not coaxis_window,
+            can_execute=resource_turn_allowed,
         )
         relay = self.planner_action(
             tags={Planner.ActionTag.LEGACY_COMBO},
@@ -303,7 +311,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             priority_ready=lambda _: False,
         )
         claims = []
-        if self.skill_available() and not self.lw_skills_disabled_for_test() and not coaxis_window:
+        if self.skill_available() and resource_turn_allowed(context):
             claims.append(FieldClaim.normal(reason="sub dps dark star cycle"))
         coaxis = self.planner_action(
             tags={Planner.ActionTag.DAMAGE, Planner.ActionTag.FIELD_TIME},
@@ -512,15 +520,24 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
             return Step.FLAME
         if self._sakiri_buff_short():
-            if self.sakiri_wait_start < 0:
-                self.sakiri_wait_start = self._stamp()
-            if self._elapsed(self.sakiri_wait_start) < config_seconds(config, SAKIRI_CHARGE):
+            if self.sakiri_wait_start < 0 or self._elapsed(
+                self.sakiri_wait_start
+            ) < config_seconds(config, SAKIRI_CHARGE):
                 return Step.SAKIRI
         else:
             self.sakiri_wait_start = -1.0
         if in_window and self.opening_turn_complete:
             return Step.WINDOW
         return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
+
+    def start_sakiri_charge(self, sakiri) -> None:
+        """Start the charge budget only when Sakiri actually starts charging on field."""
+        if (
+            sakiri is self.team_sakiri()
+            and sakiri.is_current_char
+            and self.sakiri_wait_start < 0
+        ):
+            self.sakiri_wait_start = self._stamp()
 
     def _sakiri_buff_short(self) -> bool:
         """Whether Sakiri's ATK buff would be gone before the ultimates go out."""
@@ -620,6 +637,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     _COMBAT_STATE_FIELDS = (
         "left_field_time",
         "round_start",
+        "sakiri_wait_start",
         "dark_star_opened",
         "in_ult",
         "opening_turn_complete",

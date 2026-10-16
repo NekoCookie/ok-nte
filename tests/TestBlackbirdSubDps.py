@@ -302,7 +302,31 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         _Clock.now += 30.0
 
         self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
+        self.team.sakiri.continues_normal_attack = mock.Mock()
+        self.team.sakiri._charge_ultimate()
         _Clock.now += DEFAULTS[SAKIRI_CHARGE] + 0.1
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+
+    def test_sakiri_only_spends_the_charge_budget_after_charge_input(self):
+        self.blackbird._lw_config = lambda: {SAKIRI_CHARGE: 3.0}
+        self.team.zankou.lw_stored_flame = True
+        self.team.sakiri.last_ultimate_time = -1
+        self.team.put_on_field(self.team.requiem)
+        self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
+        _Clock.now += 5.0
+        self.blackbird.lw_on_element_reaction(self.team.requiem)
+        self.team.put_on_field(self.blackbird)
+        self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
+        self.team.put_on_field(self.team.sakiri)
+        self.team.sakiri.continues_normal_attack = mock.Mock()
+        self.team.sakiri._charge_ultimate()
+        _Clock.now += 2.9
+        self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
+        self.team.sakiri._charge_ultimate()
+        state = self.blackbird.lw_export_combat_state()
+        self.blackbird.reset_state()
+        self.blackbird.lw_import_combat_state(state)
+        _Clock.now += 0.2
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
 
     def test_flame_comes_before_sakiri(self):

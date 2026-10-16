@@ -394,6 +394,37 @@ G 的返回值仍仅表示已尝试, 不代表游戏生效。
 修改的 10 个 Python 文件 `py_compile` 与 `git diff --check` 通过。
 ruff 未安装, 未运行; 未操作真实游戏窗口, 上述人工验收行及账本保持 `open`。
 
+## 早雾攒能预算起点修正 (2026-10-16)
+
+本次现场推翻了 CE-03 对完整开局时序的自动验证充分性:
+用户两场测试仍观察到黑羽先开 Q, 第一场随后安魂曲 Q, 最后才早雾 Q。
+配置的早雾攒能上限为 3 秒, 原计时在早雾尚未上场时由阶段查询启动,
+被残虹黄 E、安魂曲环合入场和 G 重试消耗。此前只测了没有前置耗时的阶段转换,
+未覆盖较短预算和魔女打法, 不能作为该现场的通过证据。
+当前基线不变, 现场日志和配置不进入 Git, CE-03 实机保持 open。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CE-04 | 早雾无本轮增益, 攒能上限 3 秒, 前置环合/G 等待 5 秒 | 黑羽仅中转, planner 下一次调度选择早雾; 早雾先 Q, 再执行黑羽 Q1Q2E 或 E+魔女强化E; 安魂曲 Q 在早雾增益前不允许执行 | 延迟场景的 `test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening`, 覆盖黑羽合轴开/关、主C大招就绪/未就绪、两种打法共 8 组合; 旧代码 8 组合均失败; `test_delayed_ring_keeps_requiem_ultimate_blocked_before_sakiri_q` | 相同 3 秒配置下连续 3 次开局, 环合后先早雾 Q, 再黑羽资源动作、主C Q; 未实际操作游戏, 待验证 | 自动通过, 实机 open |
+| CE-05 | 早雾 Q 未就绪并实际开始攒能, 重复攒能或战斗内重载 | 预算从第一次攒能动作执行开始; 重复动作和重载不重置预算; 超时放行, 总准备上限继续生效; 黑羽入场优先 Q/E 仍不能绕过准备阶段 | `test_sakiri_only_spends_the_charge_budget_after_charge_input`, `test_sakiri_charge_is_capped`, `test_round_setup_is_capped`, `test_expected_blackbird_resources_cannot_bypass_sakiri_setup` | 上场前超过 3 秒仍先尝试早雾 Q; 真正攒能到配置上限后退出, 无无限等待; 实机待验证 | 自动通过, 实机 open |
+
+契约: 黑羽的阶段查询不再写入早雾攒能起点;
+早雾 `_charge_ultimate()` 在实际普攻前通过 LW 的 `start_sakiri_charge()` 开始预算,
+返回 `True` 及原普攻副作用不变。`sakiri_wait_start` 加入战斗内导出/恢复字段,
+与已有 round_start 共用墙钟及扣冻结口径。黑羽 Q/E 使用实时 `can_execute` 检查,
+原有超时回退保留, 不修改 planner 公开 API 或用户配置值。
+
+G 时序仅记录证据, 本次不调整: 当前是等满配置的 1.30 秒后识别并尝试输入,
+300ms 为按后确认等待。现场两场首次 G 分别在确认切入约 1.90 秒、1.45 秒后,
+第一场第三次补按后图标确认变化, 第二场三次后仍未确认。
+这不足以区分按键未接受和图标延迟, 也不能证明 1.30 秒是 G 的最早可输入时机。
+提前识别与输入许可是不同问题, 后续提速需要单独的真实窗口验证。
+
+角色/合轴/planner/session 专项 317 项通过;
+全量 `unittest discover -s tests -p "*.py" --top-level-directory .` 共 1251 项通过。
+修改的 4 个 Python 文件 `py_compile` 与 `git diff --check` 通过。
+ruff 未安装, 未运行; 本次未操作真实游戏窗口, 以上人工验收行及账本保持 `open`。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。
