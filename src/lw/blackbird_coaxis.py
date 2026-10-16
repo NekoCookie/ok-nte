@@ -147,6 +147,13 @@ DESCRIPTIONS = {
 
 SKILL_POLL_INTERVAL = 0.05
 SKILL_CONFIRM_TIMEOUT = 0.35
+# The icon must stay dark this long after the press: a switch-in effect or the press
+# feedback dims it for a frame without casting.
+SKILL_CONFIRM_STABLE = 0.2
+# White share of the skill box. Two in-game shots: locked 0%, lit 17.8%. RU's check counts
+# any white pixel, which flickers on switch-in; this threshold is between the two shots,
+# not a calibrated value.
+SKILL_LIT_RATIO = 0.08
 SKILL_INPUT_ATTEMPTS = 3
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
@@ -349,11 +356,34 @@ def _lit_during_normals(char) -> bool:
     return not char.lw_skills_disabled_for_test() and _enhanced_skill_lit(char)
 
 
-def _enhanced_skill_lit(char) -> bool:
+def _skill_icon_ratio(char) -> float:
     next_frame = getattr(getattr(char, "task", None), "next_frame", None)
     if callable(next_frame):
         next_frame()
-    return bool(char.skill_available())
+    return float(char.lw_skill_icon_ratio())
+
+
+def _enhanced_skill_lit(char) -> bool:
+    return _skill_icon_ratio(char) >= SKILL_LIT_RATIO
+
+
+def _skill_stays_dark(char) -> float | None:
+    """After an E input: the dark icon ratio once it stays dark SKILL_CONFIRM_STABLE, else
+    None when it is still (or again) lit at the end of the confirmation window."""
+
+    deadline = char.now() + SKILL_CONFIRM_TIMEOUT + SKILL_CONFIRM_STABLE
+    dark_since = None
+    while char.now() < deadline:
+        char.sleep(SKILL_POLL_INTERVAL)
+        ratio = _skill_icon_ratio(char)
+        if ratio >= SKILL_LIT_RATIO:
+            dark_since = None
+            continue
+        if dark_since is None:
+            dark_since = char.now()
+        if char.now() - dark_since >= SKILL_CONFIRM_STABLE - 1e-9:
+            return ratio
+    return None
 
 
 def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog) -> str:
@@ -385,15 +415,19 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog) -> str:
         char.sleep(SKILL_POLL_INTERVAL)
         if last_sound_dodge_time(char) != dodge_at:
             return SKILL_DODGED
-    char.logger.info(f"blackbird enhanced skill lit after {char.now() - start:.2f}s; casting")
+    char.logger.info(
+        f"blackbird enhanced skill lit after {char.now() - start:.2f}s "
+        f"(icon {_skill_icon_ratio(char):.3f}); casting"
+    )
     for attempt in range(1, SKILL_INPUT_ATTEMPTS + 1):
         char.send_skill_key(down_time=0.05, action_name=f"blackbird_enhanced_skill_{attempt}")
-        confirm_by = char.now() + SKILL_CONFIRM_TIMEOUT
-        while char.now() < confirm_by:
-            char.sleep(SKILL_POLL_INTERVAL)
-            if not _enhanced_skill_lit(char):
-                char.logger.info(f"blackbird enhanced skill confirmed, input {attempt}")
-                return outcome(SKILL_CAST)
+        ratio = _skill_stays_dark(char)
+        if ratio is not None:
+            char.logger.info(
+                f"blackbird enhanced skill confirmed, input {attempt} (icon {ratio:.3f})"
+            )
+            return outcome(SKILL_CAST)
+        char.logger.info(f"blackbird enhanced skill icon still lit after input {attempt}")
     char.logger.info("blackbird enhanced skill icon stayed lit; skipping the heavy")
     return outcome(SKILL_MISSED)
 
@@ -410,8 +444,7 @@ def perform_blackbird_axis(char, context):
     inputs, next_stage = stage_inputs(char, stage)
     label = f"{scheme(char)} witch stage {stage}"
     if inputs:
-        icon = "lit" if _enhanced_skill_lit(char) else "dark"
-        label = f"{label}, enhanced skill icon {icon} at entry"
+        label = f"{label}, enhanced skill icon {_skill_icon_ratio(char):.3f} at entry"
     intact, tail_stage = _run_inputs(char, inputs, last_sound_dodge_time(char), label=label)
     if not intact:
         # The dodge broke the attack string; the next stint starts it over.

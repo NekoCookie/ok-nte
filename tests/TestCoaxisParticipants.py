@@ -400,9 +400,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIs(team.blackbird.dark_star_step(), Step.IDLE)
         self.assertEqual(team.blackbird.left_field_time, 98)
 
-    def attack_char(self, scheme, stage, dodge_times=(), unlock_taps=1, presses_needed=1):
+    def attack_char(
+        self, scheme, stage, dodge_times=(), unlock_taps=1, presses_needed=1, blink=0.0,
+    ):
         """The enhanced E icon lights 0.3s after the ``unlock_taps``-th normal (A5 landing)
-        and goes out after ``presses_needed`` E inputs."""
+        and goes out after ``presses_needed`` E inputs; an E input that does not cast still
+        dims it for ``blink`` seconds (press feedback)."""
 
         config_task = make_config_task(**{
             KEYS[2]: True, blackbird_coaxis.SCHEME: scheme,
@@ -414,26 +417,30 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.lw_skills_disabled_for_test = lambda: False
         char.witch_axis_stage = stage
         char.task.chars = [char, SimpleNamespace(impl_id=IDS[1], is_dead=False)]
-        icon = {"taps": [], "presses": 0}
+        icon = {"taps": [], "presses": 0, "pressed_at": None}
 
         def normal_attack():
             icon["taps"].append(char.clock)
             char.events.append(("tap", char.clock))
 
-        def skill_available():
+        def skill_icon_ratio():
             taps = icon["taps"]
-            return (
+            pressed_at = icon["pressed_at"]
+            lit = (
                 len(taps) >= unlock_taps
                 and char.clock >= taps[unlock_taps - 1] + 0.3 - 1e-9
                 and icon["presses"] < presses_needed
+                and (pressed_at is None or char.clock >= pressed_at + blink - 1e-9)
             )
+            return 0.178 if lit else 0.0
 
         def send_skill_key(**_kwargs):
             icon["presses"] += 1
+            icon["pressed_at"] = char.clock
             char.events.append(("gold_skill", char.clock))
 
         char.normal_attack = normal_attack
-        char.skill_available = skill_available
+        char.lw_skill_icon_ratio = skill_icon_ratio
         char.send_skill_key = send_skill_key
         return char
 
@@ -544,7 +551,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 blackbird = team.blackbird
                 blackbird._lw_config()[blackbird_coaxis.SCHEME] = scheme
                 blackbird.normal_attack = mock.Mock()
-                blackbird.skill_available = lambda: False
+                blackbird.lw_skill_icon_ratio = lambda: 0.0
                 team.task.add_freeze_duration = mock.Mock()
                 blackbird.witch_q1_pending = True
                 q1_pressed = _Clock.now
@@ -619,6 +626,21 @@ class TestBlackbirdOverlap(unittest.TestCase):
         )
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assert_clicked_until_skill(char, ["gold_skill"] * 3)
+
+    def test_a_press_that_only_blinks_the_icon_is_pressed_again(self):
+        # The first E lands during the switch-in and only dims the icon for 0.1s.
+        char = self.attack_char(
+            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND,
+            presses_needed=2, blink=0.1,
+        )
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assert_clicked_until_skill(char, ["gold_skill", "gold_skill", "hold"])
+
+    def test_a_faint_icon_below_the_lit_ratio_is_not_pressed(self):
+        char = self.attack_char(blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND)
+        char.lw_skill_icon_ratio = lambda: 0.01  # a few white pixels from a switch-in effect
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assert_clicked_until_skill(char, [])
 
     def test_enhanced_skill_is_pressed_again_until_the_icon_goes_out(self):
         char = self.attack_char(

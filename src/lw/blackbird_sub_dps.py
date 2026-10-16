@@ -35,6 +35,7 @@ import time
 from dataclasses import replace
 from enum import Enum
 
+from src import text_white_color
 from src.char.Blackbird import Blackbird
 from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.lw import blackbird_coaxis
@@ -684,6 +685,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if char is not None and getattr(char, "is_current_char", False):
                 return char
         return None
+
+    def lw_skill_icon_ratio(self) -> float:
+        """White share of the skill box, 0 while it shows a cooldown number."""
+
+        task = self.task
+        if task.has_cd("skill"):
+            return 0.0
+        return task.calculate_color_percentage(text_white_color, task.get_box_by_name("box_skill"))
 
     @staticmethod
     def _stamp() -> float:
