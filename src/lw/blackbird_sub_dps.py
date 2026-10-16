@@ -431,7 +431,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.witch_stint_start = self._stamp()
                 if not self.witch_q2_wanted():
                     yield coaxis
-                    return
+                    if not self.witch_q2_right_after_heavy():
+                        return
+                    # User: Q2 due once the heavy is done goes out now, not after a round trip.
+                    clear_coaxis_handoff(self)
+                    self.logger.info("blackbird stays on field for Q2 right after the heavy")
                 opens_dark_star = self.dark_star_step() is Step.OPEN
                 self.logger.info(
                     f"blackbird witch Q2 after {self.witch_field_time():.2f}s on field and "
@@ -689,6 +693,20 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if rounds > 0 and getattr(self, "witch_heavy_rounds", 0) >= rounds:
             return True
         return self.witch_field_time() >= self.witch_q2_at()
+
+    def witch_q2_right_after_heavy(self) -> bool:
+        """The stint just ended on a heavy (no A4 queued) and Q2 is due: cast it on the spot.
+
+        Not when that heavy handed the field to a locked route (Dark Star with Requiem).
+        """
+
+        if not self.is_current_char or self.witch_axis_stage != blackbird_coaxis.STAGE_FIRST:
+            return False
+        planner = getattr(self.task, "combat_planner", None)
+        has_route = getattr(planner, "has_strict_route", None)
+        if callable(has_route) and has_route(self):
+            return False
+        return self.witch_q2_due()
 
     def witch_q2_wanted(self) -> bool:
         """Q2 before the Witch form runs out, or ahead of the E that opens Dark Star."""

@@ -848,6 +848,38 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(casts[0], "Q2")
         self.assertEqual(blackbird.witch_heavy_rounds, 0)
 
+    def test_q2_goes_on_the_spot_once_the_due_heavy_is_done(self):
+        # User: after the second enhanced E -> heavy, Q2 right away, no round trip.
+        team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        team.state["main_ult"] = False
+        blackbird = team.blackbird
+        blackbird.witch_field_used = 0.0
+        blackbird.witch_heavy_rounds = 1
+
+        def heavy_stint(char, _context):
+            char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+            char.witch_heavy_rounds += 1
+            return True
+
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", heavy_stint):
+            _run_entry(blackbird)
+        self.assertEqual(casts[0], "Q2")
+
+    def test_a_queued_a4_never_takes_the_on_the_spot_q2(self):
+        team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_FIRST)
+        team.state["main_ult"] = False
+        blackbird = team.blackbird
+        blackbird.witch_field_used = 0.0
+
+        def a4_stint(char, _context):
+            char.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+            return True
+
+        blackbird.witch_heavy_rounds = 1  # not due on entry
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", a4_stint):
+            _run_entry(blackbird)
+        self.assertEqual(casts, [])
+
     def test_q2_rounds_zero_leaves_only_the_lead(self):
         team, _ = self.witch_team()
         blackbird = team.blackbird
