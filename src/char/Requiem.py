@@ -201,6 +201,13 @@ class Requiem(RequiemActionsMixin, MainDps):
         # 安魂曲一律走 lw 双4a 的 planner 计划(含G检测), 不再降级到 RU 安魂曲(Lacrimosa)。
         return self._lw_combat_plan(context)
 
+    def perform_intro(self):
+        self._g_intro_perform = None
+        if self.has_intro and dark_star_relay(self):
+            self.lw_perform_relay_intro_g()
+            return
+        super().perform_intro()
+
     def _lw_combat_plan(self, context):
         """安魂曲双4a planner 计划: 大招/真技能/免费技/双4a combo/
         窗口外续打 各是独立声明动作, execute 复用现有方法(combo 时序、cast_real_skill、续打状态机
@@ -518,6 +525,8 @@ class Requiem(RequiemActionsMixin, MainDps):
 
     def _maybe_trigger_g_skill(self):
         """[lw] Attempt a ready G and confirm its icon before leaving this entry."""
+        if getattr(self, "_g_intro_perform", None) == getattr(self, "last_perform", -1):
+            return self._g_intro_attempted
         return trigger_ready_g(self)
 
     def engage_attack_duration(self):

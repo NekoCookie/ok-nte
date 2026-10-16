@@ -489,6 +489,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 current_char.last_outro_time = time.time()
         switch_to.is_current_char = True
         switch_to.has_intro = has_intro
+        switch_to.lw_entry_started_at = time.time()  # [lw] Confirmed entry clock for timed input.
 
     def _switch_to_char(
         self,

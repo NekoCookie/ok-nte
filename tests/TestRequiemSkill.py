@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.char.BaseChar import BaseChar
 from src.char.Requiem import Requiem
+from src.combat.BaseCombatTask import BaseCombatTask
 from src.combat.planner import ActionResult, ActionSlot, CombatPlanner, ExpectedEntry
 from src.lw.requiem_g_skill import MAX_INPUTS, trigger_ready_g
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
@@ -134,8 +135,8 @@ class TestRequiemGInput(unittest.TestCase):
         char.lw_click_skill_with_settlement.assert_not_called()
 
     def test_ring_relay_finishes_silent_intro_before_the_first_g_input(self):
-        for early in (False, True):
-            with self.subTest(early=early):
+        for early, read_cost in ((False, 0.0), (True, 0.0), (False, 0.17), (True, 0.17)):
+            with self.subTest(early=early, read_cost=read_cost):
                 char, clock = self.make_char()
                 char.has_intro = True
                 char.wait_intro = Requiem.wait_intro.__get__(char)
@@ -153,11 +154,24 @@ class TestRequiemGInput(unittest.TestCase):
                 input_times = []
                 char.task.send_key.side_effect = lambda *a, **kw: input_times.append(clock.now)
                 started = clock.now
+                char.task.record_first_engage.side_effect = lambda _: clock.advance(0.28)
+                char.task.next_frame.side_effect = lambda: clock.advance(read_cost)
+                original_plan = char.combat_plan
+
+                def delayed_plan(context):
+                    clock.advance(0.3)
+                    return original_plan(context)
+
+                char.combat_plan = delayed_plan
                 with (
                     mock.patch("src.char.Requiem.time", clock),
                     mock.patch("src.char.BaseChar.time", clock),
+                    mock.patch("src.combat.BaseCombatTask.time", clock),
+                    mock.patch("src.lw.requiem_g_skill.time", clock),
                     mock.patch("src.char.Requiem.dark_star_relay", return_value=True),
                 ):
+                    BaseCombatTask._set_current_char(char.task, None, char, True)
+                    clock.advance(0.09)
                     BaseChar.perform(char)
                 self.assertEqual(len(input_times), 1)
                 self.assertAlmostEqual(input_times[0] - started, 1.3)
@@ -168,6 +182,7 @@ class TestRequiemGInput(unittest.TestCase):
 
         char, _clock = self.make_char()
         char.has_intro = True
+        char._g_icon_confs = lambda: (0.49, 0.95)
         char.wait_intro = Requiem.wait_intro.__get__(char)
         char.sleep.side_effect = TaskDisabledException("stop in ring intro")
         char.switch_next_char = mock.Mock()
@@ -176,6 +191,61 @@ class TestRequiemGInput(unittest.TestCase):
                 BaseChar.perform(char)
         char.task.send_key.assert_not_called()
         char.switch_next_char.assert_not_called()
+
+    def test_timed_g_rechecks_early_icon_before_the_target(self):
+        char, clock = self.make_char()
+        reads = []
+
+        def icon():
+            reads.append(clock.now)
+            return (0.95, 0.49) if len(reads) == 1 or char.task.send_key.called else (0.49, 0.95)
+
+        char._g_icon_confs = icon
+        started = clock.now
+        inputs = []
+        char.task.send_key.side_effect = lambda *a, **kw: inputs.append(clock.now)
+        with mock.patch("src.lw.requiem_g_skill.time", clock):
+            self.assertTrue(trigger_ready_g(char, not_before=started + 1.3))
+        self.assertLess(reads[1] - started, 1.3)
+        self.assertAlmostEqual(inputs[0] - started, 1.3)
+
+    def test_timed_g_drops_ready_icon_if_character_changes_during_wait(self):
+        char, clock = self.make_char()
+        char._g_icon_confs = lambda: (0.49, 0.95)
+
+        def switch_during_wait(duration):
+            clock.advance(duration)
+            char.is_current_char = False
+
+        char.sleep.side_effect = switch_during_wait
+        with mock.patch("src.lw.requiem_g_skill.time", clock):
+            self.assertFalse(trigger_ready_g(char, not_before=clock.now + 1.3))
+        char.task.send_key.assert_not_called()
+
+    def test_late_g_preparation_does_not_wait_another_intro(self):
+        char, clock = self.make_char()
+        char._g_icon_confs = lambda: (
+            (0.95, 0.49) if char.task.send_key.called else (0.49, 0.95)
+        )
+        inputs = []
+        started = clock.now
+        char.task.send_key.side_effect = lambda *a, **kw: inputs.append(clock.now)
+        with mock.patch("src.lw.requiem_g_skill.time", clock):
+            self.assertTrue(trigger_ready_g(char, not_before=started - 0.2))
+        self.assertEqual(inputs, [started])
+
+    def test_disabled_timed_g_preserves_the_entry_wait_without_reading_or_input(self):
+        char, clock = self.make_char()
+        conf = char._jump_task()
+        conf.config[conf.CONF_G_SKILL_ENABLE] = False
+        char._jump_task = lambda: conf
+        char._g_icon_confs = mock.Mock()
+        started = clock.now
+        with mock.patch("src.lw.requiem_g_skill.time", clock):
+            self.assertFalse(trigger_ready_g(char, not_before=started + 1.3))
+        self.assertAlmostEqual(clock.now - started, 1.3)
+        char._g_icon_confs.assert_not_called()
+        char.task.send_key.assert_not_called()
 
     def test_ready_icon_that_never_changes_has_a_finite_input_budget(self):
         char, clock = self.make_char()

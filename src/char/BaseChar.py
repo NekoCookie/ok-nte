@@ -134,6 +134,17 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
         """执行当前角色的主要战斗行动序列。"""
         self.last_perform = time.time()
         self.task.record_first_engage(self)
+        self.perform_intro()
+        self._try_default_arc_click()
+
+        self.task.combat_planner.perform_current_char(self)
+        self.logger.debug(f"set current char false {self.index}")
+        self.task.refresh_cd()
+        self.switch_next_char()
+
+    # [lw] Stable entry extension for role-specific timed actions before planner work.
+    def perform_intro(self):
+        """Execute the entry wait and any permitted early entry action."""
         if self.has_intro:
             self.add_intro_motion_freeze(self.last_perform)
             early_entry_abilities = getattr(
@@ -155,12 +166,6 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
                 self.wait_intro(time_out=remaining_intro)
             else:
                 self.wait_intro()
-        self._try_default_arc_click()
-
-        self.task.combat_planner.perform_current_char(self)
-        self.logger.debug(f"set current char false {self.index}")
-        self.task.refresh_cd()
-        self.switch_next_char()
 
     def _try_default_arc_click(self):
         if not self.planner_handles_arc:
@@ -902,6 +907,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
 
     def reset_state(self):
         """重置角色的战斗相关状态 (如入场技标记)。"""
+        self.lw_entry_started_at = -1.0  # [lw] Do not reuse a previous entry's input clock.
         self.has_intro = False
         self.clear_dead()
         self._ultimate_available = False

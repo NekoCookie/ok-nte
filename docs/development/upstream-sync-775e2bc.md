@@ -443,6 +443,33 @@ ruff 未安装, 未运行; 本次未操作真实游戏窗口, 以上人工验收
 修改的 Python 文件 `py_compile` 与 `git diff --check` 通过。
 ruff 未安装; 未操作真实游戏窗口, 账本保持 `open`。
 
+## 安魂曲中转 G 提前识别与输入目标 (2026-10-16)
+
+承接用户反馈: 1.30 秒应是按键目标, 识别可以提前。
+原先 12:36 场确认切入到首次 G 约 1.90 秒, 其中进入角色流程延迟约 .09 秒,
+中转判定/等待开始约 .28 秒, 一秒等待及其 sleep checks 返回约 1.34 秒,
+最后 planner/G 识别又约 .19 秒。该日志不能证明第一次 G 太早。
+本次修正串行叠加, 不提高原入场配置时长, 不修改按后 300ms 配置值。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CE-07 | 环合中转, 入场目标 1.30 秒, 切入到 perform 延迟 .09 秒, 初始处理 .28 秒, 每次识别 .17 秒, planner .30 秒 | 输入以切人确认+1.30秒为目标; 识别提前, planner在G尝试后执行; 不重复等待整段入场, 每次perform不重复确认/重试预算 | 扩充 `test_ring_relay_finishes_silent_intro_before_the_first_g_input` 覆盖提前技能开/关与识别零/非零耗时, 自动断言首次输入为确认切入+1.30秒且单次确认后不重复输入 | 连续3次开局记录切人确认与首次G的差值; 无声音/暂停干扰且识别可用时, 目标超时不超过.15秒, 尚未实机验证 | 自动通过, 实机 open |
+| CE-08 | 首次图标未就绪但稍后就绪、角色切走、手动停止、准备已超时、G关闭 | 目标前复查图标, 角色变更/停止不输入; 已超时立即识别并输入, 不重等1.3秒; G关闭保留入场等待但不识别/输入; 图标过旧先刷新, 原3次补按上限不变 | `test_timed_g_rechecks_early_icon_before_the_target`, `test_timed_g_drops_ready_icon_if_character_changes_during_wait`, `test_stopping_during_relay_intro_sends_no_g_or_switch`, `test_late_g_preparation_does_not_wait_another_intro`, `test_disabled_timed_g_preserves_the_entry_wait_without_reading_or_input`, 原 G 确认/停止回归 | 入场等待时手动停止无后续输入; 声音闪避仍能打断等待; 关闭G正常交接; 识别/暂停超时不声称严格准点 | 自动通过, 实机 open |
+
+RU 以原入口逻辑提取 `BaseChar.perform_intro()` 扩展点, 默认行为和后续 arc/planner/切人
+生命周期不变。`_set_current_char()` 增加最小 [lw] 确认时钟接线,
+LW mixin 初始化, reset 清理, 不复用离场冷却的 last_switch_time。
+Requiem在中转入口调用LW helper, 只在当前perform内消费G尝试结果,
+不在评分/计划构造中发输入。无需引入planner新概念或直接修改内部请求状态。
+准备等待只跳过重复目标扫描, 不跳过executor停止/暂停或声音检查;
+不能保证遇到识别变慢、声音动作或暂停时严格准点, 日志记录目标超时量。
+按后仍用新帧确认和原有有界重试, 不将发键返回值当作游戏生效。
+
+专项282项通过; 全量1256项通过, 修改的8个Python文件`py_compile`与`git diff --check`通过。
+配置说明同步明确免费技后续不受合轴开关影响, 旧闪避参数仅用于手动测试;
+G开关说明更新为提前识别与确认切入后的输入目标, 无配置值迁移。
+ruff未安装; 未操作真实游戏窗口, 上述人工验收行及账本保持 `open`。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

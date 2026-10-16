@@ -26,6 +26,10 @@ class CharExtMixin(_CharProxy):
     # 超时,导致角色卡住十几秒不切人。这第二段只用来算 freeze 时长,缩短它纯止血、不影响放招。
     ULTIMATE_UNFREEZE_TIMEOUT = 4
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lw_entry_started_at = -1.0
+
     def lw_skill_cooldown_hint(self):
         """返回技能结算使用的标称 CD；未知角色交给 CombatExt 的保守占位。"""
 

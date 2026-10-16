@@ -430,7 +430,9 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_ENGAGE_ATTACK: "放真技能前先平A进交战这么久, 防打空; 0=不补",
                 self.CONF_COMBO_COMBAT_CHECK: "实战combo中途每隔这么久复查脱战(目标死/打空即收手); 0=关",
                 self.CONF_COMBO_BREAK_FOR_SKILL: "combo进度<此比例(0~1)且技能/大招就绪就中断去开(伤害大头在combo尾, 过半就打完); 0=关",
-                self.CONF_G_SKILL_ENABLE: "开=安魂曲上场时检测右下G图标, 番茄就绪时尝试按G并确认图标变化, 包括黯星中转",
+                self.CONF_G_SKILL_ENABLE: (
+                    "开=检测G图标并确认生效; 环合中转提前识别, 以确认切入+入场时长为按键目标"
+                ),
                 self.CONF_G_SKILL_DELAY: "每次按G后等待该毫秒数再确认图标, 最少150ms; 仍明确就绪时最多尝试3次",
                 self.CONF_DODGE_TEST: "开=每次声音闪避走一整轮(关自动战斗后调时间用)",
                 self.CONF_DISABLE_SKILLS: "开=所有LW角色模板不放E/Q; G和合轴不受影响(测手感/闪避用); 刷本记得关",
@@ -450,7 +452,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_LS_TAIL: "方案四 跳A后收尾毫秒(连点节拍继续平A填满; 参考218)",
                 self.CONF_FREE_BREAK_TEST_KEY: "按此键=发技能键放(免费)技能→闪避打断a5→combo; 需游戏里把技能设成免费技能; 留空=关",
                 self.CONF_FREE_SKILL_KEY: "测试放免费技能用的技能键(填游戏里的技能键, 如e)",
-                self.CONF_FREE_BREAK_EXPAND: "免费技能后闪避打断a5的时序 + 免费技测试键/技能键",
+                self.CONF_FREE_BREAK_EXPAND: "旧闪避打断a5的手动测试参数, 不用于自动战斗免费技后续",
                 self.CONF_FREE_BREAK_DELAY: "免费技能放出→按闪避打断 之间等这么久(核心; 早了打断免费技能/晚了a5已出)",
                 self.CONF_FREE_BREAK_JUMP_HOLD: "打断用的闪避键按住毫秒",
                 self.CONF_FREE_BREAK_WAIT: "闪避打断→combo第一下 的间隔毫秒(可填0)",
@@ -489,7 +491,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_ZANKOU_SWITCH_KEY: "残虹在队伍中的数字切换键; 默认2",
                 self.CONF_COAXIS_REQUIEM_DURATION: "安魂曲普攻到可切走的时间; 下一角色由调度决定",
                 self.CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION: (
-                    "实战合轴中, 安魂曲释放免费技能后按0.1秒间隔普攻这么久; "
+                    "安魂曲释放免费技能后按0.1秒间隔普攻这么久, 不受合轴开关影响; "
                     "完成后交给调度, 辅助资源与环合仍按原规则判断"
                 ),
                 self.CONF_COAXIS_ZANKOU_SWITCH_DELAY: "仅按键测试: 按下残虹切换键后等待这么久再长按普攻; 实战由切人识别和环合结算",
@@ -1058,7 +1060,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
     def _run_free_skill_combo_test(self):
         """免费技能后接combo测试: 发技能键放(免费)技能 → delay → 闪避打断拖沓低伤的a5 → wait → combo。
         需在游戏里把技能设成免费技能(可反复放, 不受16s真技能CD限制)。期间暂停声音自动闪避, 便于反复调
-        delay/hold。时序与实战侧(Requiem._free_skill_break_a5)同一份配置。"""
+        delay/hold; 仅用于旧打断方案的手动测试, 自动战斗不调用。"""
         from src.sound_trigger.SoundCombatContext import SoundCombatContext
 
         self._macro_running = True
