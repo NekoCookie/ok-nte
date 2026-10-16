@@ -305,10 +305,15 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         coaxis_enabled = bool(coordinated_axis_partners(self, context))
 
         def resource_turn_allowed(_):
+            if self.lw_skills_disabled_for_test():
+                return False
             step = self.dark_star_step()
+            if coaxis_enabled and step is not Step.SAKIRI and self.witch_q1_ready():
+                # She is a main DPS too: E (when ready) -> Q1 is not held back by the Dark
+                # Star window or the round, only by Sakiri's buff coming first.
+                return True
             return (
-                not self.lw_skills_disabled_for_test()
-                and step not in (Step.FLAME, Step.SAKIRI)
+                step not in (Step.FLAME, Step.SAKIRI)
                 and not (coaxis_enabled and step is Step.WINDOW)
             )
 
@@ -343,6 +348,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         ):
             # A4 is queued: the next switch decision, after one partner stint, is hers.
             claims.append(FieldClaim.strict(reason="blackbird A4 queued, back for A5"))
+        elif (
+            coaxis_enabled
+            and not self.is_current_char
+            and self.dark_star_step() is not Step.SAKIRI
+            and self.witch_q1_ready()
+        ):
+            # Her Q1 is main DPS damage (Zankou > Blackbird > Requiem): come in for it.
+            claims.append(FieldClaim.high(reason="blackbird Q1 ready"))
         elif self.skill_available() and resource_turn_allowed(context):
             claims.append(FieldClaim.normal(reason="sub dps dark star cycle"))
         coaxis = self.planner_action(
@@ -399,6 +412,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.sleep(0.05)
                 return
             self.stint_opens_dark_star = False
+            # She is a main DPS too: a ready Q1 is not held back by the Dark Star window.
+            q1_now = coaxis_enabled and self.witch_q1_ready()
             if self.dark_star_step() is Step.SAKIRI:
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
@@ -421,7 +436,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     return
                 # Q1 refilled (it can be cast right away, user-confirmed): open the next form.
             # During the protected window, attack overlap does not replay Q/E setup.
-            if coaxis_enabled and self.dark_star_step() is Step.WINDOW:
+            if coaxis_enabled and self.dark_star_step() is Step.WINDOW and not q1_now:
                 yield coaxis
                 return
             if coaxis_enabled and self.lw_skills_disabled_for_test():
@@ -509,6 +524,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         if self.is_current_char:
             return True
+        if (
+            coordinated_axis_partners(self)
+            and self.witch_q1_ready()
+            and self.dark_star_step() is not Step.SAKIRI
+        ):
+            # Overlap: her Q1 is not held back by the Dark Star window or the round, only
+            # by Sakiri's buff coming first.
+            return True
         if coordinated_axis_partners(self) and blackbird_coaxis.a5_stint_pending(self):
             # A4 is queued: her return comes before any round step (live: the Flame step
             # refused her while she had to come back).
@@ -586,6 +609,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             on_finish=self._finish_dark_star_relay,
         )
         return True
+
+    def witch_q1_ready(self) -> bool:
+        """Out of the Witch form with Q1 ready (overlap Witch-form modes only)."""
+
+        return (
+            self.witch_mode()
+            and not self.in_ult
+            and self.witch_axis_stage is None
+            and bool(self.ultimate_available())
+        )
 
     def a4_partner(self):
         """Zankou while A4 waits for the A5 stint: the only partner that keeps it."""

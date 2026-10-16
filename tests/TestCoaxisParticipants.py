@@ -878,6 +878,51 @@ class TestBlackbirdOverlap(unittest.TestCase):
             FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
         )
 
+    def test_q1_goes_out_inside_dark_star_after_a_ready_e(self):
+        # User rule: she is a main DPS (Zankou > Blackbird > Requiem); the old 10s Dark Star
+        # hold must not keep her Q1 back, and a ready E still goes first.
+        for step, skill_ready, expected in (
+            (Step.WINDOW, True, ["E", "Q1"]),
+            (Step.WINDOW, False, ["Q1"]),
+            (Step.FLAME, False, ["Q1"]),
+            (Step.OPEN_WAIT, True, ["E", "Q1"]),
+        ):
+            with self.subTest(step=step, skill_ready=skill_ready):
+                team, casts = self.witch_team(stage=None)
+                blackbird = team.blackbird
+                team.state["ult"], team.state["skill"] = True, skill_ready
+                blackbird.is_cycle_full = lambda: False
+                team.put_on_field(team.zankou)
+                with mock.patch.object(blackbird, "dark_star_step", return_value=step):
+                    self.assertTrue(blackbird.lw_can_switch_in())
+                    team.put_on_field(blackbird)
+                    with mock.patch.object(
+                        blackbird_coaxis, "perform_blackbird_axis", return_value=True
+                    ):
+                        _run_entry(blackbird)
+                self.assertEqual(casts, expected)
+                self.assertTrue(blackbird.in_ult)
+
+    def test_a_ready_q1_claims_her_next_entry(self):
+        team, _ = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        team.state["ult"] = True
+        team.put_on_field(team.zankou)
+        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.WINDOW):
+            claims = blackbird.combat_plan(None).claims
+        self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.HIGH])
+        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
+            self.assertNotIn(
+                FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
+            )
+
+    def test_without_q1_the_dark_star_window_still_keeps_her_out(self):
+        team, _ = self.witch_team(stage=None)
+        team.state["ult"] = False
+        team.put_on_field(team.zankou)
+        with mock.patch.object(team.blackbird, "dark_star_step", return_value=Step.WINDOW):
+            self.assertFalse(team.blackbird.lw_can_switch_in())
+
     def test_queued_a4_lets_her_back_in_whatever_the_round_step(self):
         # Live deadlock: the Flame step refused her while the route back to her held Requiem.
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
