@@ -636,7 +636,26 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if self.dark_star_step() is not Step.SAKIRI:
             return True
         sakiri = self.team_sakiri()
-        return sakiri is None or not bool(sakiri.ultimate_available())
+        return sakiri is None or not self.sakiri_ultimate_ready(sakiri)
+
+    def sakiri_ultimate_ready(self, sakiri) -> bool:
+        """Sakiri's off-field Q, kept ready from a ready read until she casts it.
+
+        Live logs: mid-combat her ready icon reads 0.62-0.68 against RU's 0.7 threshold
+        and she casts the Q right after such a miss; so one ready read in this combat
+        counts until her next cast.
+        """
+
+        session = getattr(self.task, "combat_session", None)
+        if bool(sakiri.ultimate_available()):
+            self.sakiri_ult_seen = (session, self._stamp())
+            return True
+        seen = getattr(self, "sakiri_ult_seen", None)
+        return (
+            seen is not None
+            and seen[0] is session
+            and seen[1] > getattr(sakiri, "last_ultimate_time", -1.0)
+        )
 
     def a4_partner(self):
         """Zankou while A4 waits for the A5 stint: the only partner that keeps it."""
@@ -931,6 +950,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.dark_star_after_heavy = False
         self.witch_q1_pending = False
         self.witch_q1_casting = False
+        self.sakiri_ult_seen = None
         self._main_ult_frame = None
         self._main_ult_ready = False
 

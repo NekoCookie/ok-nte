@@ -3,6 +3,7 @@
 import itertools
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -951,6 +952,29 @@ class TestBlackbirdOverlap(unittest.TestCase):
             self.assertNotIn(
                 FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
             )
+
+    def test_a_sakiri_q_seen_ready_stays_ready_until_she_casts_it(self):
+        # Live 02:37/02:42: her ready icon read 0.73, then 0.65-0.68 (under 0.7) after
+        # Blackbird's ring entry, and Blackbird opened her ultimate ahead of Sakiri's.
+        team, _ = self.witch_team(stage=None)
+        blackbird, sakiri = team.blackbird, team.sakiri
+        team.state["ult"] = True
+        team.put_on_field(team.zankou)
+        sakiri.last_ultimate_time = -1.0
+
+        def q1_claimed():
+            return FieldClaimLevel.HIGH in [c.level for c in blackbird.combat_plan(None).claims]
+
+        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
+            sakiri.ultimate_available = lambda: True
+            self.assertFalse(q1_claimed())
+            sakiri.ultimate_available = lambda: False
+            self.assertFalse(q1_claimed())  # the misread keeps the earlier ready read
+            sakiri.last_ultimate_time = time.time() + 1  # she cast it since
+            self.assertTrue(q1_claimed())
+            sakiri.last_ultimate_time = -1.0
+            team.task.combat_session = object()  # a new combat keeps nothing over
+            self.assertTrue(q1_claimed())
 
     def test_without_q1_the_dark_star_window_still_keeps_her_out(self):
         team, _ = self.witch_team(stage=None)
