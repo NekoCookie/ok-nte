@@ -500,7 +500,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual(first.clock, 0.4)
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
-    def test_two_partners_take_turns_with_blackbird_in_between(self):
+    def test_queued_a4_routes_one_partner_and_straight_back(self):
         char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
         requiem = SimpleNamespace(impl_id=IDS[0], is_dead=False, index=0, last_perform=5.0)
         zankou = char.task.chars[1]
@@ -516,7 +516,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(steps[1].wait_for_turn)
         until = context.request_route.call_args.kwargs["until"]
         self.assertFalse(until())
-        char.witch_axis_stage = None  # Q2 closed the Witch form
+        char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # back for A5 -> E -> heavy
         self.assertTrue(until())
 
         requiem.last_perform = 12.0  # Requiem just took her turn: Zankou goes next
@@ -525,6 +525,15 @@ class TestBlackbirdOverlap(unittest.TestCase):
         blackbird_coaxis.perform_blackbird_axis(char, context)
         steps = context.request_route.call_args.args[0]
         self.assertEqual([step.target_indices for step in steps], [{1}, {2}])
+
+        # After the E -> heavy nothing is queued: the planner orders the partners freely.
+        heavy = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        heavy.index = 2
+        heavy.task.chars = [requiem, zankou, heavy]
+        context = mock.Mock()
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(heavy, context))
+        self.assertEqual(heavy.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        context.request_route.assert_not_called()
 
     def test_one_partner_needs_no_route(self):
         char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)

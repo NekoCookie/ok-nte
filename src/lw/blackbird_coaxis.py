@@ -18,10 +18,10 @@ queued and that stint alternate. While A4 waits for the A5 stint, a planner rese
 keeps the teammates' ultimates (a cutscene would restart the string at A1): the hand-off
 is a plain overlap, and the ultimates come after the E -> heavy.
 
-With two partners (Requiem and Zankou) the order is Blackbird -> one partner ->
-Blackbird -> the other partner: two partner stints in a row would leave her string
-behind, and those two hand off to each other on their own, so each stint routes one
-partner and back.
+With two partners (Requiem and Zankou), a stint that leaves A4 queued routes exactly one
+partner stint (about 1s each) and straight back: those two hand off to each other on
+their own, and two partner stints in a row would let the queued string lapse. After the
+E -> heavy nothing is pending, so the planner orders the partners freely.
 """
 
 import math
@@ -186,7 +186,7 @@ def reserve_team_ultimates(char, context) -> None:
 
 
 def route_back_after_one_partner(char, context) -> None:
-    """With two partners, send one partner (the one longest off field) and come back."""
+    """With two partners and A4 queued, send one partner (longest off field) and come back."""
 
     partners = coordinated_axis_partners(char, context)
     if len(partners) < 2:
@@ -200,7 +200,7 @@ def route_back_after_one_partner(char, context) -> None:
             FollowupStep.for_switch(char, "back to blackbird witch overlap", wait_for_turn=False),
         ],
         reason=f"blackbird witch overlap via {partner}",
-        until=lambda: char.witch_axis_stage is None or getattr(char, "is_dead", False),
+        until=lambda: not a5_stint_pending(char) or getattr(char, "is_dead", False),
     )
 
 
@@ -482,9 +482,8 @@ def perform_blackbird_axis(char, context):
         char.witch_axis_stage = STAGE_FIRST
         return False
     char.witch_axis_stage = next_stage if tail_stage is None else tail_stage
-    if context is not None:
-        if a5_stint_pending(char):
-            reserve_team_ultimates(char, context)
+    if context is not None and a5_stint_pending(char):
+        reserve_team_ultimates(char, context)
         route_back_after_one_partner(char, context)
     finish_axis_turn(char, reason=f"blackbird witch stage {stage} queued")
     return True
