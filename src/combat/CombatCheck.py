@@ -157,7 +157,7 @@ class CombatCheck(BaseNTETask):
         is_boss = self.find_one(Labels.boss_lv_text, box=box, frame_processor=filter)
         return bool(is_boss)
 
-    def target_enemy(self, wait=True, lv=True, turn=False):
+    def target_enemy(self, wait=True, lv=True, turn=False, interrupt=None):  # [lw] interrupt
         if not wait:
             self.middle_click()
             return
@@ -169,6 +169,8 @@ class CombatCheck(BaseNTETask):
         logger.info(f"targeting enemy for {time_out}s")
         deadline = time.time() + time_out
         while time.time() < deadline:
+            if interrupt is not None and interrupt():  # [lw] The task proved the fight is over.
+                return False
             if self.is_in_team():
                 if self.wait_until(lambda: self.combat_detect(lv=lv), time_out=0.2):
                     return True
@@ -294,7 +296,8 @@ class CombatCheck(BaseNTETask):
         return self._recover_or_end_combat()
 
     def _recover_or_end_combat(self):
-        if self.target_enemy(wait=True, turn=self._turn_on_retarget):
+        interrupt = getattr(self, "lw_retarget_interrupt", None)  # [lw]
+        if self.target_enemy(wait=True, turn=self._turn_on_retarget, interrupt=interrupt):
             self.combat_detect_state.reset()
             self.find_lv_future = None
             self._lv_async = None

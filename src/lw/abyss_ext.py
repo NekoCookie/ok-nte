@@ -581,6 +581,14 @@ class AbyssTaskMixin:
             lambda: self.is_in_team() or self.abyss_failure_visible(), time_out=10
         )
 
+    def lw_retarget_interrupt(self) -> bool:
+        # Lost target plus a checked defeat-all objective means the half is won; skip turning.
+        frame = self.frame
+        if frame is None or not hud_check_marks(frame)[0]:
+            return False
+        self.log_info("击败目标已勾选, 跳过转身索敌")
+        return True
+
     def abyss_failure_visible(self) -> bool:
         return bool(self._abyss_ocr(self.FAILURE_TITLE_ROI, FAILURE_RE))
 

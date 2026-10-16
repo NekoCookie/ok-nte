@@ -493,6 +493,42 @@ class TestAbyssFailureAndRetarget(unittest.TestCase):
         self.assertFalse(task._turn_on_retarget)
 
 
+def defeat_frame(checked):
+    frame = np.full((H, W, 3), 20, dtype=np.uint8)
+    if checked:
+        y = int(ax.HUD_CHECK_ROWS[0] * H)
+        frame[y - 12:y + 12, 290:314] = (150, 90, 255)
+    return frame
+
+
+class FrameAbyssTask(AbyssTask):
+    frame = None
+
+
+class TestAbyssRetargetInterrupt(unittest.TestCase):
+    def make_task(self, checked):
+        task = object.__new__(FrameAbyssTask)
+        task.frame = defeat_frame(checked)
+        task.target_enemy_time_out = 3
+        task._turn_on_retarget = True
+        for name in ("is_in_team", "wait_until", "send_key", "sleep", "middle_click",
+                     "next_frame", "log_info", "reset_to_false"):
+            setattr(task, name, Mock(return_value=False))
+        task.check_monthly_card = Mock(return_value=False)
+        return task
+
+    def test_interrupt_needs_checked_defeat_objective(self):
+        self.assertTrue(self.make_task(checked=True).lw_retarget_interrupt())
+        self.assertFalse(self.make_task(checked=False).lw_retarget_interrupt())
+
+    def test_cleared_half_ends_combat_without_turning_retarget(self):
+        task = self.make_task(checked=True)
+        task.is_in_team.return_value = True
+        task._recover_or_end_combat()
+        task.send_key.assert_not_called()
+        task.reset_to_false.assert_called_once()
+
+
 class TravelTask(ax.AbyssTaskMixin):
     def __init__(self, travel_visible, in_team=False, interac=False):
         self.travel = [text("传送", 0.858, 0.893)] if travel_visible else []

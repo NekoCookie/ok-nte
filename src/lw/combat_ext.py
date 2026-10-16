@@ -857,6 +857,10 @@ class CombatExtMixin(_TaskProxy):
 
         return not coordinated_axis_partners(switch_to)
 
+    def lw_retarget_interrupt(self) -> bool:
+        """Stop the end-of-combat retarget early when a task can prove the fight is over."""
+        return False
+
     # ---------- 队伍快照 / 队伍变更检测 ----------
 
     def _normalize_team_snapshot(self, in_team, current_index, count, source="team"):
