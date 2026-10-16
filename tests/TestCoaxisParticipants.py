@@ -296,12 +296,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.blackbird.click_skill = lambda **_: casts.append("E") or True
                 team.blackbird.is_cycle_full = lambda: False
                 team.blackbird.perform_in_ult = lambda *_: casts.append("enhanced E")
+                # Sakiri's Q is ready: it still goes first, also for an overlap Witch form.
+                team.sakiri.ultimate_available = lambda: team.sakiri.last_ultimate_time < 0
                 with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
                     _run_entry(team.blackbird)
-                if enabled and mode == MODE_ZANKOU_OPENING_WITCH:
-                    # Overlap Witch form: her Q1 does not wait for Sakiri's buff (user rule).
-                    self.assertEqual(casts, ["E", "Q"])
-                    continue
                 self.assertEqual(casts, [])
                 sakiri = team.sakiri
                 sakiri.index = 3
@@ -944,8 +942,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
             claims = blackbird.combat_plan(None).claims
         self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.HIGH])
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
-            # User rule: her Q1 does not wait for Sakiri's buff either.
+            # User rule: she never waits for Sakiri's Q to charge, but a ready one goes first.
+            team.sakiri.ultimate_available = lambda: False
             self.assertIn(
+                FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
+            )
+            team.sakiri.ultimate_available = lambda: True
+            self.assertNotIn(
                 FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
             )
 
