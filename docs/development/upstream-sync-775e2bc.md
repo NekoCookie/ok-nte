@@ -566,6 +566,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-32 | 回黑羽路线与黯星轮步骤死锁 | A4 预输入待 A5 时 `lw_can_switch_in` 无论黯星轮哪一步都放行; 两条回黑羽路线加 5s 保底有效期 | `test_queued_a4_lets_her_back_in_whatever_the_round_step`, 黯星 Q1 路线测试 | 实机 22:10 FLAME 步拒绝黑羽切入, 路线锁住安魂曲循环入场等待+普攻到重开; 修后安魂曲环合后切回黑羽 | 自动通过, 实机 open |
 | CA-33 | 回黑羽由严格路线改为严格回场请求 | CA-30/CA-31 的路线实机两次锁死安魂曲(22:10、22:15); 撤掉两条回黑羽路线, A4 待 A5 且不在场时 `FieldClaim.strict`, 黯星开轮路线恢复只含环合一步 | `test_queued_a4_claims_the_next_switch_after_one_partner`, `test_dark_star_q1_sends_requiem_with_a4_queued_and_ultimates_held`, 真实 planner 脚本: 等 A5 时安魂曲后决策为黑羽, E→重击后为残虹蓄焰 | 实机顺序 黑羽→一名搭档→黑羽, 无卡死 | 自动通过, 实机 open |
 | CA-34 | 环合入场打断黑羽预输入(用户实测) | 等 A5 时 `round_allows_switch_in` 只放行残虹; 黯星开轮的 Q1 先交残虹合轴, 安魂曲环合路线推迟到 A5→E→重击之后 | `test_only_zankou_may_take_over_while_a4_waits`, `test_dark_star_q1_hands_off_to_zankou_and_opens_dark_star_after_the_heavy`, `test_dark_star_waits_for_the_heavy_stint`, 真实 planner 脚本 | 实机顺序 黑羽Q1预输入→残虹合轴→黑羽A5 E 重击→安魂曲环合黯星→… | 自动通过, 实机 open |
+| CA-35 | 黑羽无魔女形态时残虹的合轴搭档 | 用户规则: 黑羽合轴开、残虹合轴开且黑羽不在魔女形态时, 安魂曲不管自身开关都作为合轴参与者(`coordinated_axis_team`); 黑羽进入魔女形态后恢复按开关 | `test_requiem_fills_in_for_zankou_while_blackbird_has_no_witch_form`, 旧“关闭不参与”用例改为在魔女形态下验证 | 黑羽 Q2 后残虹与安魂曲合轴, 不再残虹独自普攻 | 自动通过, 实机 open |
 
 ## 完成门禁
 

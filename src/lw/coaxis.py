@@ -57,15 +57,33 @@ def coordinated_axis_team(
         BLACKBIRD_SUB_DPS_IMPL_ID: Conf.CONF_COAXIS_BLACKBIRD_ENABLE,
     }
 
-    def enabled(member):
+    def switched_on(member):
         key = keys.get(str(getattr(member, "impl_id", "")))
         return key is not None and config.get(key, Conf.DEFAULT_CONFIG[key]) is True
 
-    return tuple(
-        mate
-        for mate in _team_chars(char, context)
-        if not getattr(mate, "is_dead", False) and enabled(mate)
+    living = [mate for mate in _team_chars(char, context) if not getattr(mate, "is_dead", False)]
+
+    def impl(member):
+        return str(getattr(member, "impl_id", ""))
+
+    # Blackbird out of her Witch form (no ultimate to overlap with): Zankou falls back to
+    # overlapping with Requiem, whatever Requiem's own switch says (user rule).
+    requiem_fills_in = any(
+        impl(mate) == ZANKOU_MAIN_DPS_IMPL_ID and switched_on(mate) for mate in living
+    ) and any(
+        impl(mate) == BLACKBIRD_SUB_DPS_IMPL_ID
+        and switched_on(mate)
+        and getattr(mate, "witch_axis_stage", None) is None
+        and not getattr(mate, "in_ult", False)
+        for mate in living
     )
+
+    def enabled(member):
+        if switched_on(member):
+            return True
+        return requiem_fills_in and impl(member) == REQUIEM_IMPL_ID
+
+    return tuple(mate for mate in living if enabled(mate))
 
 
 def coordinated_axis_partners(

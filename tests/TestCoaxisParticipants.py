@@ -72,6 +72,7 @@ def blackbird_team(enabled=True):
 class TestCoaxisParticipants(unittest.TestCase):
     def requiem_outside_axis(self):
         task, config = configured_team((False, True, True))
+        task.chars[2].witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # Blackbird's Witch form
         requiem = make_requiem(FakeClock(), skill_available=False)
         requiem.task, requiem.impl_id = task, IDS[0]
         requiem.is_dead, requiem.is_current_char = False, False
@@ -130,10 +131,23 @@ class TestCoaxisParticipants(unittest.TestCase):
         for enabled in itertools.product((False, True), repeat=3):
             with self.subTest(enabled=enabled):
                 task, _ = configured_team(enabled)
+                task.chars[2].witch_axis_stage = blackbird_coaxis.STAGE_FIRST
                 for i, char in enumerate(task.chars):
                     actual = {mate.index for mate in coordinated_axis_partners(char)}
                     expected = {j for j, value in enumerate(enabled) if value and j != i}
                     self.assertEqual(actual, expected if enabled[i] else set())
+
+    def test_requiem_fills_in_for_zankou_while_blackbird_has_no_witch_form(self):
+        # User rule: once Q2 ends her Witch form, Zankou overlaps with Requiem whatever
+        # Requiem's own switch says; her next Witch form takes the slot back.
+        task, _ = configured_team((False, True, True))
+        requiem, zankou, blackbird = task.chars
+        blackbird.witch_axis_stage, blackbird.in_ult = None, False
+        self.assertIn(requiem, coordinated_axis_partners(zankou))
+        blackbird.witch_axis_stage, blackbird.in_ult = blackbird_coaxis.STAGE_FIRST, True
+        self.assertNotIn(requiem, coordinated_axis_partners(zankou))
+        task, _ = configured_team((False, False, True))  # no Zankou overlap: nothing to fill
+        self.assertFalse(coordinated_axis_partners(task.chars[2]))
 
     def test_dead_external_and_switch_disabled_roles_cannot_join(self):
         task, _ = configured_team()
@@ -149,7 +163,10 @@ class TestCoaxisParticipants(unittest.TestCase):
         requiem, zankou, context = make_combat_pair()
         config = zankou.task.get_task_by_class(None).config
         config[KEYS[0]], config[KEYS[2]] = False, True
-        blackbird = SimpleNamespace(impl_id=IDS[2], is_dead=False, last_perform=0)
+        blackbird = SimpleNamespace(
+            impl_id=IDS[2], is_dead=False, last_perform=0,
+            witch_axis_stage=blackbird_coaxis.STAGE_FIRST, in_ult=True,
+        )
         zankou.task.chars.append(blackbird)
         names = {action.name for action in zankou.combat_plan(context).actions}
         self.assertIn("ZankouMainDps_coordinated_axis", names)
