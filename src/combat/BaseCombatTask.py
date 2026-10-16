@@ -558,10 +558,6 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                     start_time,
                     time_out,
                 )
-                if not detected_reason:  # [lw]
-                    detected_reason = self.lw_switch_assumed(
-                        current_char, switch_to, switch_key_sent_at, current_time
-                    )
                 if detected_reason:
                     logger.info(f"{log_prefix} detected by {detected_reason}")
                     self._set_current_char(current_char, switch_to, has_intro)
@@ -668,9 +664,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             return None, last_index_check
 
         last_index_check = current_time
-        if self.is_char_at_index(
-            switch_to.index, frame=frame, char_count=self.team_size
-        ) and not self.lw_switch_marker_unreliable(switch_to):  # [lw]
+        if self.is_char_at_index(switch_to.index, frame=frame, char_count=self.team_size):
             return "char index fallback", last_index_check
         return None, last_index_check
 

@@ -879,32 +879,6 @@ class CombatExtMixin(_TaskProxy):
             return None
         return self.SWITCH_ATTACK_INTERVAL
 
-    # Real switches confirm by health change in 0.2-0.36s in live logs.
-    SWITCH_ASSUMED_AFTER = 0.35
-
-    @staticmethod
-    def lw_switch_marker_unreliable(char) -> bool:
-        """The on-field marker cannot place this character: its state redraws its slot.
-
-        Live: after Blackbird's Q1 her slot kept the marker about 2.3s after the game
-        had switched to Zankou (user: the switch itself is quick).
-        """
-
-        check = getattr(char, "lw_portrait_unreliable", None)
-        return char is not None and callable(check) and check() is True
-
-    def lw_switch_assumed(self, current_char, switch_to, key_sent_at, now):
-        """Confirm a switch the marker cannot see once the key had a real switch's time."""
-
-        if key_sent_at <= 0 or now - key_sent_at < self.SWITCH_ASSUMED_AFTER:
-            return None
-        if not (
-            self.lw_switch_marker_unreliable(current_char)
-            or self.lw_switch_marker_unreliable(switch_to)
-        ):
-            return None
-        return "key sent with the marker unreadable (portrait redrawn by character state)"
-
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""
         return False
