@@ -1255,9 +1255,9 @@ class CombatExtMixin(_TaskProxy):
             index for index, char in removed if getattr(char, "is_current_char", False) is True
         ]
         if on_field:
-            # A form change redraws the on-field portrait (live: Requiem after G, 0.31-0.34);
-            # the character acting on field has not left the team. The form can outlast her
-            # stint, so her portrait stays untrusted for the rest of this roster.
+            # The character acting on field has not left the team (live: Requiem on field
+            # scored 0.31-0.34, cause unknown; her G does not change the portrait). Whatever
+            # redrew it may outlast the stint, so it stays untrusted for this roster.
             for index in on_field:
                 setattr(self.chars[index], "lw_portrait_seen_redrawn", True)
             self._roster_monitor().clear_size()

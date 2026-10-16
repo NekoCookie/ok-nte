@@ -293,7 +293,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         self.assertIsNone(t._roster_monitor()._size_candidate)
 
     def test_the_character_on_field_is_never_dropped(self):
-        # Live regression: Requiem on field after G scored slot2 at 0.31-0.34, was dropped,
+        # Live regression: Requiem on field scored slot2 at 0.31-0.34, was dropped,
         # and Zankou's fallback attacks ran with Requiem on screen for the rest of the fight.
         t = make_reload_task()
         t.chars[0].is_current_char = False
