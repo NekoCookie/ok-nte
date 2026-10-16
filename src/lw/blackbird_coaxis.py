@@ -7,7 +7,10 @@ already A3. The enhanced E only unlocks after A5 lands and its icon lights up th
 Before the E, normals are clicked every 0.1s while the icon is watched; once lit the E
 is pressed and confirmed by the icon going out. The heavy only follows a cast enhanced
 E, so stacked normals cannot disturb it, and a stint without the E ends at that step.
-Two schemes:
+The plain-normal stints are timed for a string starting at A1; a string that went on
+from the last stint (the heavy after the E skips A1-A2 like Q1 does, unless a teammate's
+ultimate breaks it) lights the icon early, and then the E -> heavy follows right there
+instead of leaving with the icon lit. Two schemes:
 
 - Community: transcribed from the burst loop of the workshop "安残黑早合轴方案
   Type-C 1.0.0". Q1 stint: no input until a fixed time after Q1, then one queued
@@ -99,6 +102,7 @@ DESCRIPTIONS = {
         "之后每次连点普攻到强化E亮起->强化E->重击->预输入普攻; "
         "b站版=Q1后连点打出A3并预输入A4离场, 下次连点(A5)到强化E亮起->强化E->重击离场, "
         "之后A1-A3并预输入A4与A5->强化E->重击交替; "
+        "两版连点普攻途中强化E提前亮了(段数接着上次)就当场强化E->重击, 不带着亮的E离场; "
         "两版都只在魔女形态里生效, 黯星开轮时先Q2收尾"
     ),
     INTRO_DURATION: (
@@ -127,7 +131,8 @@ DESCRIPTIONS = {
         "默认=社区Q1到A3的4.4秒+A4间隔0.25秒, " + _UNCALIBRATED
     ),
     BILIBILI_A1_A4: (
-        "重击之后的上场: 从A1连点打完A3并预输入A4的时长, 之后离场; "
+        "重击之后的上场: 按从A1起连点打完A3并预输入A4的时长, 之后离场; "
+        "段数接着上次时强化E会在这段里提前亮, 亮了就当场强化E->重击; "
         "默认=社区A1-A3的0.93秒+A4间隔0.25秒, " + _UNCALIBRATED
     ),
     BILIBILI_SKILL_HEAVY: "强化E到开始长按重击的间隔; 默认沿用社区0.25秒, " + _UNCALIBRATED,
@@ -186,13 +191,18 @@ def q1_inputs(char, since_q1: float) -> list[tuple[str, float]]:
 
 
 def run_q1_stint(char, since_q1: float) -> bool:
-    return _run_inputs(
+    intact, tail_stage = _run_inputs(
         char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
         label=f"{scheme(char)} q1 stint from {since_q1:.2f}s after Q1",
     )
+    char.witch_q1_tail_stage = tail_stage
+    return intact
 
 
 def stage_after_q1(char) -> int:
+    tail_stage = getattr(char, "witch_q1_tail_stage", None)
+    if tail_stage is not None:
+        return tail_stage  # the enhanced E lit during the Q1 stint and was cast there
     return STAGE_FIRST if scheme(char) == SCHEME_COMMUNITY else STAGE_SECOND
 
 
@@ -204,6 +214,16 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
     if scheme(char) == SCHEME_COMMUNITY:
         if stage == STAGE_FIRST:
             return [("attack", seconds(char, COMMUNITY_A123))], STAGE_SECOND
+        return heavy_tail(char)
+    if stage == STAGE_FIRST:
+        return [("attack", seconds(char, BILIBILI_A1_A4))], STAGE_SECOND
+    return heavy_tail(char)
+
+
+def heavy_tail(char) -> tuple[list[tuple[str, float]], int]:
+    """Enhanced E -> heavy (community: then a queued normal) and the stage after it."""
+
+    if scheme(char) == SCHEME_COMMUNITY:
         # The script's A -> 0.25s -> A -> 0.78s -> E, clicked through instead of idling.
         return [
             ("skill", 0.0),
@@ -212,8 +232,6 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
             ("wait", seconds(char, COMMUNITY_HEAVY_ATTACK)),
             ("tap", 0.0),
         ], STAGE_SECOND
-    if stage == STAGE_FIRST:
-        return [("attack", seconds(char, BILIBILI_A1_A4))], STAGE_SECOND
     return [
         ("skill", 0.0),
         ("wait", seconds(char, BILIBILI_SKILL_HEAVY)),
@@ -248,44 +266,60 @@ class _NormalLog:
         )
 
 
-def _run_inputs(char, inputs, dodge_at, label="stint") -> bool:
-    """Send one stint; False as soon as a sound dodge breaks the attack string.
+def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None]:
+    """Send one stint. Returns whether the attack string is intact (False as soon as a sound
+    dodge breaks it) and, when the enhanced E lit during plain normals and the heavy tail
+    replaced the rest of the stint, the stage after that tail.
 
     Without a cast enhanced E there is no heavy to follow, so the stint ends there.
     """
 
     normals = _NormalLog(char)
+    tail_stage = None
+    pending = list(inputs)
     try:
-        for kind, value in inputs:
+        while pending:
+            kind, value = pending.pop(0)
             if kind == "attack":
                 deadline = char.now() + value
                 while char.now() < deadline:
+                    if tail_stage is None and _lit_during_normals(char):
+                        char.logger.info(
+                            f"blackbird enhanced skill lit after {normals.count} normals; "
+                            "casting it here"
+                        )
+                        pending, tail_stage = heavy_tail(char)
+                        break
                     normals.hit()
                     char.sleep(
                         max(0.0, min(COAXIS_NORMAL_ATTACK_INTERVAL, deadline - char.now()))
                     )
                     if last_sound_dodge_time(char) != dodge_at:
-                        return False
+                        return False, tail_stage
             elif kind == "tap":
                 normals.hit()
             elif kind == "skill":
                 result = _cast_enhanced_skill(char, dodge_at, normals)
                 if result == SKILL_DODGED:
-                    return False
+                    return False, tail_stage
                 if result == SKILL_MISSED:
-                    return True
+                    return True, tail_stage
             elif kind == "heavy":
                 if value > 0:
                     dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
                     if dodged:
-                        return False
+                        return False, tail_stage
             else:
                 char.sleep(value)
                 if last_sound_dodge_time(char) != dodge_at:
-                    return False
-        return True
+                    return False, tail_stage
+        return True, tail_stage
     finally:
         normals.report(label)
+
+
+def _lit_during_normals(char) -> bool:
+    return not char.lw_skills_disabled_for_test() and _enhanced_skill_lit(char)
 
 
 def _enhanced_skill_lit(char) -> bool:
@@ -351,10 +385,11 @@ def perform_blackbird_axis(char, context):
     if inputs:
         icon = "lit" if _enhanced_skill_lit(char) else "dark"
         label = f"{label}, enhanced skill icon {icon} at entry"
-    if not _run_inputs(char, inputs, last_sound_dodge_time(char), label=label):
+    intact, tail_stage = _run_inputs(char, inputs, last_sound_dodge_time(char), label=label)
+    if not intact:
         # The dodge broke the attack string; the next stint starts it over.
         char.witch_axis_stage = STAGE_FIRST
         return False
-    char.witch_axis_stage = next_stage
+    char.witch_axis_stage = next_stage if tail_stage is None else tail_stage
     finish_axis_turn(char, reason=f"blackbird {scheme(char)} witch stage {stage} queued")
     return True

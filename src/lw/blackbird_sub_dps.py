@@ -521,6 +521,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
         self.witch_stint_start = -1.0
+        self.witch_q1_tail_stage = None
 
     def witch_q2_due(self) -> bool:
         """Whether the Witch form, which only runs on field, is about to run out."""
@@ -757,6 +758,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
         self.witch_stint_start = -1.0
+        self.witch_q1_tail_stage = None
         self.witch_q1_pending = False
         self._main_ult_frame = None
         self._main_ult_ready = False

@@ -546,6 +546,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | CA-14 | 两版回场接强化E段, 图标即亮/延后亮/不亮/按后不灭, 技能测试模式 | 回场即 0.1 秒连点, 无静等; 亮起立即按并确认, 最多 3 次; 2.8 秒不亮或未确认则不接重击直接离场; 测试模式连点同样时长不按E | `test_normals_keep_clicking_until_the_enhanced_skill_lights`, `test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy`, `test_an_unconfirmed_enhanced_skill_skips_the_heavy`, `test_enhanced_skill_is_pressed_again_until_the_icon_goes_out`, `test_skill_test_mode_keeps_the_normals_but_not_the_enhanced_skill`, 两版分段回归 | 残虹切黑羽后不再出现约 0.8 秒发呆; 日志 “lit after X s” 记录解锁耗时 | 自动通过, 实机 open |
+| CA-15 | 黑羽只连点普攻的分段(含 Q1 段)途中强化E提前亮起 | 每下普攻前看图标, 提前亮就当场强化E → 重击(社区版接尾段普攻), 下一段按重击后阶段走; 测试模式不触发 | `test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals`, `test_an_early_lit_enhanced_skill_in_the_q1_stint_moves_on_to_a1`, `test_skill_test_mode_keeps_the_plain_normals_with_a_lit_icon` | 纯合轴时不再带着亮的E离场; 日志 “lit after N normals; casting it here” | 自动通过, 实机 open |
 
 ## 完成门禁
 
