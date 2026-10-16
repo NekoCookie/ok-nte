@@ -489,8 +489,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
         loop = self.run_stint(community, blackbird_coaxis.STAGE_SECOND)
         self.assert_clicked_until_skill(loop, ["gold_skill", "hold", "tap"])
-        # Pressed as soon as the icon lights, not after the script's fixed 0.25s + 0.78s.
-        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 0.3)
+        # Pressed once the icon stayed lit 0.3s, not after the script's fixed 0.25s + 0.78s.
+        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 0.6)
         self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "hold"][0], 0.8)
         self.assertEqual(loop.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
@@ -507,7 +507,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
         second = self.run_stint(bilibili, blackbird_coaxis.STAGE_SECOND)
         self.assert_clicked_until_skill(second, ["gold_skill", "hold"])
-        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.3)
+        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.6)
         self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
         first = self.run_stint(bilibili, blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
@@ -575,7 +575,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     if scheme == blackbird_coaxis.SCHEME_COMMUNITY else ["gold_skill", "hold"],
                 )
                 skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
-                self.assertAlmostEqual(skill_at, taps[5] + 0.3, delta=0.051)
+                self.assertAlmostEqual(skill_at, taps[5] + 0.6, delta=0.051)
 
     def test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals(self):
         # The string went on from the last stint: A5 lands during the A1-A3 normals.
@@ -594,7 +594,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertTrue(coaxis_handoff_pending(char))
                 taps = self.assert_clicked_until_skill(char, tail)
                 skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
-                self.assertAlmostEqual(skill_at, taps[0] + 0.3, delta=0.051)
+                self.assertAlmostEqual(skill_at, taps[0] + 0.6, delta=0.051)
                 self.assertEqual(char.witch_axis_stage, after)
 
     def test_an_early_lit_enhanced_skill_in_the_q1_stint_moves_on_to_a1(self):
@@ -636,6 +636,22 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assert_clicked_until_skill(char, ["gold_skill", "gold_skill", "hold"])
 
+    def test_a_switch_in_flash_of_the_icon_is_not_pressed(self):
+        # Coming back from Zankou the icon flashes lit for 0.15s while the E cannot be cast.
+        for stage in (blackbird_coaxis.STAGE_FIRST, blackbird_coaxis.STAGE_SECOND):
+            with self.subTest(stage=stage):
+                char = self.attack_char(
+                    blackbird_coaxis.SCHEME_BILIBILI, stage, unlock_taps=99
+                )
+                char._lw_config()[blackbird_coaxis.BILIBILI_A1_A4] = 1.0
+                locked = char.lw_skill_icon_ratio
+                char.lw_skill_icon_ratio = lambda: 0.178 if char.clock < 0.15 else locked()
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertNotIn("gold_skill", self.inputs(char))
+                self.assertTrue(any(
+                    "flashed lit" in str(c.args[0]) for c in char.logger.info.call_args_list
+                ))
+
     def test_a_faint_icon_below_the_lit_ratio_is_not_pressed(self):
         char = self.attack_char(blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND)
         char.lw_skill_icon_ratio = lambda: 0.01  # a few white pixels from a switch-in effect
@@ -663,7 +679,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_dodge_during_charge_releases_input_and_restarts_the_string(self):
         char = self.attack_char(
-            blackbird_coaxis.SCHEME_COMMUNITY, blackbird_coaxis.STAGE_SECOND, dodge_times=(1.0,)
+            blackbird_coaxis.SCHEME_COMMUNITY, blackbird_coaxis.STAGE_SECOND, dodge_times=(1.3,)
         )
         self.assertFalse(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertIsNone(char._heavy_started_at)

@@ -549,6 +549,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-15 | 黑羽只连点普攻的分段(含 Q1 段)途中强化E提前亮起 | 每下普攻前看图标, 提前亮就当场强化E → 重击(社区版接尾段普攻), 下一段按重击后阶段走; 测试模式不触发 | `test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals`, `test_an_early_lit_enhanced_skill_in_the_q1_stint_moves_on_to_a1`, `test_skill_test_mode_keeps_the_plain_normals_with_a_lit_icon` | 纯合轴时不再带着亮的E离场; 日志 “lit after N normals; casting it here” | 自动通过, 实机 open |
 | CA-16 | b站版黑羽带预输入 A4 离场 | planner `reserve_actions` 保留队友 `ULTIMATE` 槽位, 黑羽离开 A5 阶段即释放; 社区版不保留 | `test_bilibili_reserves_teammate_ultimates_while_a4_waits_for_a5` | A4 预输入后的接手人只合轴不开大, 黑羽回场一两下普攻即亮强化E; E 重击后队友才开大 | 自动通过, 实机 open |
 | CA-17 | 黑羽强化E图标判亮与放出确认 | 白色占比 `>= 0.08` 才算亮(RU 任一白点即亮会在切人时误判); 按后连续 `0.2s` 暗才算放出, 闪暗又亮回则补按 | `test_a_press_that_only_blinks_the_icon_is_pressed_again`, `test_a_faint_icon_below_the_lit_ratio_is_not_pressed`, 两版分段回归 | 日志 “icon 0.xxx” 记录入场/亮起/确认占比; 不再出现 E 亮着却记为已放 | 自动通过, 实机 open |
+| CA-18 | 残虹切回黑羽时强化E图标闪亮一下(实际放不出) | 图标须连续亮 `0.3s` 才算亮, 短闪记日志后忽略; 连点普攻照常 | `test_a_switch_in_flash_of_the_icon_is_not_pressed`, 两版分段与提前亮回归 | 回场不再立刻按E; 日志 “flashed lit for X s” 给出闪烁时长, 用来核对 0.3s 是否够 | 自动通过, 实机 open |
 
 ## 完成门禁
 

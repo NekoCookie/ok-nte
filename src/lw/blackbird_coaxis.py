@@ -154,6 +154,9 @@ SKILL_CONFIRM_STABLE = 0.2
 # any white pixel, which flickers on switch-in; this threshold is between the two shots,
 # not a calibrated value.
 SKILL_LIT_RATIO = 0.08
+# Switching in from Zankou flashes the icon lit although the E cannot be cast yet (seen in
+# game, length not measured); the icon only counts as lit after staying lit this long.
+SKILL_LIT_STABLE = 0.3
 SKILL_INPUT_ATTEMPTS = 3
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
@@ -309,6 +312,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
     """
 
     normals = _NormalLog(char)
+    icon = _IconWatch(char)
     tail_stage = None
     pending = list(inputs)
     try:
@@ -317,7 +321,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
             if kind == "attack":
                 deadline = char.now() + value
                 while char.now() < deadline:
-                    if tail_stage is None and _lit_during_normals(char):
+                    if tail_stage is None and _lit_during_normals(char, icon):
                         char.logger.info(
                             f"blackbird enhanced skill lit after {normals.count} normals; "
                             "casting it here"
@@ -333,7 +337,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
             elif kind == "tap":
                 normals.hit()
             elif kind == "skill":
-                result = _cast_enhanced_skill(char, dodge_at, normals)
+                result = _cast_enhanced_skill(char, dodge_at, normals, icon)
                 if result == SKILL_DODGED:
                     return False, tail_stage
                 if result == SKILL_MISSED:
@@ -352,8 +356,8 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
         normals.report(label)
 
 
-def _lit_during_normals(char) -> bool:
-    return not char.lw_skills_disabled_for_test() and _enhanced_skill_lit(char)
+def _lit_during_normals(char, icon: "_IconWatch") -> bool:
+    return not char.lw_skills_disabled_for_test() and icon.lit()
 
 
 def _skill_icon_ratio(char) -> float:
@@ -363,8 +367,31 @@ def _skill_icon_ratio(char) -> float:
     return float(char.lw_skill_icon_ratio())
 
 
-def _enhanced_skill_lit(char) -> bool:
-    return _skill_icon_ratio(char) >= SKILL_LIT_RATIO
+class _IconWatch:
+    """Counts the enhanced E icon as lit once it stayed lit SKILL_LIT_STABLE; a shorter
+    flash (the switch-in one) is logged and ignored."""
+
+    def __init__(self, char):
+        self.char = char
+        self.lit_since = None
+        self.peak = 0.0
+
+    def lit(self) -> bool:
+        ratio = _skill_icon_ratio(self.char)
+        now = self.char.now()
+        if ratio < SKILL_LIT_RATIO:
+            if self.lit_since is not None:
+                self.char.logger.info(
+                    f"blackbird enhanced skill icon flashed lit for {now - self.lit_since:.2f}s "
+                    f"(peak {self.peak:.3f}); ignored"
+                )
+            self.lit_since = None
+            return False
+        if self.lit_since is None:
+            self.lit_since = now
+            self.peak = 0.0
+        self.peak = max(self.peak, ratio)
+        return now - self.lit_since >= SKILL_LIT_STABLE - 1e-9
 
 
 def _skill_stays_dark(char) -> float | None:
@@ -386,7 +413,7 @@ def _skill_stays_dark(char) -> float | None:
     return None
 
 
-def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog) -> str:
+def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) -> str:
     """Click normals every 0.1s until A5 lights the enhanced E, then press it until the
     icon goes out; a still dark icon after SKILL_UNLOCK_LIMIT skips the E.
 
@@ -400,7 +427,7 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog) -> str:
     start = char.now()
     attack_after = start
     give_up_at = start + seconds(char, SKILL_UNLOCK_LIMIT)
-    while skills_disabled or not _enhanced_skill_lit(char):
+    while skills_disabled or not icon.lit():
         if char.now() >= give_up_at:
             if skills_disabled:
                 return SKILL_MISSED
