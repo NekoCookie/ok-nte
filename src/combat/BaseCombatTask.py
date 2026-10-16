@@ -514,7 +514,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         logger.info(
             f"{log_prefix} {current_char_name} -> {switch_to.ufn_name}, has_intro {has_intro}"
         )
-        diag = self.lw_switch_diag_start(current_char, switch_to)  # [lw]
+        diag = self.lw_switch_begin(current_char, switch_to)  # [lw]
 
         with self.skip_sleep_checks() as skip:
             skip.check_combat = True
@@ -650,15 +650,19 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         start_time,
         time_out,
     ):
+        early_marker = self.lw_switch_marker_early(switch_key_sent_at, current_time)  # [lw]
         if switch_key_sent_at > 0 and current_time - switch_key_sent_at >= 0.04:
-            if self.is_health_changed(frame) is True:
+            if self.is_health_changed(frame) is True and not (
+                self.lw_switch_health_change_contradicted(switch_to, frame)  # [lw]
+            ):
                 return "active health change", last_index_check
 
-        if current_time - last_index_check < 0.35:
+        if current_time - last_index_check < 0.35 and not early_marker:  # [lw]
             return None, last_index_check
 
         use_index_fallback = (
-            self.scene.health_snapshot() is None
+            early_marker  # [lw]
+            or self.scene.health_snapshot() is None
             or switch_key_sent_at <= 0
             or current_time - switch_key_sent_at > 0.45
             or current_time - start_time > max(time_out - 0.75, time_out * 0.8)

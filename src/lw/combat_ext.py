@@ -317,6 +317,46 @@ class CombatExtMixin(_TaskProxy):
         if all(label in names for label in self.RESTART_DIALOG_TEXTS):
             self.raise_not_in_combat("restart dialog seen; this combat ends here")
 
+    # ---------- 切人确认 ----------
+
+    def lw_switch_begin(self, current_char, switch_to):
+        """Per-switch state: ring state for the early marker read, and the diagnostics."""
+
+        # A full ring lights the ring target's portrait in the marker's colours (RU waits
+        # 0.45s before reading the marker, likely for this); without it the marker is read
+        # every frame from the key on.
+        self._lw_switch_ring_full = bool(self.is_cycle_full())
+        return self.lw_switch_diag_start(current_char, switch_to)
+
+    def lw_switch_marker_early(self, key_sent_at, now) -> bool:
+        return (
+            key_sent_at > 0
+            and now - key_sent_at >= 0.04
+            and getattr(self, "_lw_switch_ring_full", True) is False
+        )
+
+    def lw_switch_health_change_contradicted(self, switch_to, frame) -> bool:
+        """The marker still firmly on another slot: the health bar change is not the switch.
+
+        Live diagnostic shots (03:24): after Blackbird's Q1 the game had not taken the switch
+        to Zankou (her slot kept the marker, 0.25 against 0.002), but a white model behind
+        the full health bar changed the bar match; the program believed the switch, stopped
+        pressing the key and sent Zankou's inputs to her.
+        """
+
+        detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
+        if not detection.accepted or detection.index == switch_to.index:
+            return False
+        self.run_with_interval(
+            lambda: logger.info(
+                f"switch health change ignored: marker still on slot {detection.index + 1}, "
+                f"target slot {switch_to.index + 1}"
+            ),
+            0.5,
+            action_name="lw_switch_health_change_contradicted",
+        )
+        return True
+
     # ---------- 切人诊断截图 ----------
 
     def lw_switch_diag_start(self, current_char, switch_to):
