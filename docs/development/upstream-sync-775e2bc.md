@@ -527,6 +527,15 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-11 | 魔女形态分段的强化E步骤: A5 后点亮, 连段断开需补普攻, 始终锁定, 按后未熄灭, 技能测试模式 | 亮起立即按, 熄灭确认, 最多 3 次输入; 超时后 0.1 秒节拍补普攻至多 2 秒; 仍锁定或未确认时该段在强化E处结束, 不接重击/尾段(重击只接在强化E后); 测试模式只等待且不接重击 | `test_community_stints_follow_the_workshop_script`, `test_bilibili_q1_attacks_through_a3_and_returns_for_a5`, `test_enhanced_skill_waits_for_a5_then_keeps_the_string_going`, `test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy`, `test_an_unconfirmed_enhanced_skill_skips_the_heavy`, `test_enhanced_skill_is_pressed_again_until_the_icon_goes_out`, `test_skill_test_mode_keeps_the_normals_but_not_the_enhanced_skill` | 两版各 3 轮: 日志出现 “enhanced skill lit / confirmed”, 画面上强化E实际释放; 记录亮起耗时与是否出现 “still locked” | 自动通过, 实机 open |
 | CA-12 | 魔女形态累计时长到期放 Q2, 非黯星开轮 | Q2 后直接交还调度, 不再尝试 Q1 | `test_q2_for_time_leaves_without_trying_q1_again` | Q2 后无 “clicked ultimate but no effect” | 自动通过, 实机 open |
 
+### 黑羽测试开关: 队友不放大招
+
+实测(15:58 两人队 b站版)两次回场补普攻约 2.8 秒强化E仍未解锁; 用户怀疑队友大招演出打断黑羽普攻段数。
+新增默认关闭的测试开关, 共享 RU 路径仅在 `BaseChar.available` 加一行 `[lw]` 接线, 逻辑在 `src/lw/`。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CA-13 | “黑羽测试:队友不放大招”开/关, 队内有无黑羽副C | 开且有黑羽副C: 黑羽以外角色大招视为未就绪, 不评分不释放; 黑羽 Q1/Q2 不变; 关或无黑羽副C时与原行为一致 | `TestHoldTeamUltimatesForBlackbirdTest`, 全量回归 | 开启后整场仅黑羽放 Q; 对比强化E解锁耗时 | 自动通过, 实机 open |
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

@@ -19,6 +19,7 @@ import math
 
 from src.lw.coaxis import (
     COAXIS_NORMAL_ATTACK_INTERVAL,
+    combat_config_task,
     coordinated_axis_partners,
     finish_axis_turn,
 )
@@ -34,6 +35,7 @@ SCHEME_BILIBILI = "b站版"
 SCHEMES = [SCHEME_COMMUNITY, SCHEME_BILIBILI]
 INTRO_DURATION = "黑羽合轴入场静默等待(s)"
 SKILL_UNLOCK_LIMIT = "黑羽强化E未亮补普攻上限(s)"
+HOLD_TEAM_ULTIMATES = "黑羽测试:队友不放大招"
 COMMUNITY_Q1_ATTACK = "黑羽社区版Q1到预输入普攻(s)"
 COMMUNITY_A123 = "黑羽社区版A1-A3时长(s)"
 COMMUNITY_A4_A5 = "黑羽社区版A4到A5间隔(s)"
@@ -50,7 +52,7 @@ BILIBILI_HEAVY = "黑羽b站版重击长按(s)"
 GROUP_SETTINGS = "黑羽合轴设置"
 GROUP_COMMUNITY = "黑羽社区版合轴时序"
 GROUP_BILIBILI = "黑羽b站版合轴时序"
-SETTINGS_KEYS = [ENABLE, SCHEME, INTRO_DURATION, SKILL_UNLOCK_LIMIT]
+SETTINGS_KEYS = [ENABLE, SCHEME, INTRO_DURATION, SKILL_UNLOCK_LIMIT, HOLD_TEAM_ULTIMATES]
 COMMUNITY_KEYS = [
     COMMUNITY_Q1_ATTACK, COMMUNITY_A123, COMMUNITY_A4_A5, COMMUNITY_A5_SKILL,
     COMMUNITY_SKILL_HEAVY, COMMUNITY_HEAVY, COMMUNITY_HEAVY_ATTACK,
@@ -69,6 +71,7 @@ DEFAULTS = {
     SCHEME: SCHEME_COMMUNITY,
     INTRO_DURATION: 1.3,
     SKILL_UNLOCK_LIMIT: 2.0,
+    HOLD_TEAM_ULTIMATES: False,
     # Community values are the workshop script's own sleeps; Q1 counts its 0.3s key wait.
     COMMUNITY_Q1_ATTACK: 4.4,
     COMMUNITY_A123: 0.93,
@@ -86,7 +89,10 @@ DEFAULTS = {
 }
 _UNCALIBRATED = "未经实机标定"
 DESCRIPTIONS = {
-    GROUP_SETTINGS: "黑羽参与合轴开关, 社区版/b站版方案选择, 环合入场静默等待, 强化E未亮补普攻上限",
+    GROUP_SETTINGS: (
+        "黑羽参与合轴开关, 社区版/b站版方案选择, 环合入场静默等待, 强化E未亮补普攻上限, "
+        "队友不放大招测试开关"
+    ),
     GROUP_COMMUNITY: "社区原稿的开大后分段动作时序, 默认值即原稿数值",
     GROUP_BILIBILI: "b站版开大后分段动作时序, 默认值由社区版数值推导, " + _UNCALIBRATED,
     ENABLE: (
@@ -102,6 +108,10 @@ DESCRIPTIONS = {
     ),
     INTRO_DURATION: (
         "仅环合切入时静默等待, 默认1.3秒与残虹一致; 社区原稿为0.2秒; 普通切人不等待"
+    ),
+    HOLD_TEAM_ULTIMATES: (
+        "测试用: 开=队里有黑羽副C时, 除黑羽外的角色都不放大招(视为大招未就绪), "
+        "用来排查队友大招演出是否打断黑羽普攻段数; 黑羽自己的Q1/Q2不受影响; 测完记得关"
     ),
     SKILL_UNLOCK_LIMIT: (
         "强化E要打满A5才解锁, 重击只接在强化E之后; 等待超时仍未亮(连段断了)就继续普攻推进到A5, "
@@ -149,6 +159,20 @@ SKILL_DODGED = "dodged"
 STAGE_OPENED = -1
 STAGE_FIRST = 0
 STAGE_SECOND = 1
+
+
+def team_ultimates_held(char) -> bool:
+    """Test switch: every teammate of a Blackbird sub DPS keeps its ultimate."""
+
+    from src.lw.blackbird_sub_dps import BlackbirdSubDps
+
+    if isinstance(char, BlackbirdSubDps):
+        return False
+    config = getattr(combat_config_task(char), "config", None)
+    if not hasattr(config, "get") or config.get(HOLD_TEAM_ULTIMATES, False) is not True:
+        return False
+    chars = getattr(getattr(char, "task", None), "chars", None) or ()
+    return any(isinstance(mate, BlackbirdSubDps) for mate in chars)
 
 
 def seconds(char, key):

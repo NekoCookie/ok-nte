@@ -957,6 +957,8 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
     def available(self, box, check_color=True, check_cd=True):
         if box == "ultimate" and not self.task.combat_session.use_ultimate:
             return False
+        if box == "ultimate" and self.lw_ultimate_held_for_test():  # [lw]
+            return False
         if self.is_current_char:
             return self.task.available(box, check_color=check_color, check_cd=check_cd)
         else:

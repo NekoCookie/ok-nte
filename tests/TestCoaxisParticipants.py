@@ -705,6 +705,24 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.normal_attack.assert_not_called()
 
 
+class TestHoldTeamUltimatesForBlackbirdTest(unittest.TestCase):
+    def test_switch_holds_every_teammate_ultimate_but_blackbirds(self):
+        team = blackbird_team()
+        team.task.combat_session = SimpleNamespace(use_ultimate=True)
+        team.task.ultimate_available = lambda _index: True
+        config = team.task.get_task_by_class(None).config
+        zankou, blackbird = team.zankou, team.blackbird
+        zankou.index = 1
+        self.assertTrue(zankou.available("ultimate"))
+
+        config[blackbird_coaxis.HOLD_TEAM_ULTIMATES] = True
+        self.assertFalse(zankou.available("ultimate"))
+        self.assertFalse(blackbird_coaxis.team_ultimates_held(blackbird))
+
+        team.task.chars.remove(blackbird)  # no Blackbird sub DPS: the switch does nothing
+        self.assertTrue(zankou.available("ultimate"))
+
+
 class TestCoaxisConfigMigration(unittest.TestCase):
     def test_old_switch_migrates_without_overwriting_independent_choices(self):
         for old in (False, True):

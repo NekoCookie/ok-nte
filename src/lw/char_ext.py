@@ -30,6 +30,13 @@ class CharExtMixin(_CharProxy):
         super().__init__(*args, **kwargs)
         self.lw_entry_started_at = -1.0
 
+    def lw_ultimate_held_for_test(self) -> bool:
+        """Blackbird overlap test switch: teammates read their ultimates as not ready."""
+
+        from src.lw.blackbird_coaxis import team_ultimates_held
+
+        return team_ultimates_held(self)
+
     def lw_skill_cooldown_hint(self):
         """返回技能结算使用的标称 CD；未知角色交给 CombatExt 的保守占位。"""
 
