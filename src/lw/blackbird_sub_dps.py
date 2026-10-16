@@ -273,6 +273,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     SECOND_ULTIMATE_WAIT = 1.5
     SECOND_ULTIMATE_POLL_INTERVAL = 0.1
     DARK_STAR_REACTION_WAIT = 3.0
+    WITCH_Q1_FREEZE = 2.6  # RU Blackbird's Q1 unfreeze wait, still recorded as the freeze
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -357,13 +358,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.stint_opens_dark_star = True  # E would only refill a full cycle
             elif (yield skill):
                 self.stint_opens_dark_star = True
-            if not self.in_ult and (yield ultimate.repeat_for_entry()):
-                self.in_ult = True
-                if coaxis_enabled:
-                    # The Witch form is spent in overlap stints instead of one long stand.
-                    self.start_witch_axis()
-                else:
-                    self.perform_in_ult(context, skill)
+            if not self.in_ult:
+                # An overlap Q1 sends its scheme's attacks in place of RU's unfreeze attacks.
+                self.witch_q1_pending = coaxis_enabled
+                opened = yield ultimate.repeat_for_entry()
+                self.witch_q1_pending = False
+                if opened:
+                    self.in_ult = True
+                    if coaxis_enabled:
+                        # The Witch form is spent in overlap stints instead of one long stand.
+                        self.start_witch_axis()
+                    else:
+                        self.perform_in_ult(context, skill)
 
         def entry():
             if (
@@ -485,10 +491,24 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return True
         return step in (Step.IDLE, Step.OPEN, Step.LATE) and bool(self.skill_available())
 
+    def _wait_ultimate_unfreeze(self, start, click=True):
+        """Q1 opening an overlap Witch form: the Q1 stint inputs replace RU's attacks."""
+
+        if self.in_ult or not self.witch_q1_pending:
+            return super()._wait_ultimate_unfreeze(start, click)
+        self.witch_q1_pending = False
+        self.witch_stint_start = self._stamp()
+        freeze_end = self.witch_stint_start + self.WITCH_Q1_FREEZE
+        blackbird_coaxis.run_q1_stint(self, self.witch_stint_start - start)
+        duration = min(self._stamp(), freeze_end) - start
+        self.add_freeze_duration(start, duration)
+        return duration
+
     def start_witch_axis(self):
         self.witch_axis_stage = blackbird_coaxis.STAGE_OPENED
         self.witch_field_used = 0.0
-        self.witch_stint_start = self._stamp()
+        if self.witch_stint_start < 0:
+            self.witch_stint_start = self._stamp()
         self.logger.info(f"blackbird witch form overlap start, {blackbird_coaxis.scheme(self)}")
 
     def end_witch_axis(self):
@@ -673,8 +693,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.witch_field_used += self._elapsed(self.witch_stint_start)
             self.witch_stint_start = -1.0
             if self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
-                # The Q1 stint left early (Dark Star route); the next stint starts the string.
-                self.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+                # The Q1 stint left on the Dark Star route without its hand-off stint.
+                self.witch_axis_stage = blackbird_coaxis.stage_after_q1(self)
         super().switch_out()
         self._finish_dark_star_relay()
 
@@ -732,6 +752,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
         self.witch_stint_start = -1.0
+        self.witch_q1_pending = False
         self._main_ult_frame = None
         self._main_ult_ready = False
 

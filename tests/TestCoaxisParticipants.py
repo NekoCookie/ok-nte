@@ -424,10 +424,19 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIsNone(char._heavy_started_at)
         return char
 
+    def run_q1_stint(self, scheme, since_q1):
+        char = self.attack_char(scheme, None)
+        self.assertTrue(blackbird_coaxis.run_q1_stint(char, since_q1))
+        return char
+
     def test_community_stints_follow_the_workshop_script(self):
         community = blackbird_coaxis.SCHEME_COMMUNITY
+        # Cutscene over 1.5s after the Q1 press: silent until 4.4s, then one normal (A3).
+        q1 = self.run_q1_stint(community, 1.5)
+        self.assertEqual(self.inputs(q1), ["tap"])
+        self.assertAlmostEqual([e[1] for e in q1.events if e[0] == "tap"][0], 2.9)
         opened = self.run_stint(community, blackbird_coaxis.STAGE_OPENED)
-        self.assertEqual(self.inputs(opened), ["tap"])
+        self.assertEqual(self.inputs(opened), [])
         self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
         first = self.run_stint(community, blackbird_coaxis.STAGE_FIRST)
@@ -441,21 +450,48 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "hold"][0], 0.8)
         self.assertEqual(loop.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
-    def test_bilibili_stints_alternate_a4_queue_and_a5_skill_heavy(self):
+    def test_bilibili_q1_attacks_through_a3_and_returns_for_a5(self):
         bilibili = blackbird_coaxis.SCHEME_BILIBILI
+        # Cutscene over 1.5s after the Q1 press: attack until 4.65s to queue A4, then leave.
+        q1 = self.run_q1_stint(bilibili, 1.5)
+        self.assertEqual(set(self.inputs(q1)), {"tap"})
+        self.assertGreater(len(self.inputs(q1)), 1)
+        self.assertAlmostEqual(q1.clock, 3.15)
         opened = self.run_stint(bilibili, blackbird_coaxis.STAGE_OPENED)
         self.assertEqual(self.inputs(opened), [])
-        self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
+        second = self.run_stint(bilibili, blackbird_coaxis.STAGE_SECOND)
+        self.assertEqual(self.inputs(second), ["tap", "gold_skill", "hold"])
+        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.78)
+        self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
         first = self.run_stint(bilibili, blackbird_coaxis.STAGE_FIRST)
         self.assertEqual(set(self.inputs(first)), {"tap"})
         self.assertAlmostEqual(first.clock, 0.4)
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
-        second = self.run_stint(bilibili, blackbird_coaxis.STAGE_SECOND)
-        self.assertEqual(self.inputs(second), ["tap", "gold_skill", "hold"])
-        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.78)
-        self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+    def test_overlap_q1_replaces_the_unfreeze_attacks_with_its_stint(self):
+        for scheme, expected_end in (
+            (blackbird_coaxis.SCHEME_COMMUNITY, 4.4),
+            (blackbird_coaxis.SCHEME_BILIBILI, 4.65),
+        ):
+            with self.subTest(scheme=scheme):
+                team = blackbird_team()
+                blackbird = team.blackbird
+                blackbird._lw_config()[blackbird_coaxis.SCHEME] = scheme
+                blackbird.normal_attack = mock.Mock()
+                team.task.add_freeze_duration = mock.Mock()
+                blackbird.witch_q1_pending = True
+                q1_pressed = _Clock.now
+                _Clock.now += 1.5  # cutscene
+                duration = blackbird._wait_ultimate_unfreeze(q1_pressed)
+                self.assertAlmostEqual(_Clock.now - q1_pressed, expected_end)
+                blackbird.normal_attack.assert_called()
+                # The freeze record keeps RU's 2.6s after the cutscene.
+                self.assertAlmostEqual(duration, 4.1)
+                team.task.add_freeze_duration.assert_called_once_with(q1_pressed, duration)
+                self.assertFalse(blackbird.witch_q1_pending)
 
     def test_outside_the_witch_form_overlap_yields_without_input(self):
         char = self.run_stint(blackbird_coaxis.SCHEME_BILIBILI, None)
@@ -563,7 +599,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         _Clock.now += 3.0
         blackbird.switch_out()
         self.assertAlmostEqual(blackbird.witch_field_used, 3.0)
-        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)  # community
         _Clock.now += 20.0  # off field: the Witch form is paused
         self.assertFalse(blackbird.witch_q2_due())
         state = blackbird.lw_export_combat_state()
