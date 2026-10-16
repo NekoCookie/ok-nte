@@ -297,6 +297,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.blackbird.perform_in_ult = lambda *_: casts.append("enhanced E")
                 with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
                     _run_entry(team.blackbird)
+                if enabled and mode == MODE_ZANKOU_OPENING_WITCH:
+                    # Overlap Witch form: her Q1 does not wait for Sakiri's buff (user rule).
+                    self.assertEqual(casts, ["E", "Q"])
+                    continue
                 self.assertEqual(casts, [])
                 sakiri = team.sakiri
                 sakiri.index = 3
@@ -912,7 +916,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
             claims = blackbird.combat_plan(None).claims
         self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.HIGH])
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
-            self.assertNotIn(
+            # User rule: her Q1 does not wait for Sakiri's buff either.
+            self.assertIn(
                 FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
             )
 
