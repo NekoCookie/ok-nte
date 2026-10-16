@@ -850,12 +850,12 @@ def perform_requiem_double_4a_coaxis(
     return True
 
 
-def perform_requiem_free_skill_coaxis(
+def perform_requiem_free_skill_followup(
     char: "BaseChar",
     context: "CombatContext",
-    partner: "BaseChar",
+    partner: "BaseChar | None" = None,
 ) -> bool:
-    """Finish Requiem's free skill with axis normals before returning to Zankou."""
+    """Finish the skill's attack tail and yield, regardless of idle overlap settings."""
 
     settings = coordinated_axis_settings(char)
     interrupted = _run_combat_normal_attacks(
@@ -864,10 +864,14 @@ def perform_requiem_free_skill_coaxis(
         COAXIS_NORMAL_ATTACK_INTERVAL,
         stop_when=lambda: _requiem_axis_interrupt_pending(char),
     )
-    if interrupted:
-        return _resume_requiem_axis_after_interrupt(char, context, partner)
-    finish_axis_turn(char, reason="requiem free skill coordinated axis complete")
-    return True
+    if interrupted and partner is not None:
+        result = _resume_requiem_axis_after_interrupt(char, context, partner)
+    else:
+        result = True
+    char._free_skill_switch_pending = True
+    if partner is not None:
+        finish_axis_turn(char, reason="requiem free skill followup complete")
+    return result
 
 
 def _zankou_should_yield_to_planner(char: "BaseChar") -> bool:

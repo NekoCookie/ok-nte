@@ -182,14 +182,15 @@ class TestRequiemDouble4aPlan(unittest.TestCase):
         m.assert_not_called()
         self.assertTrue(any(a.slot == ActionSlot.LEGACY_COMBO for a in plan.actions))
 
-    def test_free_skill_execute_breaks_a5_and_followups(self):
+    def test_free_skill_execute_uses_the_resource_followup_without_idle_axis(self):
         c = self._requiem(real=False)
         c.click_skill = mock.MagicMock(return_value=True)
         c._free_skill_break_a5 = mock.MagicMock()
         c.free_skill_followup_attack = mock.MagicMock()
-        self.assertTrue(c._execute_free_skill(None))
-        c._free_skill_break_a5.assert_called_once()
-        c.free_skill_followup_attack.assert_called_once()
+        with mock.patch("src.char.Requiem.perform_requiem_free_skill_followup", return_value=True):
+            self.assertTrue(c._execute_free_skill(None))
+        c._free_skill_break_a5.assert_not_called()
+        c.free_skill_followup_attack.assert_not_called()
 
 
 if __name__ == "__main__":

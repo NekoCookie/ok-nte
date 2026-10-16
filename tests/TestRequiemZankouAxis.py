@@ -20,7 +20,7 @@ from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_requiem_combat_axis,
     perform_requiem_double_4a_coaxis,
-    perform_requiem_free_skill_coaxis,
+    perform_requiem_free_skill_followup,
     perform_zankou_combat_axis,
     run_zankou_opening_gold_skill,
 )
@@ -876,7 +876,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         requiem.free_skill_followup_attack = mock.MagicMock()
 
         with mock.patch(
-            "src.char.Requiem.perform_requiem_free_skill_coaxis", return_value=True
+            "src.char.Requiem.perform_requiem_free_skill_followup", return_value=True
         ) as axis_followup:
             self.assertTrue(requiem._execute_free_skill(context))
 
@@ -1207,13 +1207,13 @@ class TestRequiemZankouAxis(unittest.TestCase):
         zankou = FakeCombatChar(config_task)
         context = SimpleNamespace()
 
-        self.assertTrue(perform_requiem_free_skill_coaxis(requiem, context, zankou))
+        self.assertTrue(perform_requiem_free_skill_followup(requiem, context, zankou))
 
         self.assertEqual(
             [(name, round(at, 2)) for name, at in requiem.events if name == "tap"],
             [("tap", 0.0), ("tap", 0.1), ("tap", 0.2)],
         )
-        self.assertAxisHandoff(requiem, zankou, "requiem free skill coordinated axis complete")
+        self.assertAxisHandoff(requiem, zankou, "requiem free skill followup complete")
         self.assertTrue(requiem._coaxis_switch_pending)
 
     def test_requiem_free_skill_axis_finishes_pending_double_4a_before_handoff(self):
@@ -1237,7 +1237,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         requiem.logger = mock.MagicMock()
 
-        self.assertTrue(perform_requiem_free_skill_coaxis(requiem, context, zankou))
+        self.assertTrue(perform_requiem_free_skill_followup(requiem, context, zankou))
 
         self.assertEqual(
             [(name, round(at, 1)) for name, at in requiem.events if name == "tap"],
@@ -1268,7 +1268,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         requiem.sleep = trigger_ordinary_dodge
 
-        self.assertTrue(perform_requiem_free_skill_coaxis(requiem, context, zankou))
+        self.assertTrue(perform_requiem_free_skill_followup(requiem, context, zankou))
 
         self.assertAlmostEqual(requiem.clock, 0.55)
         self.assertAxisHandoff(requiem, zankou, "requiem ordinary-dodge coordinated axis complete")
@@ -1283,14 +1283,14 @@ class TestRequiemZankouAxis(unittest.TestCase):
         requiem.task.chars = [requiem, zankou, support]
         context = SimpleNamespace()
 
-        self.assertTrue(perform_requiem_free_skill_coaxis(requiem, context, zankou))
+        self.assertTrue(perform_requiem_free_skill_followup(requiem, context, zankou))
 
         self.assertEqual(
             [(name, round(at, 2)) for name, at in requiem.events if name == "tap"],
             [("tap", 0.0), ("tap", 0.1)],
         )
         # A pending support ultimate wins through its own planner claim, not a whitelist.
-        self.assertAxisHandoff(requiem, zankou, "requiem free skill coordinated axis complete")
+        self.assertAxisHandoff(requiem, zankou, "requiem free skill followup complete")
 
     def test_zankou_sound_dodge_recovers_then_restarts_axis(self):
         config_task = make_config_task(

@@ -24,12 +24,13 @@ from src.lw.coaxis import (
     coordinated_axis_partners,
 )
 from src.lw.combat_templates import MainDps
+from src.lw.requiem_actions import RequiemActionsMixin
 from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
 from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_requiem_combat_axis,
     perform_requiem_double_4a_coaxis,
-    perform_requiem_free_skill_coaxis,
+    perform_requiem_free_skill_followup,
 )
 from src.sound_trigger.SoundCombatContext import SoundCombatContext
 
@@ -118,7 +119,7 @@ class _RequiemCombatIO:
         time.sleep(ms / 1000.0)
 
 
-class Requiem(MainDps):
+class Requiem(RequiemActionsMixin, MainDps):
     """Main DPS template with off-field skill overlap after skill cast."""
 
     cn_name = "安魂曲主C"
@@ -169,7 +170,6 @@ class Requiem(MainDps):
     G_SKILL_MARGIN = 0.08          # 番茄要比平底锅高出此值才算就绪, 否则分不清 → 不按(宁漏勿乱)
     G_SKILL_DEBUG_DUMP = False     # [诊断] 临时采图开关; 实战默认关闭, 避免同步写盘阻塞战斗
     FREE_SKILL_ATTACK_INTERVAL = 0.1
-    FREE_SKILL_FOLLOWUP_ATTACK_DURATION = 0.85
 
     _skill_real_template = None
     _skill_free_template = None
@@ -354,18 +354,12 @@ class Requiem(MainDps):
         return perform_dark_star_relay(self)
 
     def _execute_free_skill(self, context=None):
-        """免费技动作: 放招→闪避打断拖沓的a5→后续输出。"""
+        """Free skill: finish its normal attacks, then hand the field to the planner."""
         if self.click_skill(time_out=1.0):
-            self.logger.info("requiem FREE skill cast, staying on field")
-            coaxis_partner = coordinated_axis_partner(
-                self,
-                context,
+            self.logger.info("requiem FREE skill cast, finishing attacks before handoff")
+            return perform_requiem_free_skill_followup(
+                self, context, coordinated_axis_partner(self, context)
             )
-            if coaxis_partner is not None and context is not None:
-                return perform_requiem_free_skill_coaxis(self, context, coaxis_partner)
-            self._free_skill_break_a5()
-            self.free_skill_followup_attack()
-            return True
         return False
 
     def wait_intro(self, time_out=-1, click=True):  # [lw]
@@ -381,13 +375,18 @@ class Requiem(MainDps):
     def wait_switch_cd(self):  # [lw]
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
-        if dark_star_relay(self) or getattr(self, "_coaxis_switch_pending", False):
+        if (
+            dark_star_relay(self)
+            or getattr(self, "_coaxis_switch_pending", False)
+            or getattr(self, "_free_skill_switch_pending", False)
+        ):
             return
         super().wait_switch_cd()
 
     def should_force_off_field(self):
         return (
             time.time() < getattr(self, "skill_off_field_until", 0.0)
+            or getattr(self, "_free_skill_switch_pending", False)
             or (
                 getattr(self, "_coaxis_switch_pending", False)
                 and bool(coordinated_axis_partners(self))
@@ -400,6 +399,7 @@ class Requiem(MainDps):
         if self.is_current_char:
             # Nobody could take the axis handoff; resume Requiem's own entry flow.
             clear_coaxis_handoff(self)
+            self.lw_clear_resource_handoff()
 
     def lw_sound_dodge_block_reason(self):  # [lw]
         """Block automatic sound dodge while a real-skill departure is pending."""
@@ -760,6 +760,7 @@ class Requiem(MainDps):
         """Discard an unconsumed ordinary-dodge restart after leaving the field."""
 
         clear_coaxis_handoff(self)
+        self.lw_clear_resource_handoff()
         self._coaxis_ordinary_dodge_restart_pending = False
         self._real_skill_sound_dodge_blocked = False  # [lw]
         super().switch_out()
@@ -780,43 +781,6 @@ class Requiem(MainDps):
             self.continues_normal_attack(skill_cd, interval=self.IDLE_NEAR_SKILL_INTERVAL)
             return
         self.combo_attack()
-
-    def free_skill_followup_attack(self):
-        """免费技能后的后续输出: 大招好了先开、辅助有资源就让位, 否则打一轮 combo。"""
-        if self._burst_ultimate_ready():
-            if self.click_ultimate():
-                return
-        if not coaxis_idle_allowed(self):
-            return
-        if self.should_yield_to_support(include_probe=False):
-            self.logger.info("support confirmed resource during requiem follow-up attack")
-            return
-        self.combo_attack()
-
-    def _free_skill_break_a5(self):
-        """免费技能放出后用闪避(lshift)打断那又慢又低伤的第五下平A(a5), 省掉它直接接后续输出。
-        delay=技能→闪避的等待; hold=闪避键按住; wait=打断后到后续的间隔。全读"角色自定义配置"可实时调。
-        hold<=0 视为关闭(不打断)。与测试脚手架(_run_free_skill_combo_test)同一份配置。"""
-        from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
-        task = self._jump_task()
-        delay = self._read_jump_task_conf(RequiemCombatConfigTask.CONF_FREE_BREAK_DELAY, task=task)
-        hold = self._read_jump_task_conf(RequiemCombatConfigTask.CONF_FREE_BREAK_JUMP_HOLD, task=task)
-        wait = self._read_jump_task_conf(RequiemCombatConfigTask.CONF_FREE_BREAK_WAIT, task=task)
-        if hold <= 0:
-            return  # 关: 不打断, 沿用免费技能后的默认后续(会顺出 a5)
-        io = _RequiemCombatIO(self)  # 普通 io: 就一下打断, 不需中途复查
-        ctypes.windll.winmm.timeBeginPeriod(1)
-        try:
-            if delay > 0:
-                io.sleep_ms(delay)
-            self.task.send_key_down(self.DODGE_KEY)   # 闪避打断 a5
-            io.sleep_ms(hold)
-            self.task.send_key_up(self.DODGE_KEY)
-            if wait > 0:
-                io.sleep_ms(wait)
-        finally:
-            ctypes.windll.winmm.timeEndPeriod(1)
-        self.logger.info(f"免费技能后闪避打断a5: 等{delay:.0f}→闪避{hold:.0f}→等{wait:.0f}ms")
 
     def _mark_real_skill_overlap(self, reason):
         """真技能确认进CD后: 安排 overlap 下场 + 当场锚16s CD。
@@ -960,6 +924,7 @@ class Requiem(MainDps):
 
     def reset_state(self):
         super().reset_state()
+        self.lw_clear_resource_handoff()
         self.skill_off_field_until = 0.0
         self._pending_double_4a = None
         self._d4_front_left_ms = 0.0

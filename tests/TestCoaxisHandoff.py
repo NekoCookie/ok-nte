@@ -92,6 +92,13 @@ class TestCoaxisHandoff(unittest.TestCase):
 
 
 class TestRequiemHandoffLifecycle(unittest.TestCase):
+    def test_resource_handoff_skips_the_idle_switch_cooldown(self):
+        requiem = Requiem.__new__(Requiem)
+        requiem._free_skill_switch_pending = True
+        with mock.patch.object(MainDps, "wait_switch_cd") as wait:
+            requiem.wait_switch_cd()
+        wait.assert_not_called()
+
     def _requiem(self):
         requiem = Requiem.__new__(Requiem)
         requiem._coaxis_switch_pending = True
@@ -99,20 +106,24 @@ class TestRequiemHandoffLifecycle(unittest.TestCase):
 
     def test_leaving_the_field_clears_the_handoff(self):
         requiem = self._requiem()
+        requiem._free_skill_switch_pending = True
         with mock.patch.object(MainDps, "switch_out"):
             requiem.switch_out()
 
         self.assertFalse(coaxis_handoff_pending(requiem))
+        self.assertFalse(requiem._free_skill_switch_pending)
         self.assertFalse(requiem.should_force_off_field())
 
     def test_staying_current_after_switch_attempt_resumes_own_entry_flow(self):
         requiem = self._requiem()
+        requiem._free_skill_switch_pending = True
         requiem.is_current_char = True
         with mock.patch.object(MainDps, "switch_next_char"):
             requiem.switch_next_char()
 
         self.assertFalse(coaxis_handoff_pending(requiem))
         self.assertFalse(requiem._coaxis_switch_pending)
+        self.assertFalse(requiem._free_skill_switch_pending)
 
 
 if __name__ == "__main__":

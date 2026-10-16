@@ -425,6 +425,24 @@ G 时序仅记录证据, 本次不调整: 当前是等满配置的 1.30 秒后�
 修改的 4 个 Python 文件 `py_compile` 与 `git diff --check` 通过。
 ruff 未安装, 未运行; 本次未操作真实游戏窗口, 以上人工验收行及账本保持 `open`。
 
+## 安魂曲免费技后续与合轴开关解耦 (2026-10-16)
+
+用户现场发现关闭安魂曲合轴后, 免费技回退到早期主动闪避打断 A5。
+原因是新普攻后续被合轴搭档条件包住, 无搭档时旧分支仍存在。
+本次统一免费技成功后的普攻后续, 单独记录资源动作结束后的交接,
+合轴开关只控制无资源的普攻/重击接棒; 旧主动闪避与整轮 combo 回退已删除。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CE-06 | 安魂曲参与合轴开/关, 免费技实际放出, 含另两人合轴 | 免费技后按配置普攻, 不主动发 Shift 打断 A5, 完成后让出站场; 不要求有合轴搭档; 不增加整轮空闲 combo; 自然声音闪避保留; 切走或无人可切时清理资源交接标志 | `TestRequiemSkill.test_free_skill_attacks_then_yields_without_a_scripted_dodge`, `TestCoaxisParticipants.test_disabled_requiem_finishes_free_skill_attacks_then_yields`, `TestRequiemZankouAxis` 免费技动作与中断回归, `TestCoaxisHandoff` 生命周期 | 关闭安魂曲合轴后连续 3 次免费技, 每次接普攻再切走, 无主动 Shift; 开启后同样验证, 声音触发闪避单独观察 | 自动通过, 实机 open |
+
+`perform_requiem_free_skill_followup` 迁移全部生产/测试调用, 不保留旧 helper 别名。
+动作返回值与异常传播不变; 单独资源交接标志由 LW mixin 初始化,
+角色离场、切人无目标和状态重置清理。UI/普通输入边界与用户配置值不变。
+专项 139 项通过; 全量 1251 项通过, 随后补充的资源交接冷却专项通过。
+修改的 Python 文件 `py_compile` 与 `git diff --check` 通过。
+ruff 未安装; 未操作真实游戏窗口, 账本保持 `open`。
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

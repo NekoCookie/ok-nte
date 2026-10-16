@@ -48,6 +48,7 @@ def make_requiem(clock, skill_kind="real", skill_available=True,
     r._real_skill_sound_dodge_blocked = False
     r._pending_double_4a = None
     r.index = 0
+    r.now = lambda: clock.now
     r.task = mock.MagicMock()
     r.task.config = {}
     r.task.in_animation = False
@@ -327,14 +328,15 @@ class TestRequiemSkillClassification(unittest.TestCase):
         )
         self.assertIsNone(r.lw_sound_dodge_block_reason())
 
-    # ---- 视觉判免费 → 留场,不切,不起手平A ----
-    def test_free_skill_stays_on_field(self):
+    def test_free_skill_attacks_then_yields_without_a_scripted_dodge(self):
         r = make_requiem(self.clock, skill_kind="free")
         run_requiem_plan(r)
         r.engage_before_skill.assert_not_called()
-        self.assertFalse(r.should_force_off_field(), "免费技能不应触发下场")
-        r._free_skill_break_a5.assert_called_once()  # 免费技能后应先跳A打断a5
-        r.free_skill_followup_attack.assert_called_once()
+        self.assertTrue(r.should_force_off_field())
+        r.normal_attack.assert_called()
+        r.task.send_key_down.assert_not_called()
+        r._free_skill_break_a5.assert_not_called()
+        r.free_skill_followup_attack.assert_not_called()
 
     # ---- 识别不到(None)→ 按真技能处理(切人)----
     def test_unknown_treated_as_real(self):

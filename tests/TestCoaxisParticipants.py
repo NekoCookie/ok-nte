@@ -104,10 +104,15 @@ class TestCoaxisParticipants(unittest.TestCase):
         requiem._maybe_trigger_g_skill.assert_called_once()
         self.assertFalse(requiem.should_stay_on_field())
 
-    def test_disabled_requiem_does_not_add_idle_combo_after_a_free_skill(self):
+    def test_disabled_requiem_finishes_free_skill_attacks_then_yields(self):
         requiem, _task, _config, _planner = self.requiem_outside_axis()
         requiem.combo_attack = mock.Mock()
-        type(requiem).free_skill_followup_attack(requiem)
+        requiem.task.send_key_down = mock.Mock()
+        requiem.click_skill.return_value = True
+        requiem._execute_free_skill()
+        requiem.normal_attack.assert_called()
+        requiem.task.send_key_down.assert_not_called()
+        self.assertTrue(requiem.should_force_off_field())
         requiem.combo_attack.assert_not_called()
 
     def test_normal_requiem_field_time_returns_if_the_other_axis_cannot_run(self):
