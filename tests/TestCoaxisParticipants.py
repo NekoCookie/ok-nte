@@ -745,7 +745,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team, _ = self.witch_team()
                 blackbird = team.blackbird
                 blackbird.has_cd = lambda _box: cooling
-                blackbird.available = lambda _box, **_kw: lit
+                blackbird.ultimate_available = lambda check_color=True: lit
                 blackbird._click_during_ultimate_unfreeze = mock.Mock()
                 team.task.lw_add_freeze_duration = mock.Mock()
                 team.task.wait_until = lambda cond, post_action=None, time_out=0: cond()
@@ -756,21 +756,23 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     100.0, 2.5, cause="ultimate"
                 )
 
-    def test_q2_for_time_leaves_without_trying_q1_again(self):
-        team, casts = self.witch_team()
-        team.state["main_ult"] = False
-        team.state["ult"] = True
-        team.blackbird.witch_field_used = 11.0
+    def test_q2_for_time_opens_the_next_witch_form_when_q1_is_lit(self):
+        for q1_lit, expected in ((True, ["Q2", "E", "Q1"]), (False, ["Q2"])):
+            with self.subTest(q1_lit=q1_lit):
+                team, casts = self.witch_team()
+                blackbird = team.blackbird
+                team.state["main_ult"] = False
+                blackbird.witch_field_used = 11.0
 
-        def q2_keeps_the_icon_lit():
-            casts.append("Q2" if team.blackbird.in_ult else "Q1")
-            return True
+                def click_ultimate(blackbird=blackbird, casts=casts, q1_lit=q1_lit):
+                    casts.append("Q2" if blackbird.in_ult else "Q1")
+                    team.state["ult"] = q1_lit and blackbird.in_ult  # refilled after Q2
+                    return True
 
-        team.blackbird.click_ultimate = q2_keeps_the_icon_lit  # icon read still lit after Q2
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True) as run:
-            _run_entry(team.blackbird)
-        self.assertEqual(casts, ["Q2"])
-        run.assert_called_once()
+                blackbird.click_ultimate = click_ultimate
+                with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+                    _run_entry(blackbird)
+                self.assertEqual(casts, expected)
 
     def test_witch_stints_keep_q2_until_the_form_is_about_to_run_out(self):
         team, casts = self.witch_team()

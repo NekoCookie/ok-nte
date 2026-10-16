@@ -403,10 +403,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 )
                 yield close_witch
                 self.end_witch_axis()
-                if not opens_dark_star:
-                    # A lit Q1 icon right after Q2 still did not cast in game; leave.
+                if not opens_dark_star and not self.ultimate_available():
+                    # Q1 still charging after Q2; leave instead of trying it.
                     yield coaxis
                     return
+                # Q1 refilled (it can be cast right away, user-confirmed): open the next form.
             # During the protected window, attack overlap does not replay Q/E setup.
             if coaxis_enabled and self.dark_star_step() is Step.WINDOW:
                 yield coaxis
@@ -528,7 +529,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         self.logger.info("waiting for Q2 unfreeze")
         self.task.wait_until(
-            lambda: self.has_cd("ultimate") or self.available("ultimate"),
+            lambda: self.has_cd("ultimate") or self.ultimate_available(),
             post_action=lambda: click and self._click_during_ultimate_unfreeze(),
             time_out=2,
         )
