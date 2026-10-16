@@ -331,7 +331,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             priority_ready=lambda _: False,
         )
         claims = []
-        if self.skill_available() and resource_turn_allowed(context):
+        if (
+            coaxis_enabled
+            and not self.is_current_char
+            and blackbird_coaxis.a5_stint_pending(self)
+        ):
+            # A4 is queued: the next switch decision, after one partner stint, is hers.
+            claims.append(FieldClaim.strict(reason="blackbird A4 queued, back for A5"))
+        elif self.skill_available() and resource_turn_allowed(context):
             claims.append(FieldClaim.normal(reason="sub dps dark star cycle"))
         coaxis = self.planner_action(
             tags={Planner.ActionTag.DAMAGE, Planner.ActionTag.FIELD_TIME},
@@ -421,31 +428,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 requiem = self.team_requiem()
                 if requiem is not None:
                     started = self._stamp()
-                    steps = [FollowupStep.for_entry_reaction(requiem)]
                     if coaxis_enabled and self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
-                        # The Q1 stint queued A4: after Requiem's one stint, straight back.
+                        # The Q1 stint queued A4: Requiem's stint is the one partner stint,
+                        # then her strict claim brings Blackbird back for A5.
                         self.witch_axis_stage = blackbird_coaxis.stage_after_q1(self)
-                    a4_queued = coaxis_enabled and blackbird_coaxis.a5_stint_pending(self)
-                    if a4_queued:
-                        steps.append(FollowupStep.for_switch(
-                            self, "back to blackbird after dark star", wait_for_turn=False
-                        ))
-                        blackbird_coaxis.reserve_team_ultimates(self, context)
-
-                    def expired():
-                        if self.left_field_time < started:  # the reaction has not happened
-                            return self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT
-                        return (
-                            not a4_queued
-                            or not blackbird_coaxis.a5_stint_pending(self)
-                            or self._elapsed(self.left_field_time)
-                            >= blackbird_coaxis.ROUTE_BACK_LIMIT
-                        )
-
+                        if blackbird_coaxis.a5_stint_pending(self):
+                            blackbird_coaxis.reserve_team_ultimates(self, context)
                     context.request_route(
-                        steps,
+                        [FollowupStep.for_entry_reaction(requiem)],
                         reason="blackbird cycle opens dark star with requiem",
-                        until=expired,
+                        until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
                         on_finish=self._finish_dark_star_relay,
                     )
                     return
@@ -516,8 +508,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if self.is_current_char:
             return True
         if coordinated_axis_partners(self) and blackbird_coaxis.a5_stint_pending(self):
-            # A4 is queued: her return comes before any round step (live deadlock: the
-            # Flame step refused her while the route back to her held Requiem).
+            # A4 is queued: her return comes before any round step (live: the Flame step
+            # refused her while she had to come back).
             return True
         step = self.dark_star_step()
         if step is Step.INACTIVE:

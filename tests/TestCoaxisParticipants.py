@@ -11,7 +11,9 @@ from unittest import mock
 from ok import TaskDisabledException
 
 from src.combat.BaseCombatTask import BaseCombatTask
-from src.combat.planner import ActionSlot, ActionTag, CombatPlanner, ExpectedEntry, FieldPreference
+from src.combat.planner import (
+    ActionSlot, ActionTag, CombatPlanner, ExpectedEntry, FieldClaimLevel, FieldPreference,
+)
 from src.lw import blackbird_coaxis
 from src.lw.blackbird_sub_dps import (
     MODE,
@@ -500,48 +502,6 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual(first.clock, 0.4)
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
-    def test_queued_a4_routes_one_partner_and_straight_back(self):
-        char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
-        requiem = SimpleNamespace(impl_id=IDS[0], is_dead=False, index=0, last_perform=5.0)
-        zankou = char.task.chars[1]
-        zankou.index, zankou.last_perform = 1, 9.0
-        char.index = 2
-        char.task.chars = [requiem, zankou, char]
-        context = mock.Mock()
-        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
-        steps = context.request_route.call_args.args[0]
-        # Requiem was off field longest; then straight back to Blackbird.
-        self.assertEqual([step.target_indices for step in steps], [{0}, {2}])
-        self.assertTrue(steps[0].wait_for_turn)
-        self.assertFalse(steps[1].wait_for_turn)
-        until = context.request_route.call_args.kwargs["until"]
-        self.assertFalse(until())
-        char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # back for A5 -> E -> heavy
-        self.assertTrue(until())
-
-        requiem.last_perform = 12.0  # Requiem just took her turn: Zankou goes next
-        char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
-        context = mock.Mock()
-        blackbird_coaxis.perform_blackbird_axis(char, context)
-        steps = context.request_route.call_args.args[0]
-        self.assertEqual([step.target_indices for step in steps], [{1}, {2}])
-
-        # After the E -> heavy nothing is queued: the planner orders the partners freely.
-        heavy = self.attack_char(blackbird_coaxis.STAGE_SECOND)
-        heavy.index = 2
-        heavy.task.chars = [requiem, zankou, heavy]
-        context = mock.Mock()
-        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(heavy, context))
-        self.assertEqual(heavy.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
-        context.request_route.assert_not_called()
-
-    def test_one_partner_needs_no_route(self):
-        char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
-        char.task.chars[1].index = 1
-        context = mock.Mock()
-        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
-        context.request_route.assert_not_called()
-
     def test_teammate_ultimates_are_reserved_while_a4_waits_for_a5(self):
         for stage, reserved in (
             (blackbird_coaxis.STAGE_OPENED, True),
@@ -837,7 +797,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(team.blackbird.in_ult)
         self.assertIsNone(team.blackbird.witch_axis_stage)
 
-    def test_dark_star_q1_routes_requiem_then_straight_back_with_a4_queued(self):
+    def test_dark_star_q1_sends_requiem_with_a4_queued_and_ultimates_held(self):
         # Live: the Q1 that opened Dark Star went Blackbird -> Requiem -> Zankou -> Blackbird,
         # off field long enough to lose the queued A4.
         team, casts = self.witch_team(stage=None)
@@ -858,22 +818,25 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(casts, ["E", "Q1"])
         self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
         steps = context.request_route.call_args.args[0]
+        self.assertEqual(len(steps), 1)  # a route never locks Requiem's own turn
         self.assertTrue(steps[0].requires_entry_reaction)
-        self.assertEqual(steps[1].target_indices, {blackbird.index})
-        self.assertFalse(steps[1].wait_for_turn)
         context.reserve_actions.assert_called_once()
 
-        expired = context.request_route.call_args.kwargs["until"]
-        self.assertFalse(expired())
-        blackbird.lw_on_element_reaction(team.requiem)  # Dark Star opened with Requiem
-        _Clock.now += 4.0  # past the 3s reaction wait, still waiting for her A5 stint
-        self.assertFalse(expired())
-        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # A5 -> E -> heavy done
-        self.assertTrue(expired())
-
+    def test_queued_a4_claims_the_next_switch_after_one_partner(self):
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        blackbird = team.blackbird
+        team.put_on_field(team.requiem)
+        claims = blackbird.combat_plan(None).claims
+        self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.STRICT])
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # after E -> heavy
+        self.assertNotIn(
+            FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
+        )
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
-        _Clock.now += blackbird_coaxis.ROUTE_BACK_LIMIT  # never hold the team on the route
-        self.assertTrue(expired())
+        team.put_on_field(blackbird)  # on field she claims nothing
+        self.assertNotIn(
+            FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
+        )
 
     def test_queued_a4_lets_her_back_in_whatever_the_round_step(self):
         # Live deadlock: the Flame step refused her while the route back to her held Requiem.

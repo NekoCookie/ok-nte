@@ -18,20 +18,20 @@ queued and that stint alternate. While A4 waits for the A5 stint, a planner rese
 keeps the teammates' ultimates (a cutscene would restart the string at A1): the hand-off
 is a plain overlap, and the ultimates come after the E -> heavy.
 
-With two partners (Requiem and Zankou), a stint that leaves A4 queued routes exactly one
-partner stint (about 1s each) and straight back: those two hand off to each other on
-their own, and two partner stints in a row would let the queued string lapse. After the
-E -> heavy nothing is pending, so the planner orders the partners freely.
+While A4 waits she also holds a strict field claim, so the switch decision right after
+one partner's stint (about 1s) brings her back: with Requiem and Zankou both in, they
+would otherwise hand off to each other and let the queued string lapse. The claim does
+not lock the partner's own turn, unlike a route. After the E -> heavy nothing is
+pending, so the planner orders the partners freely.
 """
 
 import math
 import time
 
-from src.combat.planner import ActionReservation, FollowupStep, Planner
+from src.combat.planner import ActionReservation, Planner
 from src.lw.coaxis import (
     COAXIS_NORMAL_ATTACK_INTERVAL,
     combat_config_task,
-    coordinated_axis_partner,
     coordinated_axis_partners,
     finish_axis_turn,
 )
@@ -143,9 +143,6 @@ SKILL_LIT_RATIO = 0.08
 # game, length not measured); the icon only counts as lit after staying lit this long.
 SKILL_LIT_STABLE = 0.3
 SKILL_INPUT_ATTEMPTS = 3
-# A route back to her ends after this long anyway, so nothing can hold the team on it;
-# a guard, not a game value.
-ROUTE_BACK_LIMIT = 5.0
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
 SKILL_DODGED = "dodged"
@@ -185,32 +182,6 @@ def reserve_team_ultimates(char, context) -> None:
         [ActionReservation.for_action(mate, Planner.ActionSlot.ULTIMATE) for mate in mates],
         reason="blackbird A4 queued: teammates hold ultimates until her enhanced E and heavy",
         until=lambda: not a5_stint_pending(char),
-    )
-
-
-def route_back_after_one_partner(char, context) -> None:
-    """With two partners and A4 queued, send one partner (longest off field) and come back."""
-
-    partners = coordinated_axis_partners(char, context)
-    if len(partners) < 2:
-        return
-    partner = coordinated_axis_partner(char, context)
-    if partner is None:
-        return
-    stamp = getattr(char, "_stamp", None)
-    clock = stamp if callable(stamp) else time.time
-    started = clock()
-    context.request_route(
-        [
-            FollowupStep.for_switch(partner, "blackbird witch overlap partner stint"),
-            FollowupStep.for_switch(char, "back to blackbird witch overlap", wait_for_turn=False),
-        ],
-        reason=f"blackbird witch overlap via {partner}",
-        until=lambda: (
-            not a5_stint_pending(char)
-            or getattr(char, "is_dead", False)
-            or clock() - started >= ROUTE_BACK_LIMIT
-        ),
     )
 
 
@@ -494,6 +465,5 @@ def perform_blackbird_axis(char, context):
     char.witch_axis_stage = next_stage if tail_stage is None else tail_stage
     if context is not None and a5_stint_pending(char):
         reserve_team_ultimates(char, context)
-        route_back_after_one_partner(char, context)
     finish_axis_turn(char, reason=f"blackbird witch stage {stage} queued")
     return True

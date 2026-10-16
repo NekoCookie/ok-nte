@@ -564,6 +564,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-30 | 三人合轴(黑羽+安魂曲+残虹)魔女期间 | 仅预输入 A4 离场的那段 `request_route`(E→重击后不发): 切一名搭档(coordinated_axis_partner, 离场最久者) → 等其打完本轮 → 切回黑羽; 两人队不发; Q2 后失效 | `test_queued_a4_routes_one_partner_and_straight_back`, `test_one_partner_needs_no_route` | 实机顺序为 黑羽→安魂曲→黑羽→残虹→黑羽, 不再出现连续两个搭档 | 自动通过, 实机 open |
 | CA-31 | 合轴魔女 Q1 同时黯星开轮(三人队) | 黯星路线在“切安魂曲环合”后加“切回黑羽”, 并保留队友大招到黑羽打完 A5→E→重击; 路线有效期: 环合前 3s, 环合后到 A5 段结束 | `test_dark_star_q1_routes_requiem_then_straight_back_with_a4_queued` | 实机 22:03 Q1 后 黑羽→安魂曲→残虹→黑羽 丢 A4; 修后 Q1 后为 黑羽→安魂曲→黑羽 | 自动通过, 实机 open |
 | CA-32 | 回黑羽路线与黯星轮步骤死锁 | A4 预输入待 A5 时 `lw_can_switch_in` 无论黯星轮哪一步都放行; 两条回黑羽路线加 5s 保底有效期 | `test_queued_a4_lets_her_back_in_whatever_the_round_step`, 黯星 Q1 路线测试 | 实机 22:10 FLAME 步拒绝黑羽切入, 路线锁住安魂曲循环入场等待+普攻到重开; 修后安魂曲环合后切回黑羽 | 自动通过, 实机 open |
+| CA-33 | 回黑羽由严格路线改为严格回场请求 | CA-30/CA-31 的路线实机两次锁死安魂曲(22:10、22:15); 撤掉两条回黑羽路线, A4 待 A5 且不在场时 `FieldClaim.strict`, 黯星开轮路线恢复只含环合一步 | `test_queued_a4_claims_the_next_switch_after_one_partner`, `test_dark_star_q1_sends_requiem_with_a4_queued_and_ultimates_held`, 真实 planner 脚本: 等 A5 时安魂曲后决策为黑羽, E→重击后为残虹蓄焰 | 实机顺序 黑羽→一名搭档→黑羽, 无卡死 | 自动通过, 实机 open |
 
 ## 完成门禁
 
