@@ -572,7 +572,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-38 | 黑羽合轴时环合已满 | 用户规则: 合轴魔女保持很久, Q2 结束时普通E 早已转好, 环合满不再跳过普通E(非合轴仍跳过); E 没放出但环合满仍记为本轮开黯星 | `test_a_full_cycle_does_not_hold_the_e_in_overlap` | 合轴下环合满时开大前照样放普通E | 自动通过, 实机 open |
 | CA-39 | 黑羽魔女合轴遇黯星轮中转 | 实机: 早雾增益步里黑羽开大预输入 A4, 残虹与黑羽都执行 dark_star_relay 互相交棒、早雾因 A4 进不来, 死循环发呆。魔女合轴期间黑羽入场不中转, 作为 A4 接手人的残虹不中转 | `test_witch_overlap_plays_through_the_sakiri_step` | 不再互相切不出手 | 自动通过, 实机 open |
 | CA-40 | 早雾增益步里黑羽 Q1 与早雾 Q 谁先 | 用户澄清: 不等早雾 Q 充能, 但早雾 Q 已就绪时早雾先; `q1_goes_now` 统一 E/Q 放行、切入、回场请求、入场判断 | `test_a_ready_q1_claims_her_next_entry`, 开局环合交接用例(早雾 Q 就绪仍先早雾) | 早雾 Q 好了先早雾再黑羽开大; 早雾 Q 没好黑羽直接开 | 自动通过, 实机 open |
-| CA-41 | 切人确认被掉血误判 | 实机 02:18/02:24/02:26: 黑羽 Q1 段后游戏没接受切残虹, 黑羽掉血使血条变化被当成切人成功, 残虹合轴按键打在黑羽身上, 回黑羽 0.03s 即确认(她一直在场)。血条变化时若在场标记仍明确在别的格子则不算切人(`lw_switch_health_change_contradicted`) | `TestSwitchHealthChange` | Q1 后黑羽不再一直留场打到强化E; 日志出现 `switch health change ignored` 时说明拦下了一次误判 | 自动通过, 实机 open |
+| CA-41 | (已撤销) 切人确认被掉血误判 | 前提错误: 用户确认游戏里切残虹很快; Q1 后在场标记滞留在黑羽格子上, 拿标记否决血条变化反而拖住真实切人, 已 revert, 见 CA-43 | 删除 `TestSwitchHealthChange` | - | 已撤销 |
 | CA-42 | 早雾 Q 下场识别漏判使黑羽抢先开大 | 实机 02:37/02:42: 早雾大招图标先读 0.73/0.77, 黑羽环合入场后读 0.65-0.68(RU 阈值 0.7)判未就绪, 黑羽跳过早雾直接开大; 同类 0.62-0.68 读数后早雾都能立即放出 Q。`sakiri_ultimate_ready`: 本场读到过就绪且之后早雾没放过 Q 则仍算就绪 | `test_a_sakiri_q_seen_ready_stays_ready_until_she_casts_it` | 早雾 Q 好时黑羽环合后先切早雾 | 自动通过, 实机 open |
 
 ## 完成门禁

@@ -647,9 +647,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         time_out,
     ):
         if switch_key_sent_at > 0 and current_time - switch_key_sent_at >= 0.04:
-            if self.is_health_changed(frame) is True and not (
-                self.lw_switch_health_change_contradicted(switch_to, frame)  # [lw]
-            ):
+            if self.is_health_changed(frame) is True:
                 return "active health change", last_index_check
 
         if current_time - last_index_check < 0.35:
