@@ -782,6 +782,24 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertTrue(team.blackbird.in_ult)
         self.assertEqual(team.blackbird.witch_axis_stage, blackbird_coaxis.STAGE_OPENED)
 
+    def test_q2_wait_ends_once_the_icon_is_lit_or_cooling(self):
+        # RU waited 2s + 4s for a cooldown while attacking; a refilled Q1 never shows one.
+        for cooling, lit in ((False, True), (True, False)):
+            with self.subTest(cooling=cooling, lit=lit):
+                team, _ = self.witch_team()
+                blackbird = team.blackbird
+                blackbird.has_cd = lambda _box: cooling
+                blackbird.available = lambda _box, **_kw: lit
+                blackbird._click_during_ultimate_unfreeze = mock.Mock()
+                team.task.lw_add_freeze_duration = mock.Mock()
+                team.task.wait_until = lambda cond, post_action=None, time_out=0: cond()
+                with mock.patch("src.lw.blackbird_sub_dps.time.time", return_value=102.5):
+                    duration = blackbird._wait_ultimate_unfreeze(100.0)
+                self.assertAlmostEqual(duration, 2.5)
+                team.task.lw_add_freeze_duration.assert_called_once_with(
+                    100.0, 2.5, cause="ultimate"
+                )
+
     def test_q2_for_time_leaves_without_trying_q1_again(self):
         team, casts = self.witch_team()
         team.state["main_ult"] = False

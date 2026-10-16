@@ -404,7 +404,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 yield close_witch
                 self.end_witch_axis()
                 if not opens_dark_star:
-                    # Q1 is on cooldown right after Q2; leave instead of trying it again.
+                    # A lit Q1 icon right after Q2 still did not cast in game; leave.
                     yield coaxis
                     return
             # During the protected window, attack overlap does not replay Q/E setup.
@@ -510,7 +510,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def _wait_ultimate_unfreeze(self, start, click=True):
         """Q1 opening an overlap Witch form: the Q1 stint inputs replace RU's attacks."""
 
-        if self.in_ult or not self.witch_q1_pending:
+        if self.in_ult:
+            return self._wait_q2_unfreeze(start, click)
+        if not self.witch_q1_pending:
             return super()._wait_ultimate_unfreeze(start, click)
         self.witch_q1_pending = False
         self.witch_stint_start = self._stamp()
@@ -518,6 +520,20 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         blackbird_coaxis.run_q1_stint(self, self.witch_stint_start - start)
         duration = min(self._stamp(), freeze_end) - start
         self.add_freeze_duration(start, duration)
+        return duration
+
+    def _wait_q2_unfreeze(self, start, click):
+        """RU waits up to 6s for the ultimate to go on cooldown, attacking meanwhile; after
+        Q2 the Q1 energy can already be full, so a lit icon ends the wait as well."""
+
+        self.logger.info("waiting for Q2 unfreeze")
+        self.task.wait_until(
+            lambda: self.has_cd("ultimate") or self.available("ultimate"),
+            post_action=lambda: click and self._click_during_ultimate_unfreeze(),
+            time_out=2,
+        )
+        duration = time.time() - start
+        self.task.lw_add_freeze_duration(start, duration, cause="ultimate")
         return duration
 
     def start_witch_axis(self):
