@@ -866,10 +866,28 @@ class TestBlackbirdOverlap(unittest.TestCase):
         expired = context.request_route.call_args.kwargs["until"]
         self.assertFalse(expired())
         blackbird.lw_on_element_reaction(team.requiem)  # Dark Star opened with Requiem
-        _Clock.now += 5.0  # past the 3s reaction wait, still waiting for her A5 stint
+        _Clock.now += 4.0  # past the 3s reaction wait, still waiting for her A5 stint
         self.assertFalse(expired())
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # A5 -> E -> heavy done
         self.assertTrue(expired())
+
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        _Clock.now += blackbird_coaxis.ROUTE_BACK_LIMIT  # never hold the team on the route
+        self.assertTrue(expired())
+
+    def test_queued_a4_lets_her_back_in_whatever_the_round_step(self):
+        # Live deadlock: the Flame step refused her while the route back to her held Requiem.
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        blackbird = team.blackbird
+        team.put_on_field(team.requiem)
+        for step in Step:
+            with self.subTest(step=step), mock.patch.object(
+                blackbird, "dark_star_step", return_value=step
+            ):
+                self.assertTrue(blackbird.lw_can_switch_in())
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
+            self.assertFalse(blackbird.lw_can_switch_in())
 
     def test_dark_star_round_closes_the_witch_form_with_q2_before_e(self):
         team, casts = self.witch_team()

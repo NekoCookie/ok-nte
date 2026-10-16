@@ -143,6 +143,9 @@ SKILL_LIT_RATIO = 0.08
 # game, length not measured); the icon only counts as lit after staying lit this long.
 SKILL_LIT_STABLE = 0.3
 SKILL_INPUT_ATTEMPTS = 3
+# A route back to her ends after this long anyway, so nothing can hold the team on it;
+# a guard, not a game value.
+ROUTE_BACK_LIMIT = 5.0
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
 SKILL_DODGED = "dodged"
@@ -194,13 +197,20 @@ def route_back_after_one_partner(char, context) -> None:
     partner = coordinated_axis_partner(char, context)
     if partner is None:
         return
+    stamp = getattr(char, "_stamp", None)
+    clock = stamp if callable(stamp) else time.time
+    started = clock()
     context.request_route(
         [
             FollowupStep.for_switch(partner, "blackbird witch overlap partner stint"),
             FollowupStep.for_switch(char, "back to blackbird witch overlap", wait_for_turn=False),
         ],
         reason=f"blackbird witch overlap via {partner}",
-        until=lambda: not a5_stint_pending(char) or getattr(char, "is_dead", False),
+        until=lambda: (
+            not a5_stint_pending(char)
+            or getattr(char, "is_dead", False)
+            or clock() - started >= ROUTE_BACK_LIMIT
+        ),
     )
 
 

@@ -435,7 +435,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     def expired():
                         if self.left_field_time < started:  # the reaction has not happened
                             return self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT
-                        return not a4_queued or not blackbird_coaxis.a5_stint_pending(self)
+                        return (
+                            not a4_queued
+                            or not blackbird_coaxis.a5_stint_pending(self)
+                            or self._elapsed(self.left_field_time)
+                            >= blackbird_coaxis.ROUTE_BACK_LIMIT
+                        )
 
                     context.request_route(
                         steps,
@@ -509,6 +514,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         """E whenever it is ready, except inside Dark Star and while the round is routed."""
 
         if self.is_current_char:
+            return True
+        if coordinated_axis_partners(self) and blackbird_coaxis.a5_stint_pending(self):
+            # A4 is queued: her return comes before any round step (live deadlock: the
+            # Flame step refused her while the route back to her held Requiem).
             return True
         step = self.dark_star_step()
         if step is Step.INACTIVE:
