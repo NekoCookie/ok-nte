@@ -400,7 +400,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIs(team.blackbird.dark_star_step(), Step.IDLE)
         self.assertEqual(team.blackbird.left_field_time, 98)
 
-    def attack_char(self, scheme, stage, dodge_times=(), unlock_taps=None, presses_needed=1):
+    def attack_char(self, scheme, stage, dodge_times=(), unlock_taps=1, presses_needed=1):
         """The enhanced E icon lights 0.3s after the ``unlock_taps``-th normal (A5 landing)
         and goes out after ``presses_needed`` E inputs."""
 
@@ -414,8 +414,6 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.lw_skills_disabled_for_test = lambda: False
         char.witch_axis_stage = stage
         char.task.chars = [char, SimpleNamespace(impl_id=IDS[1], is_dead=False)]
-        if unlock_taps is None:
-            unlock_taps = 2 if scheme == blackbird_coaxis.SCHEME_COMMUNITY else 1
         icon = {"taps": [], "presses": 0}
 
         def normal_attack():
@@ -442,6 +440,18 @@ class TestBlackbirdOverlap(unittest.TestCase):
     @staticmethod
     def inputs(char):
         return [e[0] for e in char.events if e[0] in ("tap", "gold_skill", "hold")]
+
+    def assert_clicked_until_skill(self, char, tail):
+        """Normals from the stint start every 0.1s with no idle gap, then ``tail``."""
+
+        inputs = self.inputs(char)
+        self.assertEqual(inputs[len(inputs) - len(tail):], tail)
+        self.assertEqual(set(inputs[:len(inputs) - len(tail)]), {"tap"})
+        taps = [e[1] for e in char.events if e[0] == "tap"][:len(inputs) - len(tail)]
+        self.assertEqual(taps[0], 0.0)
+        for earlier, later in zip(taps, taps[1:]):
+            self.assertAlmostEqual(later - earlier, 0.1, delta=0.051)
+        return taps
 
     def run_stint(self, scheme, stage):
         char = self.attack_char(scheme, stage)
@@ -471,9 +481,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
         loop = self.run_stint(community, blackbird_coaxis.STAGE_SECOND)
-        self.assertEqual(self.inputs(loop), ["tap", "tap", "gold_skill", "hold", "tap"])
-        # Pressed as soon as the icon lights (0.3s after the second normal), not after 0.78s.
-        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 0.55)
+        self.assert_clicked_until_skill(loop, ["gold_skill", "hold", "tap"])
+        # Pressed as soon as the icon lights, not after the script's fixed 0.25s + 0.78s.
+        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 0.3)
         self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "hold"][0], 0.8)
         self.assertEqual(loop.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
@@ -489,7 +499,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
         second = self.run_stint(bilibili, blackbird_coaxis.STAGE_SECOND)
-        self.assertEqual(self.inputs(second), ["tap", "gold_skill", "hold"])
+        self.assert_clicked_until_skill(second, ["gold_skill", "hold"])
         self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.3)
         self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
@@ -520,43 +530,41 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.task.add_freeze_duration.assert_called_once_with(q1_pressed, duration)
                 self.assertFalse(blackbird.witch_q1_pending)
 
-    def test_enhanced_skill_waits_for_a5_then_keeps_the_string_going(self):
-        # The string broke: the icon only lights after two more normals.
-        char = self.attack_char(
-            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, unlock_taps=3
-        )
-        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        inputs = self.inputs(char)
-        self.assertEqual(inputs[-2:], ["gold_skill", "hold"])
-        taps = [e[1] for e in char.events if e[0] == "tap"]
-        self.assertGreaterEqual(taps[1], 0.78)  # no extra normal inside the A5 window
-        self.assertTrue(all(b - a >= 0.1 - 1e-9 for a, b in zip(taps[1:], taps[2:])))
-        skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
-        self.assertAlmostEqual(skill_at, taps[2] + 0.3, delta=0.06)
+    def test_normals_keep_clicking_until_the_enhanced_skill_lights(self):
+        # The string broke: the icon only lights 0.3s after the sixth normal.
+        for scheme in blackbird_coaxis.SCHEMES:
+            with self.subTest(scheme=scheme):
+                char = self.attack_char(scheme, blackbird_coaxis.STAGE_SECOND, unlock_taps=6)
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                taps = self.assert_clicked_until_skill(
+                    char, ["gold_skill", "hold", "tap"]
+                    if scheme == blackbird_coaxis.SCHEME_COMMUNITY else ["gold_skill", "hold"],
+                )
+                skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
+                self.assertAlmostEqual(skill_at, taps[5] + 0.3, delta=0.051)
 
     def test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy(self):
-        # The E step starts after the last scripted normal: 0.25s in for community.
-        for scheme, skill_step_at in zip(blackbird_coaxis.SCHEMES, (0.25, 0.0)):
+        for scheme in blackbird_coaxis.SCHEMES:
             with self.subTest(scheme=scheme):
                 char = self.attack_char(scheme, blackbird_coaxis.STAGE_SECOND, unlock_taps=99)
                 self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
                 self.assertTrue(coaxis_handoff_pending(char))
-                self.assertEqual(set(self.inputs(char)), {"tap"})  # no E, heavy or tail
-                self.assertAlmostEqual(char.clock, skill_step_at + 0.78 + 2.0, delta=0.06)
+                self.assert_clicked_until_skill(char, [])  # no E, heavy or tail
+                self.assertAlmostEqual(char.clock, 2.8, delta=0.06)
 
     def test_an_unconfirmed_enhanced_skill_skips_the_heavy(self):
         char = self.attack_char(
             blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, presses_needed=99
         )
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assertEqual(self.inputs(char), ["tap", "gold_skill", "gold_skill", "gold_skill"])
+        self.assert_clicked_until_skill(char, ["gold_skill"] * 3)
 
     def test_enhanced_skill_is_pressed_again_until_the_icon_goes_out(self):
         char = self.attack_char(
             blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, presses_needed=2
         )
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assertEqual(self.inputs(char), ["tap", "gold_skill", "gold_skill", "hold"])
+        self.assert_clicked_until_skill(char, ["gold_skill", "gold_skill", "hold"])
 
     def test_outside_the_witch_form_overlap_yields_without_input(self):
         char = self.run_stint(blackbird_coaxis.SCHEME_BILIBILI, None)
@@ -567,12 +575,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char = self.attack_char(blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND)
         char.lw_skills_disabled_for_test = lambda: True
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assertEqual(self.inputs(char), ["tap"])  # no enhanced E, so no heavy
-        self.assertAlmostEqual(char.clock, 0.78)
+        self.assert_clicked_until_skill(char, [])  # no enhanced E, so no heavy
+        self.assertAlmostEqual(char.clock, 2.8, delta=0.06)
 
     def test_dodge_during_charge_releases_input_and_restarts_the_string(self):
         char = self.attack_char(
-            blackbird_coaxis.SCHEME_COMMUNITY, blackbird_coaxis.STAGE_SECOND, dodge_times=(1.5,)
+            blackbird_coaxis.SCHEME_COMMUNITY, blackbird_coaxis.STAGE_SECOND, dodge_times=(1.0,)
         )
         self.assertFalse(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertIsNone(char._heavy_started_at)

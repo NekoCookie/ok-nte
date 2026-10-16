@@ -524,7 +524,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 
 | 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| CA-11 | 魔女形态分段的强化E步骤: A5 后点亮, 连段断开需补普攻, 始终锁定, 按后未熄灭, 技能测试模式 | 亮起立即按, 熄灭确认, 最多 3 次输入; 超时后 0.1 秒节拍补普攻至多 2 秒; 仍锁定或未确认时该段在强化E处结束, 不接重击/尾段(重击只接在强化E后); 测试模式只等待且不接重击 | `test_community_stints_follow_the_workshop_script`, `test_bilibili_q1_attacks_through_a3_and_returns_for_a5`, `test_enhanced_skill_waits_for_a5_then_keeps_the_string_going`, `test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy`, `test_an_unconfirmed_enhanced_skill_skips_the_heavy`, `test_enhanced_skill_is_pressed_again_until_the_icon_goes_out`, `test_skill_test_mode_keeps_the_normals_but_not_the_enhanced_skill` | 两版各 3 轮: 日志出现 “enhanced skill lit / confirmed”, 画面上强化E实际释放; 记录亮起耗时与是否出现 “still locked” | 自动通过, 实机 open |
+| CA-11 | 魔女形态分段的强化E步骤: A5 后点亮, 连段断开需补普攻, 始终锁定, 按后未熄灭, 技能测试模式 | 亮起立即按, 熄灭确认, 最多 3 次输入; 超时后 0.1 秒节拍补普攻至多 2 秒; 仍锁定或未确认时该段在强化E处结束, 不接重击/尾段(重击只接在强化E后); 测试模式只等待且不接重击 | `test_community_stints_follow_the_workshop_script`, `test_bilibili_q1_attacks_through_a3_and_returns_for_a5`, `test_normals_keep_clicking_until_the_enhanced_skill_lights`, `test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy`, `test_an_unconfirmed_enhanced_skill_skips_the_heavy`, `test_enhanced_skill_is_pressed_again_until_the_icon_goes_out`, `test_skill_test_mode_keeps_the_normals_but_not_the_enhanced_skill` | 两版各 3 轮: 日志出现 “enhanced skill lit / confirmed”, 画面上强化E实际释放; 记录亮起耗时与是否出现 “still locked” | 自动通过, 实机 open |
 | CA-12 | 魔女形态累计时长到期放 Q2, 非黯星开轮 | Q2 后直接交还调度, 不再尝试 Q1 | `test_q2_for_time_leaves_without_trying_q1_again` | Q2 后无 “clicked ultimate but no effect” | 自动通过, 实机 open |
 
 ### 黑羽测试开关: 队友不放大招
@@ -535,6 +535,17 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | CA-13 | “黑羽测试:队友不放大招”开/关, 队内有无黑羽副C | 开且有黑羽副C: 黑羽以外角色大招视为未就绪, 不评分不释放; 黑羽 Q1/Q2 不变; 关或无黑羽副C时与原行为一致 | `TestHoldTeamUltimatesForBlackbirdTest`, 全量回归 | 开启后整场仅黑羽放 Q; 对比强化E解锁耗时 | 自动通过, 实机 open |
+
+### 强化E前改为连点
+
+15:58 实测黑羽回场先点一下后静等最多 0.78 秒看图标, 强化E未解锁时画面表现为“发呆”。
+用户确认重击只接在强化E后, E 前叠普攻不影响重击。两版强化E前改为 0.1 秒连点并盯图标,
+删除“社区版A4到A5间隔/A5后等强化E最长、b站版A5后等强化E最长”, 等待上限改名
+“黑羽回场连点等强化E最长”, 默认 2.8 秒(原 0.78 + 2 秒总时长不变)。此项修订 CA-08/CA-11。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CA-14 | 两版回场接强化E段, 图标即亮/延后亮/不亮/按后不灭, 技能测试模式 | 回场即 0.1 秒连点, 无静等; 亮起立即按并确认, 最多 3 次; 2.8 秒不亮或未确认则不接重击直接离场; 测试模式连点同样时长不按E | `test_normals_keep_clicking_until_the_enhanced_skill_lights`, `test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy`, `test_an_unconfirmed_enhanced_skill_skips_the_heavy`, `test_enhanced_skill_is_pressed_again_until_the_icon_goes_out`, `test_skill_test_mode_keeps_the_normals_but_not_the_enhanced_skill`, 两版分段回归 | 残虹切黑羽后不再出现约 0.8 秒发呆; 日志 “lit after X s” 记录解锁耗时 | 自动通过, 实机 open |
 
 ## 完成门禁
 
