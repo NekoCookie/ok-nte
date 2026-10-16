@@ -832,6 +832,36 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(team.blackbird.in_ult)
         self.assertIsNone(team.blackbird.witch_axis_stage)
 
+    def test_q2_goes_after_the_configured_enhanced_e_heavy_rounds(self):
+        # User rule: by default Q2 goes out once the second enhanced E -> heavy is done.
+        team, casts = self.witch_team()
+        team.state["main_ult"] = False
+        blackbird = team.blackbird
+        blackbird.witch_field_used = 0.0
+        blackbird.witch_heavy_rounds = 1
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(blackbird)
+        self.assertEqual(casts, [])
+        blackbird.witch_heavy_rounds = 2
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(blackbird)
+        self.assertEqual(casts[0], "Q2")
+        self.assertEqual(blackbird.witch_heavy_rounds, 0)
+
+    def test_q2_rounds_zero_leaves_only_the_lead(self):
+        team, _ = self.witch_team()
+        blackbird = team.blackbird
+        blackbird._lw_config()[blackbird_coaxis.WITCH_Q2_ROUNDS] = 0
+        blackbird.witch_field_used = 0.0
+        blackbird.witch_heavy_rounds = 5
+        self.assertFalse(blackbird.witch_q2_due())
+
+    def test_a_heavy_after_a_cast_enhanced_e_counts_one_round(self):
+        self.assertEqual(self.run_stint(blackbird_coaxis.STAGE_SECOND).witch_heavy_rounds, 1)
+        missed = self.attack_char(blackbird_coaxis.STAGE_SECOND, unlock_taps=99)
+        blackbird_coaxis.perform_blackbird_axis(missed, None)
+        self.assertEqual(getattr(missed, "witch_heavy_rounds", 0), 0)  # no E, no round
+
     def test_dark_star_q1_hands_off_to_zankou_and_opens_dark_star_after_the_heavy(self):
         # User-tested: Requiem's ring entry (Dark Star) breaks the queued A4, so the Q1 that
         # opens the round goes Zankou's overlap -> Blackbird E -> heavy -> Requiem's ring.

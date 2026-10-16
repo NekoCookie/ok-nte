@@ -45,6 +45,7 @@ INTRO_DURATION = "黑羽合轴入场静默等待(s)"
 SKILL_UNLOCK_LIMIT = "黑羽回场连点等强化E最长(s)"
 HOLD_TEAM_ULTIMATES = "黑羽测试:队友不放大招"
 WITCH_Q2_LEAD = "黑羽魔女Q2提前量(s)"
+WITCH_Q2_ROUNDS = "黑羽魔女打完几轮强化E重击放Q2"
 Q1_A4 = "黑羽Q1到预输入A4(s)"
 A1_A4 = "黑羽A1-A3并预输入A4时长(s)"
 SKILL_HEAVY = "黑羽强化E到重击间隔(s)"
@@ -60,7 +61,8 @@ RENAMED_KEYS = {
 GROUP_SETTINGS = "黑羽合轴设置"
 GROUP_TIMING = "黑羽合轴时序"
 SETTINGS_KEYS = [
-    ENABLE, INTRO_DURATION, SKILL_UNLOCK_LIMIT, WITCH_Q2_LEAD, HOLD_TEAM_ULTIMATES,
+    ENABLE, INTRO_DURATION, SKILL_UNLOCK_LIMIT, WITCH_Q2_LEAD, WITCH_Q2_ROUNDS,
+    HOLD_TEAM_ULTIMATES,
 ]
 TIMING_KEYS = [Q1_A4, A1_A4, SKILL_HEAVY, HEAVY]
 GROUPS = {
@@ -75,6 +77,8 @@ DEFAULTS = {
     SKILL_UNLOCK_LIMIT: 2.8,
     # RU Blackbird's ULT_RETURN_LEAD_TIME.
     WITCH_Q2_LEAD: 4.0,
+    # User choice: Q2 goes out once the second enhanced E -> heavy is done.
+    WITCH_Q2_ROUNDS: 2,
     HOLD_TEAM_ULTIMATES: False,
     # Derived from the workshop community script's sleeps, not measured in game.
     Q1_A4: 4.65,
@@ -86,7 +90,7 @@ _UNCALIBRATED = "未经实机标定"
 DESCRIPTIONS = {
     GROUP_SETTINGS: (
         "黑羽参与合轴开关, 环合入场静默等待, 回场连点等强化E最长, "
-        "魔女Q2提前量, 队友不放大招测试开关"
+        "魔女Q2提前量, 几轮强化E重击后放Q2, 队友不放大招测试开关"
     ),
     GROUP_TIMING: "黑羽开大后分段动作时序(按b站视频打法), " + _UNCALIBRATED,
     ENABLE: (
@@ -104,7 +108,11 @@ DESCRIPTIONS = {
         "合轴时魔女形态按15秒站场计(沿用RU, 未实测), 黑羽累计站场到 15-该值 秒时放Q2收尾; "
         "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认4秒沿用RU; "
         "累计只算黑羽在场出手的时间, 不含Q1演出和段后切人耗时, "
-        "但含Q1演出后RU记为时停的约2.6秒"
+        "但含Q1演出后RU记为时停的约2.6秒; 与下方轮数谁先到按谁"
+    ),
+    WITCH_Q2_ROUNDS: (
+        "魔女形态里打完这么多轮强化E->重击后, 黑羽下次上场就放Q2收尾; 默认2=打完第二轮就放; "
+        "与上方提前量谁先到按谁(提前量当保底, 防魔女形态先结束); 0=不按轮数, 只按提前量"
     ),
     HOLD_TEAM_ULTIMATES: (
         "测试用: 开=队里有黑羽副C时, 除黑羽外的角色都不放大招(视为大招未就绪), "
@@ -197,6 +205,18 @@ def team_ultimates_held(char) -> bool:
         return False
     chars = getattr(getattr(char, "task", None), "chars", None) or ()
     return any(isinstance(mate, BlackbirdSubDps) for mate in chars)
+
+
+def q2_rounds(char) -> int:
+    """Enhanced E -> heavy rounds after which the Witch form closes with Q2 (0: off)."""
+
+    config = char._lw_config()
+    try:
+        value = int(config.get(WITCH_Q2_ROUNDS, DEFAULTS[WITCH_Q2_ROUNDS]) if config is not None
+                    else DEFAULTS[WITCH_Q2_ROUNDS])
+    except (TypeError, ValueError):
+        return DEFAULTS[WITCH_Q2_ROUNDS]
+    return min(10, max(0, value))
 
 
 def seconds(char, key):
@@ -329,6 +349,12 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                     dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
                     if dodged:
                         return False, tail_stage
+                # Only reached after a cast enhanced E: one enhanced E -> heavy round.
+                char.witch_heavy_rounds = getattr(char, "witch_heavy_rounds", 0) + 1
+                char.logger.info(
+                    f"blackbird enhanced E -> heavy round {char.witch_heavy_rounds} "
+                    "in this Witch form"
+                )
             else:
                 char.sleep(value)
                 if last_sound_dodge_time(char) != dodge_at:

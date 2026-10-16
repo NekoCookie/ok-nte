@@ -434,8 +434,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     return
                 opens_dark_star = self.dark_star_step() is Step.OPEN
                 self.logger.info(
-                    f"blackbird witch Q2 after {self.witch_field_time():.2f}s on field "
-                    f"(Q2 at {self.witch_q2_at():.2f}s, dark star opening {opens_dark_star})"
+                    f"blackbird witch Q2 after {self.witch_field_time():.2f}s on field and "
+                    f"{getattr(self, 'witch_heavy_rounds', 0)} enhanced E -> heavy rounds "
+                    f"(Q2 at {self.witch_q2_at():.2f}s or "
+                    f"{blackbird_coaxis.q2_rounds(self)} rounds, "
+                    f"dark star opening {opens_dark_star})"
                 )
                 yield close_witch
                 self.end_witch_axis()
@@ -586,6 +589,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def start_witch_axis(self):
         self.witch_axis_stage = blackbird_coaxis.STAGE_OPENED
         self.witch_field_used = 0.0
+        self.witch_heavy_rounds = 0
         if self.witch_stint_start < 0:
             self.witch_stint_start = self._stamp()
         self.logger.info("blackbird witch form overlap start")
@@ -594,6 +598,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.in_ult = False
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
+        self.witch_heavy_rounds = 0
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.dark_star_after_heavy = False
@@ -677,8 +682,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return self.ULT_DURATION - lead
 
     def witch_q2_due(self) -> bool:
-        """Whether the Witch form, which only runs on field, is about to run out."""
+        """The configured enhanced E -> heavy rounds are done, or the Witch form, which only
+        runs on field, is about to run out (whichever comes first)."""
 
+        rounds = blackbird_coaxis.q2_rounds(self)
+        if rounds > 0 and getattr(self, "witch_heavy_rounds", 0) >= rounds:
+            return True
         return self.witch_field_time() >= self.witch_q2_at()
 
     def witch_q2_wanted(self) -> bool:
@@ -906,6 +915,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         "opening_turn_complete",
         "witch_axis_stage",
         "witch_field_used",
+        "witch_heavy_rounds",
     )
 
     def lw_export_combat_state(self) -> dict:
@@ -944,6 +954,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.opening_turn_complete = False
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
+        self.witch_heavy_rounds = 0
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.witch_stint_end = -1.0
