@@ -932,6 +932,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
     def check_combat(self):
         """检查当前是否处于战斗状态, 如果不是则抛出异常。"""
         self.check_team_changed_during_combat()  # [lw]
+        self.lw_check_restart_dialog()  # [lw]
         if self._in_combat:
             if not self.in_combat():
                 # if self.debug:

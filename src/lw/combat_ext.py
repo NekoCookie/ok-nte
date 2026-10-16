@@ -90,6 +90,8 @@ class CombatExtMixin(_TaskProxy):
         self._last_team_signature_check = 0.0
         self._team_roster_monitor = TeamRosterMonitor()
         self._team_change_checking = False
+        self._last_restart_dialog_check = 0.0
+        self._restart_dialog_checking = False
         self._last_team_recheck = 0.0  # AutoCombatTask 的队伍重载节流
         self._team_reload_enabled = False
         self._lw_sound_dodge_status = "等待触发"
@@ -263,6 +265,48 @@ class CombatExtMixin(_TaskProxy):
         from src.lw.requiem_zankou_axis import run_zankou_opening_gold_skill
 
         return run_zankou_opening_gold_skill(self)
+
+    RESTART_DIALOG_CHECK_INTERVAL = 0.5
+    # Buttons row of the "确认退出 / 是否退出异象空间?" dialog (2000x1125 shot: y 0.65).
+    RESTART_DIALOG_BOX = (0.30, 0.60, 0.70, 0.70)
+    RESTART_DIALOG_TEXTS = ("重新挑战", "退出挑战")
+
+    def _requiem_config_value(self, attr: str, default=None):
+        get_task_by_class = getattr(self, "get_task_by_class", None)
+        if not callable(get_task_by_class):
+            return default
+
+        from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
+
+        try:
+            config_task = get_task_by_class(RequiemCombatConfigTask)
+        except (LookupError, RuntimeError, TypeError):
+            return default
+        config = getattr(config_task, "config", None)
+        key = getattr(config_task, attr, "")
+        return config.get(key, default) if key and hasattr(config, "get") else default
+
+    def lw_check_restart_dialog(self) -> None:
+        """End the combat once the restart/quit dialog shows, every 0.5s when enabled."""
+
+        if not self._in_combat or self._restart_dialog_checking:
+            return
+        now = time.time()
+        if now - self._last_restart_dialog_check < self.RESTART_DIALOG_CHECK_INTERVAL:
+            return
+        self._last_restart_dialog_check = now
+        if self._requiem_config_value("CONF_RESTART_DIALOG_ENDS_COMBAT", False) is not True:
+            return
+        self._restart_dialog_checking = True
+        try:
+            with self.skip_sleep_checks() as skip:
+                skip.all = True
+                texts = self.ocr(*self.RESTART_DIALOG_BOX) or []
+        finally:
+            self._restart_dialog_checking = False
+        names = "".join(str(getattr(text, "name", "")) for text in texts)
+        if all(label in names for label in self.RESTART_DIALOG_TEXTS):
+            self.raise_not_in_combat("restart dialog seen; this combat ends here")
 
     def lw_early_entry_ability_input_enabled(self) -> bool:
         """Return whether the Requiem coaxis entry Q/E path is explicitly enabled."""

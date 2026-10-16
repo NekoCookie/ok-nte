@@ -101,6 +101,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
     CONF_DODGE_TEST = "闪避反击测试开关"  # 布尔开关(SwitchButton); 改过名, 让旧的下拉字符串值作废
     # 实战测试开关: 开=所有 LW 角色模板不放 E/Q, 方便单独测普攻手感 + 闪避。实战读它。
     CONF_DISABLE_SKILLS = "禁用技能大招(测试)"  # 布尔开关
+    CONF_RESTART_DIALOG_ENDS_COMBAT = "检测重新挑战弹窗结束战斗"  # [lw]
     # 实战 combo 中途每隔这么久复查一次脱战: 目标被打死/打空则立即收手, 不再对着尸体空打完整轮 combo
     # (早雾那种"死了秒停手"的体感)。只影响主站场 combo; 双4a 等精调时序段不查, 免插帧扰乱跳A时机。
     # 用框架带去抖(2帧miss+0.4s)的 in_combat 判定, 不会因血条闪一下误停。实战侧(Requiem)读它; 0=关。
@@ -303,6 +304,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_MANUAL_KEY_TRIGGERS: False,
         CONF_DODGE_TEST: False,
         CONF_DISABLE_SKILLS: False,
+        CONF_RESTART_DIALOG_ENDS_COMBAT: False,
         CONF_DODGE_TEST_KEY: "7",
         CONF_FREE_BREAK_TEST_KEY: "8",
         CONF_FREE_SKILL_KEY: "e",
@@ -341,6 +343,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     self.CONF_ORDINARY_DODGE_WAIT,
                     self.CONF_MANUAL_KEY_TRIGGERS,
                     self.CONF_DISABLE_SKILLS,
+                    self.CONF_RESTART_DIALOG_ENDS_COMBAT,
                 ]),
                 # 安魂曲: 4A宏, 实战 combo/闪双4a/免费技能时序, 以及它的测试。
                 self.CONF_SECTION_REQUIEM: config_group([
@@ -443,6 +446,11 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_G_SKILL_DELAY: "每次按G后等待该毫秒数再确认图标, 最少150ms; 仍明确就绪时最多尝试3次",
                 self.CONF_DODGE_TEST: "开=每次声音闪避走一整轮(关自动战斗后调时间用)",
                 self.CONF_DISABLE_SKILLS: "开=所有LW角色模板不放E/Q; G和合轴不受影响(测手感/闪避用); 刷本记得关",
+                self.CONF_RESTART_DIALOG_ENDS_COMBAT: (
+                    "开=战斗中每0.5秒OCR一次画面中部, 同时看到'重新挑战'和'退出挑战'"
+                    "(确认退出异象空间弹窗)就当这场战斗结束, 下一场按新战斗重新开始; "
+                    "防止重开Boss后沿用上一场的角色状态"
+                ),
                 self.CONF_GROUP_DODGE: "声音闪避后的闪双4a时序",
                 self.CONF_D4_FRONT: "双4a 前段平A毫秒(打第一个4a); 太短会接不出第二个4a",
                 self.CONF_D4_JUMP_HOLD: "双4a 跳A空格+左键同按毫秒(代替闪避)",

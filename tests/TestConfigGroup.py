@@ -94,7 +94,7 @@ class TestCharacterConfigSections(unittest.TestCase):
             [
                 task.CONF_GROUP_SUPPORT_PREEMPTION, task.CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT,
                 task.CONF_ORDINARY_DODGE_WAIT, task.CONF_MANUAL_KEY_TRIGGERS,
-                task.CONF_DISABLE_SKILLS,
+                task.CONF_DISABLE_SKILLS, task.CONF_RESTART_DIALOG_ENDS_COMBAT,
             ],
         )
         self.assertEqual(
