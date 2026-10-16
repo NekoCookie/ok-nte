@@ -391,6 +391,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     yield coaxis
                     return
                 opens_dark_star = self.dark_star_step() is Step.OPEN
+                self.logger.info(
+                    f"blackbird witch Q2 after {self.witch_field_time():.2f}s on field "
+                    f"(Q2 at {self.witch_q2_at():.2f}s, dark star opening {opens_dark_star})"
+                )
                 yield close_witch
                 self.end_witch_axis()
                 if not opens_dark_star:
@@ -524,13 +528,20 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
 
-    def witch_q2_due(self) -> bool:
-        """Whether the Witch form, which only runs on field, is about to run out."""
-
+    def witch_field_time(self) -> float:
         used = self.witch_field_used
         if self.witch_stint_start >= 0:
             used += self._elapsed(self.witch_stint_start)
-        return used >= self.ULT_DURATION - self.ULT_RETURN_LEAD_TIME
+        return used
+
+    def witch_q2_at(self) -> float:
+        lead = blackbird_coaxis.seconds(self, blackbird_coaxis.WITCH_Q2_LEAD)
+        return self.ULT_DURATION - lead
+
+    def witch_q2_due(self) -> bool:
+        """Whether the Witch form, which only runs on field, is about to run out."""
+
+        return self.witch_field_time() >= self.witch_q2_at()
 
     def witch_q2_wanted(self) -> bool:
         """Q2 before the Witch form runs out, or ahead of the E that opens Dark Star."""

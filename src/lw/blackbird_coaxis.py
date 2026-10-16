@@ -45,6 +45,7 @@ SCHEMES = [SCHEME_COMMUNITY, SCHEME_BILIBILI]
 INTRO_DURATION = "黑羽合轴入场静默等待(s)"
 SKILL_UNLOCK_LIMIT = "黑羽回场连点等强化E最长(s)"
 HOLD_TEAM_ULTIMATES = "黑羽测试:队友不放大招"
+WITCH_Q2_LEAD = "黑羽魔女Q2提前量(s)"
 COMMUNITY_Q1_ATTACK = "黑羽社区版Q1到预输入普攻(s)"
 COMMUNITY_A123 = "黑羽社区版A1-A3时长(s)"
 COMMUNITY_SKILL_HEAVY = "黑羽社区版强化E到重击间隔(s)"
@@ -58,7 +59,9 @@ BILIBILI_HEAVY = "黑羽b站版重击长按(s)"
 GROUP_SETTINGS = "黑羽合轴设置"
 GROUP_COMMUNITY = "黑羽社区版合轴时序"
 GROUP_BILIBILI = "黑羽b站版合轴时序"
-SETTINGS_KEYS = [ENABLE, SCHEME, INTRO_DURATION, SKILL_UNLOCK_LIMIT, HOLD_TEAM_ULTIMATES]
+SETTINGS_KEYS = [
+    ENABLE, SCHEME, INTRO_DURATION, SKILL_UNLOCK_LIMIT, WITCH_Q2_LEAD, HOLD_TEAM_ULTIMATES,
+]
 COMMUNITY_KEYS = [
     COMMUNITY_Q1_ATTACK, COMMUNITY_A123,
     COMMUNITY_SKILL_HEAVY, COMMUNITY_HEAVY, COMMUNITY_HEAVY_ATTACK,
@@ -76,6 +79,8 @@ DEFAULTS = {
     INTRO_DURATION: 1.3,
     # Kept equal to the former 0.78s wait + 2.0s of normals; a guard, not a game value.
     SKILL_UNLOCK_LIMIT: 2.8,
+    # RU Blackbird's ULT_RETURN_LEAD_TIME.
+    WITCH_Q2_LEAD: 4.0,
     HOLD_TEAM_ULTIMATES: False,
     # Community values are the workshop script's own sleeps; Q1 counts its 0.3s key wait.
     COMMUNITY_Q1_ATTACK: 4.4,
@@ -93,7 +98,7 @@ _UNCALIBRATED = "未经实机标定"
 DESCRIPTIONS = {
     GROUP_SETTINGS: (
         "黑羽参与合轴开关, 社区版/b站版方案选择, 环合入场静默等待, 回场连点等强化E最长, "
-        "队友不放大招测试开关"
+        "魔女Q2提前量, 队友不放大招测试开关"
     ),
     GROUP_COMMUNITY: "社区原稿的开大后分段动作时序, 默认值即原稿数值",
     GROUP_BILIBILI: "b站版开大后分段动作时序, 默认值由社区版数值推导, " + _UNCALIBRATED,
@@ -113,6 +118,11 @@ DESCRIPTIONS = {
     ),
     INTRO_DURATION: (
         "仅环合切入时静默等待, 默认1.3秒与残虹一致; 社区原稿为0.2秒; 普通切人不等待"
+    ),
+    WITCH_Q2_LEAD: (
+        "合轴时魔女形态按15秒站场计(沿用RU, 未实测), 黑羽累计站场到 15-该值 秒时放Q2收尾; "
+        "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认4秒沿用RU; "
+        "累计只算黑羽在场时间, 不含Q1演出, 但含Q1演出后RU记为时停的约2.6秒"
     ),
     HOLD_TEAM_ULTIMATES: (
         "测试用: 开=队里有黑羽副C时, 除黑羽外的角色都不放大招(视为大招未就绪), "

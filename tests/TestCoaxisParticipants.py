@@ -788,9 +788,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(casts, [])
         self.assertTrue(team.blackbird.in_ult)
 
-        team.blackbird.witch_field_used = (
-            team.blackbird.ULT_DURATION - team.blackbird.ULT_RETURN_LEAD_TIME
-        )
+        team.blackbird._lw_config()[blackbird_coaxis.WITCH_Q2_LEAD] = 2.0
+        team.blackbird.witch_field_used = team.blackbird.ULT_DURATION - 4.0
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(team.blackbird)
+        self.assertEqual(casts, [])  # a smaller lead keeps the Witch form on until 13s
+        team.blackbird.witch_field_used = team.blackbird.ULT_DURATION - 2.0
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
             _run_entry(team.blackbird)
         self.assertEqual(casts[0], "Q2")
