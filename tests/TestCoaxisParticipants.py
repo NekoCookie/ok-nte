@@ -754,6 +754,25 @@ class TestBlackbirdOverlap(unittest.TestCase):
         blackbird.perform_in_ult = lambda *_: casts.append("enhanced E stand")
         return team, casts
 
+    def test_portrait_counts_as_redrawn_from_the_witch_q1_press(self):
+        team, casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        self.assertFalse(blackbird.lw_portrait_unreliable())
+        seen = []
+        cast = blackbird.click_ultimate
+
+        def click_ultimate():
+            seen.append(blackbird.lw_portrait_unreliable())  # before in_ult is set
+            return cast()
+
+        blackbird.click_ultimate = click_ultimate
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(team.blackbird)
+        self.assertEqual(casts, ["E", "Q1"])
+        self.assertEqual(seen, [True])
+        self.assertFalse(blackbird.witch_q1_casting)
+        self.assertTrue(blackbird.lw_portrait_unreliable())  # in_ult from here on
+
     def test_witch_q1_starts_overlap_stints_instead_of_standing_on_field(self):
         team, casts = self.witch_team(stage=None)
         self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)

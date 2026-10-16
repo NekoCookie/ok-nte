@@ -362,8 +362,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if not self.in_ult:
                 # An overlap Q1 sends its scheme's attacks in place of RU's unfreeze attacks.
                 self.witch_q1_pending = coaxis_enabled
-                opened = yield ultimate.repeat_for_entry()
-                self.witch_q1_pending = False
+                self.witch_q1_casting = True  # the portrait changes before in_ult is set
+                try:
+                    opened = yield ultimate.repeat_for_entry()
+                finally:
+                    self.witch_q1_casting = False
+                    self.witch_q1_pending = False
                 if opened:
                     self.in_ult = True
                     if coaxis_enabled:
@@ -698,8 +702,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return None
 
     def lw_portrait_unreliable(self) -> bool:
-        # The Witch form redraws her team portrait (slot score about 0.45 in game logs).
-        return bool(self.in_ult)
+        # The Witch form redraws her team portrait (slot score about 0.45 in game logs),
+        # already during the Q1 that opens it.
+        return bool(self.in_ult) or self.witch_q1_casting
 
     def lw_skill_on_cd(self) -> bool:
         return bool(self.task.has_cd("skill"))
@@ -787,6 +792,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.witch_q1_pending = False
+        self.witch_q1_casting = False
         self._main_ult_frame = None
         self._main_ult_ready = False
 
