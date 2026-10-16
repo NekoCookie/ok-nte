@@ -61,3 +61,16 @@ def install_task_info_layout(main_window):
         task_tab._lw_task_info_layout_callback = update_height
         task_tab.timer.timeout.connect(update_height)
         update_height()
+
+
+def install_trigger_tab_preferences(main_window):
+    """[lw] Start on the trigger tab and keep its task info card once shown.
+
+    The framework jumps to the first one-time task tab when the executor starts, and hides
+    the info card whenever no trigger task runs, which makes the page jump while editing.
+    """
+    trigger_tab = getattr(main_window, "trigger_tab", None)
+    if trigger_tab is None:
+        return
+    trigger_tab.keep_info_when_done = True
+    main_window.startup_task_tab = lambda: trigger_tab

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QSizePolicy
 from src.lw.task_info_layout import (
     calculate_task_info_table_height,
     install_task_info_layout,
+    install_trigger_tab_preferences,
 )
 
 
@@ -135,6 +136,26 @@ class TestTaskInfoLayout(unittest.TestCase):
 
         install_task_info_layout(main_window)
         self.assertEqual(1, len(task_tab.timer.timeout.callbacks))
+
+
+class TestTriggerTabPreferences(unittest.TestCase):
+    def test_starts_on_the_trigger_tab_and_keeps_its_info_card(self):
+        trigger_tab = type("Tab", (), {"keep_info_when_done": False})()
+        onetime_tab = object()
+        main_window = type("Window", (), {})()
+        main_window.trigger_tab = trigger_tab
+        main_window.startup_task_tab = lambda: onetime_tab
+        install_trigger_tab_preferences(main_window)
+        self.assertIs(main_window.startup_task_tab(), trigger_tab)
+        self.assertTrue(trigger_tab.keep_info_when_done)
+
+    def test_without_trigger_tab_keeps_the_framework_choice(self):
+        onetime_tab = object()
+        main_window = type("Window", (), {})()
+        main_window.trigger_tab = None
+        main_window.startup_task_tab = lambda: onetime_tab
+        install_trigger_tab_preferences(main_window)
+        self.assertIs(main_window.startup_task_tab(), onetime_tab)
 
 
 if __name__ == "__main__":
