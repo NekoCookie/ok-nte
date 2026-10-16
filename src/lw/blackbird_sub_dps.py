@@ -182,6 +182,11 @@ def dark_star_relay(char) -> bool:
 
     if not getattr(char, "is_current_char", False):
         return False
+    blackbird = team_blackbird(char)
+    if blackbird is not None and blackbird.a4_partner() is char:
+        # Zankou covering Blackbird's queued A4 plays his overlap stint; a relay without
+        # field time would bounce the two of them while Sakiri cannot come in (live loop).
+        return False
     step = round_step(char)
     if step not in ROUTED_STEPS:
         return False
@@ -417,7 +422,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.stint_opens_dark_star = False
             # She is a main DPS too: a ready Q1 is not held back by the Dark Star window.
             q1_now = coaxis_enabled and self.witch_q1_ready()
-            if self.dark_star_step() is Step.SAKIRI and not q1_now:
+            in_witch_overlap = coaxis_enabled and self.witch_axis_stage is not None
+            if self.dark_star_step() is Step.SAKIRI and not q1_now and not in_witch_overlap:
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
                 return

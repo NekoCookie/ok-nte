@@ -21,6 +21,7 @@ from src.lw.blackbird_sub_dps import (
     MODE_ZANKOU_OPENING_WITCH,
     SAKIRI_CHARGE,
     Step,
+    dark_star_relay,
     round_allows_switch_in,
 )
 from src.lw.coaxis import (
@@ -906,6 +907,22 @@ class TestBlackbirdOverlap(unittest.TestCase):
                         _run_entry(blackbird)
                 self.assertEqual(casts, expected)
                 self.assertTrue(blackbird.in_ult)
+
+    def test_witch_overlap_plays_through_the_sakiri_step(self):
+        # Live loop: her Q1 went out in the Sakiri step, then Zankou and Blackbird both
+        # relayed the round to each other while Sakiri could not come in for A4's sake.
+        team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        blackbird = team.blackbird
+        with mock.patch.object(type(blackbird), "dark_star_step", return_value=Step.SAKIRI):
+            team.put_on_field(team.zankou)
+            self.assertFalse(dark_star_relay(team.zankou))
+            team.put_on_field(blackbird)
+            with mock.patch.object(
+                blackbird_coaxis, "perform_blackbird_axis", return_value=True
+            ) as stint:
+                _run_entry(blackbird)
+        stint.assert_called_once()
+        self.assertEqual(casts, [])
 
     def test_a_full_cycle_does_not_hold_the_e_in_overlap(self):
         # User rule: overlap keeps the Witch form long, E is back long before Q2.

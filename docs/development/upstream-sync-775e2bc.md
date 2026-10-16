@@ -570,6 +570,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-36 | 黑羽合轴时 Q1 被黯星保护期挡住 | 不在魔女形态且 Q1 就绪(早雾增益步除外): `lw_can_switch_in` 放行、`resource_turn_allowed` 放行 E/Q、入场走正常 E→Q1、`FieldClaim.high`; Q1 未好时保护期照旧 | `test_q1_goes_out_inside_dark_star_after_a_ready_e`, `test_a_ready_q1_claims_her_next_entry`, `test_without_q1_the_dark_star_window_still_keeps_her_out` | 黯星期间黑羽 Q1 一好即上场开大; 早雾增益步仍先早雾 | 自动通过, 实机 open |
 | CA-37 | 黑羽合轴 Q1 遇早雾增益步 | 用户规则: 黑羽大招含 Q1/强化E/Q2 多段, Q1 不吃早雾增益损失小, 合轴优先; 去掉 CA-36 的早雾增益步例外 | `test_a_ready_q1_claims_her_next_entry`, 开局环合交接用例(合轴魔女打法直接 E→Q) | 早雾增益步 Q1 就绪也直接开大 | 自动通过, 实机 open |
 | CA-38 | 黑羽合轴时环合已满 | 用户规则: 合轴魔女保持很久, Q2 结束时普通E 早已转好, 环合满不再跳过普通E(非合轴仍跳过); E 没放出但环合满仍记为本轮开黯星 | `test_a_full_cycle_does_not_hold_the_e_in_overlap` | 合轴下环合满时开大前照样放普通E | 自动通过, 实机 open |
+| CA-39 | 黑羽魔女合轴遇黯星轮中转 | 实机: 早雾增益步里黑羽开大预输入 A4, 残虹与黑羽都执行 dark_star_relay 互相交棒、早雾因 A4 进不来, 死循环发呆。魔女合轴期间黑羽入场不中转, 作为 A4 接手人的残虹不中转 | `test_witch_overlap_plays_through_the_sakiri_step` | 不再互相切不出手 | 自动通过, 实机 open |
 
 ## 完成门禁
 
