@@ -534,15 +534,22 @@ class TestBlackbirdOverlap(unittest.TestCase):
         skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
         self.assertAlmostEqual(skill_at, taps[2] + 0.3, delta=0.06)
 
-    def test_enhanced_skill_is_skipped_while_still_locked(self):
+    def test_a_locked_enhanced_skill_ends_the_stint_without_the_heavy(self):
+        # The E step starts after the last scripted normal: 0.25s in for community.
+        for scheme, skill_step_at in zip(blackbird_coaxis.SCHEMES, (0.25, 0.0)):
+            with self.subTest(scheme=scheme):
+                char = self.attack_char(scheme, blackbird_coaxis.STAGE_SECOND, unlock_taps=99)
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertTrue(coaxis_handoff_pending(char))
+                self.assertEqual(set(self.inputs(char)), {"tap"})  # no E, heavy or tail
+                self.assertAlmostEqual(char.clock, skill_step_at + 0.78 + 2.0, delta=0.06)
+
+    def test_an_unconfirmed_enhanced_skill_skips_the_heavy(self):
         char = self.attack_char(
-            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, unlock_taps=99
+            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, presses_needed=99
         )
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assertNotIn("gold_skill", self.inputs(char))
-        self.assertEqual(self.inputs(char)[-1], "hold")
-        hold_start = [e[1] for e in char.events if e[0] == "hold_start"][0]
-        self.assertAlmostEqual(hold_start, 0.78 + 2.0 + 0.25, delta=0.06)
+        self.assertEqual(self.inputs(char), ["tap", "gold_skill", "gold_skill", "gold_skill"])
 
     def test_enhanced_skill_is_pressed_again_until_the_icon_goes_out(self):
         char = self.attack_char(
@@ -556,13 +563,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(self.inputs(char), [])
         self.assertIsNone(char.witch_axis_stage)
 
-    def test_skill_test_mode_keeps_the_attacks_but_not_the_enhanced_skill(self):
+    def test_skill_test_mode_keeps_the_normals_but_not_the_enhanced_skill(self):
         char = self.attack_char(blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND)
         char.lw_skills_disabled_for_test = lambda: True
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assertEqual(self.inputs(char), ["tap", "hold"])
-        hold_start = [e[1] for e in char.events if e[0] == "hold_start"][0]
-        self.assertAlmostEqual(hold_start, 0.78 + 0.25)
+        self.assertEqual(self.inputs(char), ["tap"])  # no enhanced E, so no heavy
+        self.assertAlmostEqual(char.clock, 0.78)
 
     def test_dodge_during_charge_releases_input_and_restarts_the_string(self):
         char = self.attack_char(

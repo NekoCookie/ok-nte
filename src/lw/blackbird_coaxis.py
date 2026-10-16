@@ -4,7 +4,8 @@ Q1 opens the Witch form, which pauses off field. With overlap on, the Witch form
 spent in short stints that each queue the next attacks and hand off to the planner,
 instead of standing on field until the enhanced E. The first normal after Q1 is
 already A3. The enhanced E only unlocks after A5 lands; its icon lights up then, so the
-E is pressed once the icon is lit and confirmed by the icon going out. Two schemes:
+E is pressed once the icon is lit and confirmed by the icon going out. The heavy only
+follows a cast enhanced E, so a stint without it ends at that step. Two schemes:
 
 - Community: transcribed from the burst loop of the workshop "安残黑早合轴方案
   Type-C 1.0.0". Q1 stint: no input until a fixed time after Q1, then one queued
@@ -103,8 +104,8 @@ DESCRIPTIONS = {
         "仅环合切入时静默等待, 默认1.3秒与残虹一致; 社区原稿为0.2秒; 普通切人不等待"
     ),
     SKILL_UNLOCK_LIMIT: (
-        "强化E要打满A5才解锁; 等待超时仍未亮(连段断了)就继续普攻推进到A5, 最多这么久, "
-        "仍未亮则跳过这次强化E; 2秒是程序保护上限, 不是游戏数值"
+        "强化E要打满A5才解锁, 重击只接在强化E之后; 等待超时仍未亮(连段断了)就继续普攻推进到A5, "
+        "最多这么久, 仍未亮则这段不放强化E也不接重击, 直接离场; 2秒是程序保护上限, 不是游戏数值"
     ),
     COMMUNITY_Q1_ATTACK: (
         "从按下Q1起不输入, 到这个时间补1次普攻(即A3)后离场; "
@@ -139,6 +140,9 @@ DESCRIPTIONS = {
 SKILL_POLL_INTERVAL = 0.05
 SKILL_CONFIRM_TIMEOUT = 0.35
 SKILL_INPUT_ATTEMPTS = 3
+SKILL_CAST = "cast"
+SKILL_MISSED = "missed"
+SKILL_DODGED = "dodged"
 
 # Witch-form stint stages. OPENED: the Q1 stint already sent its inputs during Q1's
 # unfreeze wait (see q1_inputs) and only hands off.
@@ -207,7 +211,10 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
 
 
 def _run_inputs(char, inputs, dodge_at) -> bool:
-    """Send one stint; False as soon as a sound dodge breaks the attack string."""
+    """Send one stint; False as soon as a sound dodge breaks the attack string.
+
+    Without a cast enhanced E there is no heavy to follow, so the stint ends there.
+    """
 
     for kind, value in inputs:
         if kind == "attack":
@@ -220,8 +227,11 @@ def _run_inputs(char, inputs, dodge_at) -> bool:
         elif kind == "tap":
             char.normal_attack()
         elif kind == "skill":
-            if not _cast_enhanced_skill(char, value, dodge_at):
+            result = _cast_enhanced_skill(char, value, dodge_at)
+            if result == SKILL_DODGED:
                 return False
+            if result == SKILL_MISSED:
+                return True
         elif kind == "heavy":
             if value > 0:
                 dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
@@ -241,31 +251,35 @@ def _enhanced_skill_lit(char) -> bool:
     return bool(char.skill_available())
 
 
-def _cast_enhanced_skill(char, wait: float, dodge_at) -> bool:
-    """Press the enhanced E once A5 lights it, until the icon goes out; False on a dodge.
+def _cast_enhanced_skill(char, wait: float, dodge_at) -> str:
+    """Press the enhanced E once A5 lights it, until the icon goes out.
 
     Past ``wait`` the string has not reached A5 yet, so normals keep it going for at most
     SKILL_UNLOCK_LIMIT; a still dark icon skips the E instead of pressing a locked key.
     """
 
+    def outcome(result):
+        return result if last_sound_dodge_time(char) == dodge_at else SKILL_DODGED
+
     if char.lw_skills_disabled_for_test():
         char.sleep(wait)
-        return last_sound_dodge_time(char) == dodge_at
+        return outcome(SKILL_MISSED)
     start = char.now()
     attack_after = start + wait
     give_up_at = attack_after + seconds(char, SKILL_UNLOCK_LIMIT)
     while not _enhanced_skill_lit(char):
         if char.now() >= give_up_at:
             char.logger.info(
-                f"blackbird enhanced skill still locked after {char.now() - start:.2f}s; skipped"
+                f"blackbird enhanced skill still locked after {char.now() - start:.2f}s; "
+                "skipping it and the heavy"
             )
-            return True
+            return SKILL_MISSED
         if char.now() >= attack_after:
             char.normal_attack()
             attack_after = char.now() + COAXIS_NORMAL_ATTACK_INTERVAL
         char.sleep(SKILL_POLL_INTERVAL)
         if last_sound_dodge_time(char) != dodge_at:
-            return False
+            return SKILL_DODGED
     char.logger.info(f"blackbird enhanced skill lit after {char.now() - start:.2f}s; casting")
     for attempt in range(1, SKILL_INPUT_ATTEMPTS + 1):
         char.send_skill_key(down_time=0.05, action_name=f"blackbird_enhanced_skill_{attempt}")
@@ -274,9 +288,9 @@ def _cast_enhanced_skill(char, wait: float, dodge_at) -> bool:
             char.sleep(SKILL_POLL_INTERVAL)
             if not _enhanced_skill_lit(char):
                 char.logger.info(f"blackbird enhanced skill confirmed, input {attempt}")
-                return last_sound_dodge_time(char) == dodge_at
-    char.logger.info("blackbird enhanced skill icon stayed lit; continuing")
-    return last_sound_dodge_time(char) == dodge_at
+                return outcome(SKILL_CAST)
+    char.logger.info("blackbird enhanced skill icon stayed lit; skipping the heavy")
+    return outcome(SKILL_MISSED)
 
 
 def perform_blackbird_axis(char, context):
