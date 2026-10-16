@@ -110,8 +110,7 @@ class TestCharacterConfigSections(unittest.TestCase):
         self.assertEqual(
             children(task.CONF_SECTION_BLACKBIRD),
             [
-                blackbird_coaxis.GROUP_SETTINGS, blackbird_coaxis.GROUP_COMMUNITY,
-                blackbird_coaxis.GROUP_BILIBILI, blackbird.GROUP,
+                blackbird_coaxis.GROUP_SETTINGS, blackbird_coaxis.GROUP_TIMING, blackbird.GROUP,
             ],
         )
         groups = {**blackbird_coaxis.GROUPS, blackbird.GROUP: blackbird.KEYS}

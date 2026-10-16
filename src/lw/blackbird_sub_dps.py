@@ -541,7 +541,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_field_used = 0.0
         if self.witch_stint_start < 0:
             self.witch_stint_start = self._stamp()
-        self.logger.info(f"blackbird witch form overlap start, {blackbird_coaxis.scheme(self)}")
+        self.logger.info("blackbird witch form overlap start")
 
     def end_witch_axis(self):
         self.in_ult = False
