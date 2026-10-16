@@ -728,7 +728,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def switch_out(self):
         clear_coaxis_handoff(self)
         if self.witch_axis_stage is not None and self.witch_stint_start >= 0:
-            self.witch_field_used += self._elapsed(self.witch_stint_start)
+            on_field = self._elapsed(self.witch_stint_start)
+            if self.witch_stint_end >= self.witch_stint_start:
+                # Stop at her last input: a slow switch afterwards is not Witch time.
+                hand_off = self._elapsed(self.witch_stint_end)
+                if hand_off >= 1.0:
+                    self.logger.info(
+                        f"blackbird witch time excludes a {hand_off:.2f}s hand-off"
+                    )
+                on_field -= hand_off
+            self.witch_field_used += max(0.0, on_field)
             self.witch_stint_start = -1.0
             if self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
                 # The Q1 stint left on the Dark Star route without its hand-off stint.
@@ -791,6 +800,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_field_used = 0.0
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
+        self.witch_stint_end = -1.0
         self.witch_q1_pending = False
         self.witch_q1_casting = False
         self._main_ult_frame = None

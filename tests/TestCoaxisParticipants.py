@@ -846,6 +846,18 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
         self.assertAlmostEqual(blackbird.witch_field_used, 3.0)
 
+    def test_a_slow_hand_off_after_the_stint_is_not_witch_time(self):
+        # Live: the switch to Zankou took 5.4s and pushed the count straight to Q2.
+        team, _ = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        blackbird.in_ult = True
+        blackbird.start_witch_axis()
+        _Clock.now += 2.5
+        blackbird_coaxis.mark_stint_end(blackbird)
+        _Clock.now += 5.4
+        blackbird.switch_out()
+        self.assertAlmostEqual(blackbird.witch_field_used, 2.5)
+
     def test_entry_wait_and_finished_handoff_do_not_inject_normals(self):
         team = blackbird_team()
         char = team.blackbird

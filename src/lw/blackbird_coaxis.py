@@ -24,6 +24,7 @@ instead of leaving with the icon lit. Two schemes:
 """
 
 import math
+import time
 
 from src.combat.planner import ActionReservation, Planner
 from src.lw.coaxis import (
@@ -238,11 +239,19 @@ def q1_inputs(char, since_q1: float) -> list[tuple[str, float]]:
     return [("attack", max(0.0, seconds(char, BILIBILI_Q1_A4) - since_q1))]
 
 
+def mark_stint_end(char) -> None:
+    """The Witch form only runs while she acts; a slow hand-off after this is not hers."""
+
+    stamp = getattr(char, "_stamp", None)
+    char.witch_stint_end = stamp() if callable(stamp) else time.time()
+
+
 def run_q1_stint(char, since_q1: float) -> bool:
     intact, tail_stage = _run_inputs(
         char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
         label=f"{scheme(char)} q1 stint from {since_q1:.2f}s after Q1",
     )
+    mark_stint_end(char)
     char.witch_q1_tail_stage = tail_stage
     return intact
 
@@ -486,6 +495,7 @@ def perform_blackbird_axis(char, context):
     if inputs:
         label = f"{label}, enhanced skill icon {_skill_icon_ratio(char):.3f} at entry"
     intact, tail_stage = _run_inputs(char, inputs, last_sound_dodge_time(char), label=label)
+    mark_stint_end(char)
     if not intact:
         # The dodge broke the attack string; the next stint starts it over.
         char.witch_axis_stage = STAGE_FIRST
