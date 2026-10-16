@@ -559,6 +559,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-25 | 重开 Boss 的“确认退出/重新挑战”弹窗 | 通用配置开关“检测重新挑战弹窗结束战斗”(默认关); 战斗中每 0.5s OCR 画面中部, 同时见“重新挑战”“退出挑战”即 raise_not_in_combat; RU `BaseCombatTask.check_combat` 新增一行 `[lw]` 调用 `lw_check_restart_dialog` | `tests/TestRestartDialog.py` | 弹窗出现后日志 “restart dialog seen; this combat ends here”, 下一场按新战斗开始 | 自动通过, 实机 open |
 | CA-26 | 黑羽 Q2 后的解冻等待 | RU 等大招进 CD(2s+4s, 期间普攻); Q2 后 Q1 能量可能已满不进 CD, 原地普攻约 6s 且时停记 8.6s。改为图标进 CD 或亮起即结束, 最长 2s | `test_q2_wait_ends_once_the_icon_is_lit_or_cooling` | Q2 后不再原地普攻 6s; Q2 后亮着的 Q1 是否能立即放待实机确认(15:25 曾按了无效) | 自动通过, 实机 open |
 | CA-27 | 删除黑羽社区版合轴方案 | 去掉“黑羽合轴方案”下拉与社区版时序组, 只保留 b站视频打法; 时序键去掉“b站版”字样, `load_config` 用 `renamed_values` 把旧键值迁到新键 | `test_scheme_era_timing_values_carry_over`, 分段/配置分组回归 | 配置页只剩“黑羽合轴设置/黑羽合轴时序/副C与黯星协作”, 原b站版时序值保留 | 自动通过, 实机 open |
+| CA-28 | 战斗中队伍减员误判(通用) | 被判移除的槽位里有程序认定的在场角色时不认减员; 分数阈值分不开(历史候选移除槽 0.3-0.7 多为误判, 两人队空槽也见 0.41-0.45) | `test_the_character_on_field_is_never_dropped` | 实机 21:27/21:28 安魂曲按 G 后头像分 0.31-0.34 被删, 残虹兜底平A到战斗结束; 修后日志 “is the character on field” | 自动通过, 实机 open |
 
 ## 完成门禁
 

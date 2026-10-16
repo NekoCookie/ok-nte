@@ -1246,11 +1246,22 @@ class CombatExtMixin(_TaskProxy):
     ) -> bool:
         """Keep the roster when an allegedly removed portrait is still visible."""
 
-        changed = [
-            index
-            for index in range(observed_count, self.team_size)
-            if _portrait_unreliable(safe_get(self.chars, index))
+        removed = [
+            (index, safe_get(self.chars, index)) for index in range(observed_count, self.team_size)
         ]
+        on_field = [
+            index for index, char in removed if getattr(char, "is_current_char", False) is True
+        ]
+        if on_field:
+            # A form change redraws the on-field portrait (live: Requiem after G, 0.31-0.34);
+            # the character acting on field has not left the team.
+            self._roster_monitor().clear_size()
+            self.log_info(
+                f"team shrink ignored {self.team_size} -> {observed_count}; "
+                f"slot {on_field[0] + 1} is the character on field"
+            )
+            return True
+        changed = [index for index, char in removed if _portrait_unreliable(char)]
         if changed:
             self._roster_monitor().clear_size()
             slot_text = ", ".join(str(index + 1) for index in changed)

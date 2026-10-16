@@ -292,6 +292,21 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t._reload_combat_team.assert_not_called()
         self.assertIsNone(t._roster_monitor()._size_candidate)
 
+    def test_the_character_on_field_is_never_dropped(self):
+        # Live regression: Requiem on field after G scored slot2 at 0.31-0.34, was dropped,
+        # and Zankou's fallback attacks ran with Requiem on screen for the rest of the fight.
+        t = make_reload_task()
+        t.chars[0].is_current_char = False
+        t.chars[1].is_current_char = True
+        t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
+        t.lw_dump_char_slot_scores.return_value = [0.99, 0.34, 0.0, 0.0]
+        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 11.0]):
+            self.assertTrue(t._reload_if_team_size_changed())
+            self.assertTrue(t._reload_if_team_size_changed())
+
+        t._reload_combat_team.assert_not_called()
+        self.assertIsNone(t._roster_monitor()._size_candidate)
+
     def test_a_redrawn_portrait_state_rejects_the_shrink(self):
         # Live regression: Blackbird's Witch form scored slot2 at 0.42-0.48, the roster
         # dropped her and her Witch state, and the next Q was sent as a fresh Q1.
