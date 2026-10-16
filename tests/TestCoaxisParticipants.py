@@ -907,6 +907,17 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertEqual(casts, expected)
                 self.assertTrue(blackbird.in_ult)
 
+    def test_a_full_cycle_does_not_hold_the_e_in_overlap(self):
+        # User rule: overlap keeps the Witch form long, E is back long before Q2.
+        team, casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        team.state["ult"] = team.state["skill"] = True
+        blackbird.is_cycle_full = lambda: True
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(blackbird)
+        self.assertEqual(casts, ["E", "Q1"])
+        self.assertTrue(blackbird.stint_opens_dark_star)  # her E still opens the round
+
     def test_a_ready_q1_claims_her_next_entry(self):
         team, _ = self.witch_team(stage=None)
         blackbird = team.blackbird

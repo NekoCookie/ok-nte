@@ -382,9 +382,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         def witch_turn():
             if self.in_ult and (yield ultimate):
                 self.end_witch_axis()  # Q2 closes the Witch form kept from last time
-            if self.is_cycle_full():
+            cycle_full = self.is_cycle_full()
+            if cycle_full and not coaxis_enabled:
                 self.stint_opens_dark_star = True  # E would only refill a full cycle
-            elif (yield skill):
+            elif (yield skill) or cycle_full:
+                # Overlap keeps the Witch form long: E is back long before Q2, so a full
+                # cycle does not hold it (user rule).
                 self.stint_opens_dark_star = True
             if not self.in_ult:
                 # An overlap Q1 sends its scheme's attacks in place of RU's unfreeze attacks.
