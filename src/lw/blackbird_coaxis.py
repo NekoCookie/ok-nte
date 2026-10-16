@@ -18,10 +18,14 @@ instead of leaving with the icon lit. Two schemes:
   normals until the enhanced E -> heavy -> queued normal (the script's "a45 eza").
 - Bilibili: Q1 stint attacks through A3 and queues A4; next stint normals (A5) until the
   enhanced E -> heavy; after that A1-A3 with A4 queued and that stint alternate.
+  While A4 waits for the A5 stint, a planner reservation keeps the teammates' ultimates
+  (a cutscene would restart the string at A1): the hand-off is a plain overlap, and the
+  ultimates come after the E -> heavy.
 """
 
 import math
 
+from src.combat.planner import ActionReservation, Planner
 from src.lw.coaxis import (
     COAXIS_NORMAL_ATTACK_INTERVAL,
     combat_config_task,
@@ -102,6 +106,8 @@ DESCRIPTIONS = {
         "之后每次连点普攻到强化E亮起->强化E->重击->预输入普攻; "
         "b站版=Q1后连点打出A3并预输入A4离场, 下次连点(A5)到强化E亮起->强化E->重击离场, "
         "之后A1-A3并预输入A4与A5->强化E->重击交替; "
+        "b站版带着预输入的A4离场后队友只合轴不放大招(planner动作保留), "
+        "黑羽回来打完强化E->重击后队友再放大招; "
         "两版连点普攻途中强化E提前亮了(段数接着上次)就当场强化E->重击, 不带着亮的E离场; "
         "两版都只在魔女形态里生效, 黯星开轮时先Q2收尾"
     ),
@@ -151,6 +157,27 @@ SKILL_DODGED = "dodged"
 STAGE_OPENED = -1
 STAGE_FIRST = 0
 STAGE_SECOND = 1
+
+
+def a5_stint_pending(char) -> bool:
+    """Bilibili: she left with A4 queued and comes back for A5 -> enhanced E -> heavy."""
+
+    return (
+        getattr(char, "witch_axis_stage", None) == STAGE_SECOND
+        and scheme(char) == SCHEME_BILIBILI
+    )
+
+
+def reserve_team_ultimates(char, context) -> None:
+    """Keep the teammates' ultimates while A4 waits, released once she leaves that stage."""
+
+    chars = getattr(getattr(char, "task", None), "chars", None) or ()
+    mates = [mate for mate in chars if mate is not None and mate is not char]
+    context.reserve_actions(
+        [ActionReservation.for_action(mate, Planner.ActionSlot.ULTIMATE) for mate in mates],
+        reason="blackbird A4 queued: teammates hold ultimates until her enhanced E and heavy",
+        until=lambda: not a5_stint_pending(char),
+    )
 
 
 def team_ultimates_held(char) -> bool:
@@ -391,5 +418,7 @@ def perform_blackbird_axis(char, context):
         char.witch_axis_stage = STAGE_FIRST
         return False
     char.witch_axis_stage = next_stage if tail_stage is None else tail_stage
+    if context is not None and a5_stint_pending(char):
+        reserve_team_ultimates(char, context)
     finish_axis_turn(char, reason=f"blackbird {scheme(char)} witch stage {stage} queued")
     return True

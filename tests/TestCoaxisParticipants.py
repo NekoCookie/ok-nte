@@ -508,6 +508,32 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual(first.clock, 0.4)
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
+    def test_bilibili_reserves_teammate_ultimates_while_a4_waits_for_a5(self):
+        for scheme, stage, reserved in (
+            (blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_OPENED, True),
+            (blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_FIRST, True),
+            (blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, False),
+            (blackbird_coaxis.SCHEME_COMMUNITY, blackbird_coaxis.STAGE_FIRST, False),
+        ):
+            with self.subTest(scheme=scheme, stage=stage):
+                char = self.attack_char(scheme, stage, unlock_taps=99)
+                mate = char.task.chars[1]
+                mate.index = 1
+                context = mock.Mock()
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
+                if not reserved:
+                    context.reserve_actions.assert_not_called()
+                    continue
+                self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+                reservations = context.reserve_actions.call_args.args[0]
+                self.assertEqual(len(reservations), 1)
+                self.assertEqual(reservations[0].slots, {ActionSlot.ULTIMATE})
+                self.assertEqual(reservations[0].target_indices, {1})
+                until = context.reserve_actions.call_args.kwargs["until"]
+                self.assertFalse(until())
+                char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # E -> heavy done
+                self.assertTrue(until())
+
     def test_overlap_q1_replaces_the_unfreeze_attacks_with_its_stint(self):
         for scheme, expected_end in (
             (blackbird_coaxis.SCHEME_COMMUNITY, 4.4),
