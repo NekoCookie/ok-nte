@@ -242,6 +242,11 @@ def round_allows_switch_in(char) -> bool:
     blackbird = team_blackbird(char)
     if blackbird is None or char is blackbird or getattr(char, "is_current_char", False):
         return True
+    a4_partner = blackbird.a4_partner()
+    if a4_partner is not None:
+        # A4 is queued: only Zankou's plain overlap keeps it (user-tested); a ring entry,
+        # such as Requiem's Dark Star, breaks it. The rest waits for the E -> heavy.
+        return char is a4_partner
     if (
         blackbird.is_current_char
         and blackbird.stint_opens_dark_star
@@ -425,21 +430,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             yield from (witch_turn() if self.witch_mode() else quick_turn())
             self.opening_turn_complete = True
             if self.stint_opens_dark_star and context is not None:
-                requiem = self.team_requiem()
-                if requiem is not None:
-                    started = self._stamp()
-                    if coaxis_enabled and self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
-                        # The Q1 stint queued A4: Requiem's stint is the one partner stint,
-                        # then her strict claim brings Blackbird back for A5.
-                        self.witch_axis_stage = blackbird_coaxis.stage_after_q1(self)
-                        if blackbird_coaxis.a5_stint_pending(self):
-                            blackbird_coaxis.reserve_team_ultimates(self, context)
-                    context.request_route(
-                        [FollowupStep.for_entry_reaction(requiem)],
-                        reason="blackbird cycle opens dark star with requiem",
-                        until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
-                        on_finish=self._finish_dark_star_relay,
-                    )
+                if (
+                    coaxis_enabled
+                    and self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED
+                    and blackbird_coaxis.stage_after_q1(self) == blackbird_coaxis.STAGE_SECOND
+                ):
+                    # The Q1 stint queued A4 and Requiem's ring entry would break it:
+                    # Zankou's overlap first, Dark Star after the enhanced E and heavy.
+                    self.stint_opens_dark_star = False
+                    self.dark_star_after_heavy = True
+                    yield coaxis
+                    return
+                if self.open_dark_star_with_requiem(context):
                     return
             if coaxis_enabled:
                 yield coaxis
@@ -567,6 +569,32 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_field_used = 0.0
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
+        self.dark_star_after_heavy = False
+
+    def open_dark_star_with_requiem(self, context) -> bool:
+        """Route Requiem's ring entry from Blackbird, which opens Dark Star."""
+
+        requiem = self.team_requiem()
+        if requiem is None or context is None:
+            return False
+        started = self._stamp()
+        self.stint_opens_dark_star = True
+        context.request_route(
+            [FollowupStep.for_entry_reaction(requiem)],
+            reason="blackbird cycle opens dark star with requiem",
+            until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
+            on_finish=self._finish_dark_star_relay,
+        )
+        return True
+
+    def a4_partner(self):
+        """Zankou while A4 waits for the A5 stint: the only partner that keeps it."""
+
+        if not blackbird_coaxis.a5_stint_pending(self):
+            return None
+        zankou = self.team_zankou()
+        partners = coordinated_axis_partners(self)
+        return zankou if any(mate is zankou for mate in partners) else None
 
     def witch_field_time(self) -> float:
         used = self.witch_field_used
@@ -849,6 +877,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.witch_stint_end = -1.0
+        self.dark_star_after_heavy = False
         self.witch_q1_pending = False
         self.witch_q1_casting = False
         self._main_ult_frame = None

@@ -465,5 +465,11 @@ def perform_blackbird_axis(char, context):
     char.witch_axis_stage = next_stage if tail_stage is None else tail_stage
     if context is not None and a5_stint_pending(char):
         reserve_team_ultimates(char, context)
+    elif context is not None and getattr(char, "dark_star_after_heavy", False):
+        # The Q1 that opened the round left A4 queued; Dark Star waited for this heavy.
+        char.dark_star_after_heavy = False
+        open_dark_star = getattr(char, "open_dark_star_with_requiem", None)
+        if callable(open_dark_star):
+            open_dark_star(context)
     finish_axis_turn(char, reason=f"blackbird witch stage {stage} queued")
     return True

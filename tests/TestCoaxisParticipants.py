@@ -21,6 +21,7 @@ from src.lw.blackbird_sub_dps import (
     MODE_ZANKOU_OPENING_WITCH,
     SAKIRI_CHARGE,
     Step,
+    round_allows_switch_in,
 )
 from src.lw.coaxis import (
     BLACKBIRD_SUB_DPS_IMPL_ID,
@@ -797,9 +798,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(team.blackbird.in_ult)
         self.assertIsNone(team.blackbird.witch_axis_stage)
 
-    def test_dark_star_q1_sends_requiem_with_a4_queued_and_ultimates_held(self):
-        # Live: the Q1 that opened Dark Star went Blackbird -> Requiem -> Zankou -> Blackbird,
-        # off field long enough to lose the queued A4.
+    def test_dark_star_q1_hands_off_to_zankou_and_opens_dark_star_after_the_heavy(self):
+        # User-tested: Requiem's ring entry (Dark Star) breaks the queued A4, so the Q1 that
+        # opens the round goes Zankou's overlap -> Blackbird E -> heavy -> Requiem's ring.
         team, casts = self.witch_team(stage=None)
         blackbird = team.blackbird
         for index, mate in enumerate(team.task.chars):
@@ -808,19 +809,41 @@ class TestBlackbirdOverlap(unittest.TestCase):
         context.has_strict_route.return_value = False
         plan = blackbird.combat_plan(context)
         flow = plan.entry()
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
-            try:
-                action = flow.send(None)
-                while True:
-                    action = flow.send(bool(action.is_allowed(context) and action.execute(context)))
-            except StopIteration:
-                pass
+        try:
+            action = flow.send(None)
+            while True:
+                action = flow.send(bool(action.is_allowed(context) and action.execute(context)))
+        except StopIteration:
+            pass
         self.assertEqual(casts, ["E", "Q1"])
+        context.request_route.assert_not_called()
+        self.assertTrue(blackbird.dark_star_after_heavy)
         self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
-        steps = context.request_route.call_args.args[0]
-        self.assertEqual(len(steps), 1)  # a route never locks Requiem's own turn
-        self.assertTrue(steps[0].requires_entry_reaction)
         context.reserve_actions.assert_called_once()
+        self.assertIs(blackbird.a4_partner(), team.zankou)
+
+    def test_dark_star_waits_for_the_heavy_stint(self):
+        for stage, opened in (
+            (blackbird_coaxis.STAGE_FIRST, False),  # A1-A3 queues A4 again: not yet
+            (blackbird_coaxis.STAGE_SECOND, True),  # A5 -> E -> heavy: now
+        ):
+            with self.subTest(stage=stage):
+                char = self.attack_char(stage)
+                char.task.chars[1].index = 1
+                char.dark_star_after_heavy = True
+                char.open_dark_star_with_requiem = mock.Mock(return_value=True)
+                context = mock.Mock()
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
+                self.assertEqual(char.open_dark_star_with_requiem.called, opened)
+                self.assertEqual(char.dark_star_after_heavy, not opened)
+
+    def test_only_zankou_may_take_over_while_a4_waits(self):
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        self.assertTrue(round_allows_switch_in(team.zankou))
+        self.assertFalse(round_allows_switch_in(team.requiem))
+        self.assertFalse(round_allows_switch_in(team.sakiri))
+        team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # after the heavy
+        self.assertIsNone(team.blackbird.a4_partner())
 
     def test_queued_a4_claims_the_next_switch_after_one_partner(self):
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
