@@ -432,9 +432,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.has_intro = True
         char.normal_attack = mock.Mock()
         start = _Clock.now
-        self.assertAlmostEqual(char.intro_motion_freeze_duration(), 0.2)
+        self.assertAlmostEqual(char.intro_motion_freeze_duration(), 1.3)
         char.wait_intro()
-        self.assertAlmostEqual(_Clock.now - start, 0.2)
+        self.assertAlmostEqual(_Clock.now - start, 1.3)
         finish_axis_turn(char, reason="test tail")
         char.wait_switch_cd()
         char.normal_attack.assert_not_called()
