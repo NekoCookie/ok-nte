@@ -857,6 +857,23 @@ class CombatExtMixin(_TaskProxy):
 
         return not coordinated_axis_partners(switch_to)
 
+    def lw_switch_health_change_contradicted(self, switch_to, frame) -> bool:
+        """The on-field marker still firmly on another slot: the health bar changed from
+        damage or healing before the game took the switch, so it is not the switch."""
+
+        detection = self._get_current_char_detection(frame=frame, char_count=self.team_size)
+        if not detection.accepted or detection.index == switch_to.index:
+            return False
+        self.run_with_interval(
+            lambda: logger.info(
+                f"switch health change ignored: marker still on slot {detection.index + 1}, "
+                f"target slot {switch_to.index + 1}"
+            ),
+            0.5,
+            action_name="lw_switch_health_change_contradicted",
+        )
+        return True
+
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""
         return False
