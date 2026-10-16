@@ -421,10 +421,26 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 requiem = self.team_requiem()
                 if requiem is not None:
                     started = self._stamp()
+                    steps = [FollowupStep.for_entry_reaction(requiem)]
+                    if coaxis_enabled and self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
+                        # The Q1 stint queued A4: after Requiem's one stint, straight back.
+                        self.witch_axis_stage = blackbird_coaxis.stage_after_q1(self)
+                    a4_queued = coaxis_enabled and blackbird_coaxis.a5_stint_pending(self)
+                    if a4_queued:
+                        steps.append(FollowupStep.for_switch(
+                            self, "back to blackbird after dark star", wait_for_turn=False
+                        ))
+                        blackbird_coaxis.reserve_team_ultimates(self, context)
+
+                    def expired():
+                        if self.left_field_time < started:  # the reaction has not happened
+                            return self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT
+                        return not a4_queued or not blackbird_coaxis.a5_stint_pending(self)
+
                     context.request_route(
-                        [FollowupStep.for_entry_reaction(requiem)],
+                        steps,
                         reason="blackbird cycle opens dark star with requiem",
-                        until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
+                        until=expired,
                         on_finish=self._finish_dark_star_relay,
                     )
                     return

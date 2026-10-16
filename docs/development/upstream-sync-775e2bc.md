@@ -562,6 +562,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-28 | 战斗中队伍减员误判(通用) | 被判移除的槽位里有程序认定的在场角色时不认减员; 分数阈值分不开(历史候选移除槽 0.3-0.7 多为误判, 两人队空槽也见 0.41-0.45) | `test_the_character_on_field_is_never_dropped` | 实机 21:27/21:28 安魂曲在场时头像分 0.31-0.34 被删(原因未明, 用户确认 G 不改头像), 残虹兜底平A到战斗结束; 修后日志 “is the character on field” | 自动通过, 实机 open |
 | CA-29 | 黑羽 Q2 后 Q1 已充满 | 用户确认 Q1 亮了可立即放: Q2 后图标亮则接着走开大流程(E→Q1), 否则交还调度 | `test_q2_for_time_opens_the_next_witch_form_when_q1_is_lit` | Q2 后 Q1 亮时直接开下一轮魔女形态; 15:25 曾报 no effect, 需复核 | 自动通过, 实机 open |
 | CA-30 | 三人合轴(黑羽+安魂曲+残虹)魔女期间 | 仅预输入 A4 离场的那段 `request_route`(E→重击后不发): 切一名搭档(coordinated_axis_partner, 离场最久者) → 等其打完本轮 → 切回黑羽; 两人队不发; Q2 后失效 | `test_queued_a4_routes_one_partner_and_straight_back`, `test_one_partner_needs_no_route` | 实机顺序为 黑羽→安魂曲→黑羽→残虹→黑羽, 不再出现连续两个搭档 | 自动通过, 实机 open |
+| CA-31 | 合轴魔女 Q1 同时黯星开轮(三人队) | 黯星路线在“切安魂曲环合”后加“切回黑羽”, 并保留队友大招到黑羽打完 A5→E→重击; 路线有效期: 环合前 3s, 环合后到 A5 段结束 | `test_dark_star_q1_routes_requiem_then_straight_back_with_a4_queued` | 实机 22:03 Q1 后 黑羽→安魂曲→残虹→黑羽 丢 A4; 修后 Q1 后为 黑羽→安魂曲→黑羽 | 自动通过, 实机 open |
 
 ## 完成门禁
 

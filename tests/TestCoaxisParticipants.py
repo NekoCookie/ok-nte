@@ -837,6 +837,40 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(team.blackbird.in_ult)
         self.assertIsNone(team.blackbird.witch_axis_stage)
 
+    def test_dark_star_q1_routes_requiem_then_straight_back_with_a4_queued(self):
+        # Live: the Q1 that opened Dark Star went Blackbird -> Requiem -> Zankou -> Blackbird,
+        # off field long enough to lose the queued A4.
+        team, casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        for index, mate in enumerate(team.task.chars):
+            mate.index = index
+        context = mock.Mock()
+        context.has_strict_route.return_value = False
+        plan = blackbird.combat_plan(context)
+        flow = plan.entry()
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            try:
+                action = flow.send(None)
+                while True:
+                    action = flow.send(bool(action.is_allowed(context) and action.execute(context)))
+            except StopIteration:
+                pass
+        self.assertEqual(casts, ["E", "Q1"])
+        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+        steps = context.request_route.call_args.args[0]
+        self.assertTrue(steps[0].requires_entry_reaction)
+        self.assertEqual(steps[1].target_indices, {blackbird.index})
+        self.assertFalse(steps[1].wait_for_turn)
+        context.reserve_actions.assert_called_once()
+
+        expired = context.request_route.call_args.kwargs["until"]
+        self.assertFalse(expired())
+        blackbird.lw_on_element_reaction(team.requiem)  # Dark Star opened with Requiem
+        _Clock.now += 5.0  # past the 3s reaction wait, still waiting for her A5 stint
+        self.assertFalse(expired())
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # A5 -> E -> heavy done
+        self.assertTrue(expired())
+
     def test_dark_star_round_closes_the_witch_form_with_q2_before_e(self):
         team, casts = self.witch_team()
         self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
