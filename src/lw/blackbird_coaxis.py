@@ -186,7 +186,10 @@ def q1_inputs(char, since_q1: float) -> list[tuple[str, float]]:
 
 
 def run_q1_stint(char, since_q1: float) -> bool:
-    return _run_inputs(char, q1_inputs(char, since_q1), last_sound_dodge_time(char))
+    return _run_inputs(
+        char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
+        label=f"{scheme(char)} q1 stint from {since_q1:.2f}s after Q1",
+    )
 
 
 def stage_after_q1(char) -> int:
@@ -218,38 +221,71 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
     ], STAGE_FIRST
 
 
-def _run_inputs(char, inputs, dodge_at) -> bool:
+class _NormalLog:
+    """Per-stint record of the normal inputs, so a stall between clicks shows in the log."""
+
+    def __init__(self, char):
+        self.char = char
+        self.start = char.now()
+        self.count = 0
+        self.last = None
+        self.max_gap = 0.0
+        self.max_call = 0.0
+
+    def hit(self):
+        before = self.char.now()
+        if self.last is not None:
+            self.max_gap = max(self.max_gap, before - self.last)
+        self.char.normal_attack()
+        self.last = self.char.now()
+        self.max_call = max(self.max_call, self.last - before)
+        self.count += 1
+
+    def report(self, label):
+        self.char.logger.info(
+            f"blackbird {label}: {self.count} normals in {self.char.now() - self.start:.2f}s, "
+            f"max gap {self.max_gap:.2f}s, slowest normal input {self.max_call:.2f}s"
+        )
+
+
+def _run_inputs(char, inputs, dodge_at, label="stint") -> bool:
     """Send one stint; False as soon as a sound dodge breaks the attack string.
 
     Without a cast enhanced E there is no heavy to follow, so the stint ends there.
     """
 
-    for kind, value in inputs:
-        if kind == "attack":
-            deadline = char.now() + value
-            while char.now() < deadline:
-                char.normal_attack()
-                char.sleep(max(0.0, min(COAXIS_NORMAL_ATTACK_INTERVAL, deadline - char.now())))
+    normals = _NormalLog(char)
+    try:
+        for kind, value in inputs:
+            if kind == "attack":
+                deadline = char.now() + value
+                while char.now() < deadline:
+                    normals.hit()
+                    char.sleep(
+                        max(0.0, min(COAXIS_NORMAL_ATTACK_INTERVAL, deadline - char.now()))
+                    )
+                    if last_sound_dodge_time(char) != dodge_at:
+                        return False
+            elif kind == "tap":
+                normals.hit()
+            elif kind == "skill":
+                result = _cast_enhanced_skill(char, dodge_at, normals)
+                if result == SKILL_DODGED:
+                    return False
+                if result == SKILL_MISSED:
+                    return True
+            elif kind == "heavy":
+                if value > 0:
+                    dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
+                    if dodged:
+                        return False
+            else:
+                char.sleep(value)
                 if last_sound_dodge_time(char) != dodge_at:
                     return False
-        elif kind == "tap":
-            char.normal_attack()
-        elif kind == "skill":
-            result = _cast_enhanced_skill(char, dodge_at)
-            if result == SKILL_DODGED:
-                return False
-            if result == SKILL_MISSED:
-                return True
-        elif kind == "heavy":
-            if value > 0:
-                dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
-                if dodged:
-                    return False
-        else:
-            char.sleep(value)
-            if last_sound_dodge_time(char) != dodge_at:
-                return False
-    return True
+        return True
+    finally:
+        normals.report(label)
 
 
 def _enhanced_skill_lit(char) -> bool:
@@ -259,7 +295,7 @@ def _enhanced_skill_lit(char) -> bool:
     return bool(char.skill_available())
 
 
-def _cast_enhanced_skill(char, dodge_at) -> str:
+def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog) -> str:
     """Click normals every 0.1s until A5 lights the enhanced E, then press it until the
     icon goes out; a still dark icon after SKILL_UNLOCK_LIMIT skips the E.
 
@@ -283,7 +319,7 @@ def _cast_enhanced_skill(char, dodge_at) -> str:
             )
             return SKILL_MISSED
         if char.now() >= attack_after:
-            char.normal_attack()
+            normals.hit()
             attack_after = char.now() + COAXIS_NORMAL_ATTACK_INTERVAL
         char.sleep(SKILL_POLL_INTERVAL)
         if last_sound_dodge_time(char) != dodge_at:
@@ -311,7 +347,11 @@ def perform_blackbird_axis(char, context):
         finish_axis_turn(char, reason="blackbird overlap waits for the witch form")
         return True
     inputs, next_stage = stage_inputs(char, stage)
-    if not _run_inputs(char, inputs, last_sound_dodge_time(char)):
+    label = f"{scheme(char)} witch stage {stage}"
+    if inputs:
+        icon = "lit" if _enhanced_skill_lit(char) else "dark"
+        label = f"{label}, enhanced skill icon {icon} at entry"
+    if not _run_inputs(char, inputs, last_sound_dodge_time(char), label=label):
         # The dodge broke the attack string; the next stint starts it over.
         char.witch_axis_stage = STAGE_FIRST
         return False
