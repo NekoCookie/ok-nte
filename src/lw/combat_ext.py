@@ -43,6 +43,13 @@ def _portrait_unreliable(char) -> bool:
     return callable(check) and check() is True
 
 
+def _state_redraws_portrait(char) -> bool:
+    """The character's current state (e.g. Blackbird's Witch form) redraws its portrait."""
+
+    check = getattr(char, "lw_portrait_unreliable", None)
+    return char is not None and callable(check) and check() is True
+
+
 class CombatExtMixin(_TaskProxy):
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
@@ -309,6 +316,48 @@ class CombatExtMixin(_TaskProxy):
         names = "".join(str(getattr(text, "name", "")) for text in texts)
         if all(label in names for label in self.RESTART_DIALOG_TEXTS):
             self.raise_not_in_combat("restart dialog seen; this combat ends here")
+
+    # ---------- 切人诊断截图 ----------
+
+    def lw_switch_diag_start(self, current_char, switch_to):
+        """A diagnostic recorder for a switch out of or into Blackbird's Witch form."""
+
+        self._lw_switch_diag_tail_owner = None
+        if self._requiem_config_value("CONF_SWITCH_DIAG", False) is not True:
+            return None
+        if not (_state_redraws_portrait(current_char) or _state_redraws_portrait(switch_to)):
+            return None
+        from src.lw.switch_diag import SwitchDiag
+
+        slots = ", ".join(
+            f"{index + 1}={type(char).__name__}" for index, char in enumerate(self.chars or ())
+        )
+        logger.info(f"switch diag start, slots: {slots}")
+        return SwitchDiag(current_char, switch_to, self._switch_diag_describe)
+
+    @staticmethod
+    def lw_switch_diag_wait(diag, frame) -> None:
+        if diag is not None:
+            diag.waiting(frame)
+
+    def lw_switch_diag_detected(self, diag, frame, reason) -> None:
+        if diag is not None:
+            diag.detected(frame, reason)
+            self._lw_switch_diag_tail_owner = diag
+
+    def lw_switch_diag_tail(self) -> None:
+        diag = getattr(self, "_lw_switch_diag_tail_owner", None)
+        if diag is not None and not diag.tail(self.frame):
+            self._lw_switch_diag_tail_owner = None
+
+    def _switch_diag_describe(self, frame) -> str:
+        detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
+        scores = ", ".join(f"{score:.3f}" for score in detection.active_scores[: self.team_size])
+        marker = detection.index + 1 if detection.accepted else "none"
+        text = f"marker slot {marker} ({detection.reason}), slot scores [{scores}]"
+        if self.scene.health_snapshot() is not None:
+            text += f", health changed {self.is_health_changed(frame)}"
+        return text
 
     def lw_early_entry_ability_input_enabled(self) -> bool:
         """Return whether the Requiem coaxis entry Q/E path is explicitly enabled."""

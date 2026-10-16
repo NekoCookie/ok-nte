@@ -102,6 +102,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
     # 实战测试开关: 开=所有 LW 角色模板不放 E/Q, 方便单独测普攻手感 + 闪避。实战读它。
     CONF_DISABLE_SKILLS = "禁用技能大招(测试)"  # 布尔开关
     CONF_RESTART_DIALOG_ENDS_COMBAT = "检测重新挑战弹窗结束战斗"  # [lw]
+    CONF_SWITCH_DIAG = "切人诊断截图(黑羽魔女)"  # [lw]
     # 实战 combo 中途每隔这么久复查一次脱战: 目标被打死/打空则立即收手, 不再对着尸体空打完整轮 combo
     # (早雾那种"死了秒停手"的体感)。只影响主站场 combo; 双4a 等精调时序段不查, 免插帧扰乱跳A时机。
     # 用框架带去抖(2帧miss+0.4s)的 in_combat 判定, 不会因血条闪一下误停。实战侧(Requiem)读它; 0=关。
@@ -305,6 +306,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_DODGE_TEST: False,
         CONF_DISABLE_SKILLS: False,
         CONF_RESTART_DIALOG_ENDS_COMBAT: False,
+        CONF_SWITCH_DIAG: False,
         CONF_DODGE_TEST_KEY: "7",
         CONF_FREE_BREAK_TEST_KEY: "8",
         CONF_FREE_SKILL_KEY: "e",
@@ -344,6 +346,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     self.CONF_MANUAL_KEY_TRIGGERS,
                     self.CONF_DISABLE_SKILLS,
                     self.CONF_RESTART_DIALOG_ENDS_COMBAT,
+                    self.CONF_SWITCH_DIAG,
                 ]),
                 # 安魂曲: 4A宏, 实战 combo/闪双4a/免费技能时序, 以及它的测试。
                 self.CONF_SECTION_REQUIEM: config_group([
@@ -447,6 +450,11 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     "开=战斗中每0.5秒OCR一次画面中部, 同时看到'重新挑战'和'退出挑战'"
                     "(确认退出异象空间弹窗)就当这场战斗结束, 下一场按新战斗重新开始; "
                     "防止重开Boss后沿用上一场的角色状态"
+                ),
+                self.CONF_SWITCH_DIAG: (
+                    "开=切出/切入黑羽魔女形态时, 切人等待期间每0.1秒存一张截图(最多3秒), "
+                    "确认切人后再存0.6秒; 存到 screenshots/switch_diag, 日志同时记每张图的在场标记"
+                    "识别和血条变化, 用来人工判断游戏实际切没切; 后台线程保存, 每张约0.5MB, 查完记得关"
                 ),
                 self.CONF_GROUP_DODGE: "声音闪避后的闪双4a时序",
                 self.CONF_D4_FRONT: "双4a 前段平A毫秒(打第一个4a); 太短会接不出第二个4a",

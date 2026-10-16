@@ -514,6 +514,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         logger.info(
             f"{log_prefix} {current_char_name} -> {switch_to.ufn_name}, has_intro {has_intro}"
         )
+        diag = self.lw_switch_diag_start(current_char, switch_to)  # [lw]
 
         with self.skip_sleep_checks() as skip:
             skip.check_combat = True
@@ -523,6 +524,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 elapsed = current_time - start_time
                 switch_to_name = switch_to.ufn_name
                 frame = self.next_frame()
+                self.lw_switch_diag_wait(diag, frame)  # [lw]
 
                 if self.is_in_team(frame=frame):
                     self.check_combat()
@@ -560,6 +562,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 )
                 if detected_reason:
                     logger.info(f"{log_prefix} detected by {detected_reason}")
+                    self.lw_switch_diag_detected(diag, frame, detected_reason)  # [lw]
                     self._set_current_char(current_char, switch_to, has_intro)
                     break
 
@@ -934,6 +937,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         """检查当前是否处于战斗状态, 如果不是则抛出异常。"""
         self.check_team_changed_during_combat()  # [lw]
         self.lw_check_restart_dialog()  # [lw]
+        self.lw_switch_diag_tail()  # [lw]
         if self._in_combat:
             if not self.in_combat():
                 # if self.debug:

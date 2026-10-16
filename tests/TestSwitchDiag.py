@@ -1,0 +1,63 @@
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+
+from src.combat.BaseCombatTask import BaseCombatTask
+from src.lw import switch_diag
+from src.utils.current_char_detector import CurrentCharDetection
+
+
+def char(redrawn):
+    return SimpleNamespace(lw_portrait_unreliable=lambda: redrawn)
+
+
+def diag_task(enabled):
+    task = BaseCombatTask.__new__(BaseCombatTask)
+    task._requiem_config_value = lambda attr, default=None: enabled
+    task.chars = [char(False), char(True), char(False), char(False)]
+    task._detect_current_char_once = lambda frame=None, char_count=None: CurrentCharDetection(
+        index=1, score=0.2, scores=[0.75] * 4, accepted=True, strong=True,
+        reason="active_marker", active_scores=[0.0, 0.3, 0.01, 0.02],
+    )
+    task.scene = SimpleNamespace(health_snapshot=lambda: object())
+    task.is_health_changed = lambda frame: False
+    return task
+
+
+class TestSwitchDiag(unittest.TestCase):
+    def test_records_only_witch_form_switches_when_enabled(self):
+        blackbird, zankou = char(True), char(False)
+        self.assertIsNone(diag_task(False).lw_switch_diag_start(blackbird, zankou))
+        self.assertIsNone(diag_task(True).lw_switch_diag_start(zankou, char(False)))
+        self.assertIsNotNone(diag_task(True).lw_switch_diag_start(blackbird, zankou))
+        self.assertIsNotNone(diag_task(True).lw_switch_diag_start(zankou, blackbird))
+
+    def test_wait_frames_every_interval_then_a_tail_after_detection(self):
+        task = diag_task(True)
+        frame = np.zeros((4, 4, 3), np.uint8)
+        clock = [100.0]
+        with mock.patch.object(switch_diag, "_submit") as submit, mock.patch.object(
+            switch_diag.time, "time", lambda: clock[0]
+        ):
+            diag = task.lw_switch_diag_start(char(True), char(False))
+            for step in (0.0, 0.05, 0.1, 0.2):
+                clock[0] = 100.0 + step
+                task.lw_switch_diag_wait(diag, frame)
+            self.assertEqual(submit.call_count, 3)  # 0.05s is inside the 0.1s interval
+            task.lw_switch_diag_detected(diag, frame, "active health change")
+            with mock.patch.object(BaseCombatTask, "frame", new=frame):
+                clock[0] = 100.4
+                task.lw_switch_diag_tail()
+                clock[0] = 101.0
+                task.lw_switch_diag_tail()  # past the 0.6s tail
+            self.assertEqual(submit.call_count, 5)
+            self.assertIsNone(task._lw_switch_diag_tail_owner)
+        names = [call.args[0] for call in submit.call_args_list]
+        self.assertIn("detected_active_health_change", names[3])
+        self.assertTrue(names[4].endswith("_after.jpg"))
+
+
+if __name__ == "__main__":
+    unittest.main()
