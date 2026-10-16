@@ -402,10 +402,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def attack_char(
         self, scheme, stage, dodge_times=(), unlock_taps=1, presses_needed=1, blink=0.0,
+        cooldown=True,
     ):
         """The enhanced E icon lights 0.3s after the ``unlock_taps``-th normal (A5 landing)
         and goes out after ``presses_needed`` E inputs; an E input that does not cast still
-        dims it for ``blink`` seconds (press feedback)."""
+        dims it for ``blink`` seconds (press feedback); with ``cooldown`` the cast shows a
+        1s cooldown in the skill box."""
 
         config_task = make_config_task(**{
             KEYS[2]: True, blackbird_coaxis.SCHEME: scheme,
@@ -437,10 +439,17 @@ class TestBlackbirdOverlap(unittest.TestCase):
         def send_skill_key(**_kwargs):
             icon["presses"] += 1
             icon["pressed_at"] = char.clock
+            if icon["presses"] == presses_needed:
+                icon["cast_at"] = char.clock
             char.events.append(("gold_skill", char.clock))
+
+        def skill_on_cd():
+            cast_at = icon.get("cast_at")
+            return cooldown and cast_at is not None and char.clock < cast_at + 1.0
 
         char.normal_attack = normal_attack
         char.lw_skill_icon_ratio = skill_icon_ratio
+        char.lw_skill_on_cd = skill_on_cd
         char.send_skill_key = send_skill_key
         return char
 
@@ -650,6 +659,23 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertNotIn("gold_skill", self.inputs(char))
                 self.assertTrue(any(
                     "flashed lit" in str(c.args[0]) for c in char.logger.info.call_args_list
+                ))
+
+    def test_the_cast_is_confirmed_by_the_cooldown_or_else_a_steady_dark_icon(self):
+        for cooldown, delay, how in ((True, 0.05, "cooldown"), (False, 0.25, "dark")):
+            with self.subTest(cooldown=cooldown):
+                char = self.attack_char(
+                    blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND,
+                    cooldown=cooldown,
+                )
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assert_clicked_until_skill(char, ["gold_skill", "hold"])
+                skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
+                hold_at = [e[1] for e in char.events if e[0] == "hold_start"][0]
+                self.assertAlmostEqual(hold_at - skill_at, delay + 0.25, delta=0.011)
+                self.assertTrue(any(
+                    f"confirmed by {how}" in str(c.args[0])
+                    for c in char.logger.info.call_args_list
                 ))
 
     def test_a_faint_icon_below_the_lit_ratio_is_not_pressed(self):

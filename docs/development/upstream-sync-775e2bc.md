@@ -550,6 +550,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-16 | b站版黑羽带预输入 A4 离场 | planner `reserve_actions` 保留队友 `ULTIMATE` 槽位, 黑羽离开 A5 阶段即释放; 社区版不保留 | `test_bilibili_reserves_teammate_ultimates_while_a4_waits_for_a5` | A4 预输入后的接手人只合轴不开大, 黑羽回场一两下普攻即亮强化E; E 重击后队友才开大 | 自动通过, 实机 open |
 | CA-17 | 黑羽强化E图标判亮与放出确认 | 白色占比 `>= 0.08` 才算亮(RU 任一白点即亮会在切人时误判); 按后连续 `0.2s` 暗才算放出, 闪暗又亮回则补按 | `test_a_press_that_only_blinks_the_icon_is_pressed_again`, `test_a_faint_icon_below_the_lit_ratio_is_not_pressed`, 两版分段回归 | 日志 “icon 0.xxx” 记录入场/亮起/确认占比; 不再出现 E 亮着却记为已放 | 自动通过, 实机 open |
 | CA-18 | 残虹切回黑羽时强化E图标闪亮一下(实际放不出) | 图标须连续亮 `0.3s` 才算亮, 短闪记日志后忽略; 连点普攻照常 | `test_a_switch_in_flash_of_the_icon_is_not_pressed`, 两版分段与提前亮回归 | 回场不再立刻按E; 日志 “flashed lit for X s” 给出闪烁时长, 用来核对 0.3s 是否够 | 自动通过, 实机 open |
+| CA-19 | 黑羽强化E放出确认 | 优先认技能框冷却(`has_cd`), 读不到冷却才用连续 `0.2s` 变暗 | `test_the_cast_is_confirmed_by_the_cooldown_or_else_a_steady_dark_icon` | 日志 `confirmed by cooldown` 为主; 若总是 `by dark` 说明冷却读不到, 需回看 | 自动通过, 实机 open |
 
 ## 完成门禁
 

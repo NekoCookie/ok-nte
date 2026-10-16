@@ -147,8 +147,9 @@ DESCRIPTIONS = {
 
 SKILL_POLL_INTERVAL = 0.05
 SKILL_CONFIRM_TIMEOUT = 0.35
-# The icon must stay dark this long after the press: a switch-in effect or the press
-# feedback dims it for a frame without casting.
+# A cast puts the skill box on a cooldown (about 1s, seen in game), the confirmation used
+# first. Without a cooldown read, the icon must stay dark this long after the press: the
+# press feedback dims it for a frame without casting.
 SKILL_CONFIRM_STABLE = 0.2
 # White share of the skill box. Two in-game shots: locked 0%, lit 17.8%. RU's check counts
 # any white pixel, which flickers on switch-in; this threshold is between the two shots,
@@ -394,22 +395,26 @@ class _IconWatch:
         return now - self.lit_since >= SKILL_LIT_STABLE - 1e-9
 
 
-def _skill_stays_dark(char) -> float | None:
-    """After an E input: the dark icon ratio once it stays dark SKILL_CONFIRM_STABLE, else
-    None when it is still (or again) lit at the end of the confirmation window."""
+def _confirm_cast(char) -> str | None:
+    """After an E input: "cooldown" once the skill box shows its cooldown, "dark" once the
+    icon stayed dark SKILL_CONFIRM_STABLE without one, else None (still or again lit)."""
 
     deadline = char.now() + SKILL_CONFIRM_TIMEOUT + SKILL_CONFIRM_STABLE
     dark_since = None
     while char.now() < deadline:
         char.sleep(SKILL_POLL_INTERVAL)
-        ratio = _skill_icon_ratio(char)
-        if ratio >= SKILL_LIT_RATIO:
+        next_frame = getattr(getattr(char, "task", None), "next_frame", None)
+        if callable(next_frame):
+            next_frame()
+        if char.lw_skill_on_cd():
+            return "cooldown"
+        if char.lw_skill_icon_ratio() >= SKILL_LIT_RATIO:
             dark_since = None
             continue
         if dark_since is None:
             dark_since = char.now()
         if char.now() - dark_since >= SKILL_CONFIRM_STABLE - 1e-9:
-            return ratio
+            return "dark"
     return None
 
 
@@ -448,11 +453,9 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     )
     for attempt in range(1, SKILL_INPUT_ATTEMPTS + 1):
         char.send_skill_key(down_time=0.05, action_name=f"blackbird_enhanced_skill_{attempt}")
-        ratio = _skill_stays_dark(char)
-        if ratio is not None:
-            char.logger.info(
-                f"blackbird enhanced skill confirmed, input {attempt} (icon {ratio:.3f})"
-            )
+        by = _confirm_cast(char)
+        if by is not None:
+            char.logger.info(f"blackbird enhanced skill confirmed by {by}, input {attempt}")
             return outcome(SKILL_CAST)
         char.logger.info(f"blackbird enhanced skill icon still lit after input {attempt}")
     char.logger.info("blackbird enhanced skill icon stayed lit; skipping the heavy")
