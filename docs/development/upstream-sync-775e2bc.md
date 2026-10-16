@@ -515,6 +515,18 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | --- | --- | --- | --- | --- | --- |
 | CA-10 | 魔女打法, 合轴开启, Q1 成功; 合轴关闭的 Q1; Q2 | 合轴 Q1 不执行 RU 2.6 秒连点, 按方案输入并离场, 冻结记账不变; 社区版下次 a123, b站版下次 A5; 合轴关闭或 Q2 保持 RU 解冻等待 | `test_overlap_q1_replaces_the_unfreeze_attacks_with_its_stint`, `test_community_stints_follow_the_workshop_script`, `test_bilibili_q1_attacks_through_a3_and_returns_for_a5` | b站版 3 次观察 Q1 后打出 A3 再离场且回场第一下为 A5; 4.65 秒为推导值需标定; 社区版 Q1 后约 4.4 秒补普攻 | 自动通过, 实机 open |
 
+### 强化E识别与 Q2 后离场
+
+实测(15:24~15:27 两人队)确认两版分段顺序、Q1 时长和 Q2 均按设计执行, 但强化E为固定时序盲按,
+日志无法证明放出。用户确认强化E须打满 A5 才解锁, 锁定灰色/解锁点亮;
+用两张实机截图验证现有技能框白色占比可区分(0% / 17.8%)。另社区版 Q2 后又尝试 Q1 报
+“clicked ultimate but no effect”, 浪费约 1.4 秒。
+
+| 编号 | 触发条件与输入 | 预期结果及状态/副作用 | 当前接口自动回归 | 真实窗口场景与阈值 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| CA-11 | 魔女形态分段的强化E步骤: A5 后点亮, 连段断开需补普攻, 始终锁定, 按后未熄灭, 技能测试模式 | 亮起立即按, 熄灭确认, 最多 3 次输入; 超时后 0.1 秒节拍补普攻至多 2 秒, 仍锁定跳过且照常重击; 测试模式只等待 | `test_community_stints_follow_the_workshop_script`, `test_bilibili_q1_attacks_through_a3_and_returns_for_a5`, `test_enhanced_skill_waits_for_a5_then_keeps_the_string_going`, `test_enhanced_skill_is_skipped_while_still_locked`, `test_enhanced_skill_is_pressed_again_until_the_icon_goes_out`, `test_skill_test_mode_keeps_the_attacks_but_not_the_enhanced_skill` | 两版各 3 轮: 日志出现 “enhanced skill lit / confirmed”, 画面上强化E实际释放; 记录亮起耗时与是否出现 “still locked” | 自动通过, 实机 open |
+| CA-12 | 魔女形态累计时长到期放 Q2, 非黯星开轮 | Q2 后直接交还调度, 不再尝试 Q1 | `test_q2_for_time_leaves_without_trying_q1_again` | Q2 后无 “clicked ultimate but no effect” | 自动通过, 实机 open |
+
 ## 完成门禁
 
 - 已附四树溯源审计, 且所有本地合并决策均已分类。

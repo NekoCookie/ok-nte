@@ -3,7 +3,8 @@
 Q1 opens the Witch form, which pauses off field. With overlap on, the Witch form is
 spent in short stints that each queue the next attacks and hand off to the planner,
 instead of standing on field until the enhanced E. The first normal after Q1 is
-already A3. Two selectable schemes:
+already A3. The enhanced E only unlocks after A5 lands; its icon lights up then, so the
+E is pressed once the icon is lit and confirmed by the icon going out. Two schemes:
 
 - Community: transcribed from the burst loop of the workshop "安残黑早合轴方案
   Type-C 1.0.0". Q1 stint: no input until a fixed time after Q1, then one queued
@@ -31,23 +32,24 @@ SCHEME_COMMUNITY = "社区版"
 SCHEME_BILIBILI = "b站版"
 SCHEMES = [SCHEME_COMMUNITY, SCHEME_BILIBILI]
 INTRO_DURATION = "黑羽合轴入场静默等待(s)"
+SKILL_UNLOCK_LIMIT = "黑羽强化E未亮补普攻上限(s)"
 COMMUNITY_Q1_ATTACK = "黑羽社区版Q1到预输入普攻(s)"
 COMMUNITY_A123 = "黑羽社区版A1-A3时长(s)"
 COMMUNITY_A4_A5 = "黑羽社区版A4到A5间隔(s)"
-COMMUNITY_A5_SKILL = "黑羽社区版A5到强化E间隔(s)"
+COMMUNITY_A5_SKILL = "黑羽社区版A5后等强化E最长(s)"
 COMMUNITY_SKILL_HEAVY = "黑羽社区版强化E到重击间隔(s)"
 COMMUNITY_HEAVY = "黑羽社区版重击长按(s)"
 COMMUNITY_HEAVY_ATTACK = "黑羽社区版重击后普攻等待(s)"
 BILIBILI_Q1_A4 = "黑羽b站版Q1到预输入A4(s)"
 BILIBILI_A1_A4 = "黑羽b站版A1-A3并预输入A4时长(s)"
-BILIBILI_A5_SKILL = "黑羽b站版A5到强化E间隔(s)"
+BILIBILI_A5_SKILL = "黑羽b站版A5后等强化E最长(s)"
 BILIBILI_SKILL_HEAVY = "黑羽b站版强化E到重击间隔(s)"
 BILIBILI_HEAVY = "黑羽b站版重击长按(s)"
 
 GROUP_SETTINGS = "黑羽合轴设置"
 GROUP_COMMUNITY = "黑羽社区版合轴时序"
 GROUP_BILIBILI = "黑羽b站版合轴时序"
-SETTINGS_KEYS = [ENABLE, SCHEME, INTRO_DURATION]
+SETTINGS_KEYS = [ENABLE, SCHEME, INTRO_DURATION, SKILL_UNLOCK_LIMIT]
 COMMUNITY_KEYS = [
     COMMUNITY_Q1_ATTACK, COMMUNITY_A123, COMMUNITY_A4_A5, COMMUNITY_A5_SKILL,
     COMMUNITY_SKILL_HEAVY, COMMUNITY_HEAVY, COMMUNITY_HEAVY_ATTACK,
@@ -65,6 +67,7 @@ DEFAULTS = {
     ENABLE: False,
     SCHEME: SCHEME_COMMUNITY,
     INTRO_DURATION: 1.3,
+    SKILL_UNLOCK_LIMIT: 2.0,
     # Community values are the workshop script's own sleeps; Q1 counts its 0.3s key wait.
     COMMUNITY_Q1_ATTACK: 4.4,
     COMMUNITY_A123: 0.93,
@@ -82,7 +85,7 @@ DEFAULTS = {
 }
 _UNCALIBRATED = "未经实机标定"
 DESCRIPTIONS = {
-    GROUP_SETTINGS: "黑羽参与合轴开关, 社区版/b站版方案选择, 环合入场静默等待",
+    GROUP_SETTINGS: "黑羽参与合轴开关, 社区版/b站版方案选择, 环合入场静默等待, 强化E未亮补普攻上限",
     GROUP_COMMUNITY: "社区原稿的开大后分段动作时序, 默认值即原稿数值",
     GROUP_BILIBILI: "b站版开大后分段动作时序, 默认值由社区版数值推导, " + _UNCALIBRATED,
     ENABLE: (
@@ -99,13 +102,20 @@ DESCRIPTIONS = {
     INTRO_DURATION: (
         "仅环合切入时静默等待, 默认1.3秒与残虹一致; 社区原稿为0.2秒; 普通切人不等待"
     ),
+    SKILL_UNLOCK_LIMIT: (
+        "强化E要打满A5才解锁; 等待超时仍未亮(连段断了)就继续普攻推进到A5, 最多这么久, "
+        "仍未亮则跳过这次强化E; 2秒是程序保护上限, 不是游戏数值"
+    ),
     COMMUNITY_Q1_ATTACK: (
         "从按下Q1起不输入, 到这个时间补1次普攻(即A3)后离场; "
         "原稿黯星轮Q1后0.3+4.1=4.4秒(开局那次0.3+4.19秒)"
     ),
     COMMUNITY_A123: "Q1后下一次上场的连点普攻时长(原稿注a123, a3预输入切); 原稿0.93秒",
     COMMUNITY_A4_A5: "回场后第一下普攻到第二下普攻的间隔; 原稿0.25秒",
-    COMMUNITY_A5_SKILL: "第二下普攻到强化E的间隔; 原稿0.78秒",
+    COMMUNITY_A5_SKILL: (
+        "第二下普攻后等强化E图标亮起(A5打满才解锁), 亮了立即按; 超过这么久仍未亮则补普攻; "
+        "原稿固定等0.78秒后按E"
+    ),
     COMMUNITY_SKILL_HEAVY: "强化E到开始长按重击的间隔; 原稿0.25秒",
     COMMUNITY_HEAVY: "长按重击时长, 0=跳过重击; 原稿0.8秒",
     COMMUNITY_HEAVY_ATTACK: "松开重击到预输入一次普攻的间隔, 之后离场; 原稿0.2秒",
@@ -118,10 +128,17 @@ DESCRIPTIONS = {
         "重击之后的上场: 从A1连点打完A3并预输入A4的时长, 之后离场; "
         "默认=社区A1-A3的0.93秒+A4间隔0.25秒, " + _UNCALIBRATED
     ),
-    BILIBILI_A5_SKILL: "回场普攻A5到强化E的间隔; 默认沿用社区0.78秒, " + _UNCALIBRATED,
+    BILIBILI_A5_SKILL: (
+        "回场普攻A5后等强化E图标亮起, 亮了立即按; 超过这么久仍未亮则补普攻; "
+        "默认沿用社区0.78秒"
+    ),
     BILIBILI_SKILL_HEAVY: "强化E到开始长按重击的间隔; 默认沿用社区0.25秒, " + _UNCALIBRATED,
     BILIBILI_HEAVY: "长按重击时长, 松开后离场, 0=跳过重击; 默认沿用社区0.8秒, " + _UNCALIBRATED,
 }
+
+SKILL_POLL_INTERVAL = 0.05
+SKILL_CONFIRM_TIMEOUT = 0.35
+SKILL_INPUT_ATTEMPTS = 3
 
 # Witch-form stint stages. OPENED: the Q1 stint already sent its inputs during Q1's
 # unfreeze wait (see q1_inputs) and only hands off.
@@ -173,8 +190,7 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
             ("tap", 0.0),
             ("wait", seconds(char, COMMUNITY_A4_A5)),
             ("tap", 0.0),
-            ("wait", seconds(char, COMMUNITY_A5_SKILL)),
-            ("skill", 0.0),
+            ("skill", seconds(char, COMMUNITY_A5_SKILL)),
             ("wait", seconds(char, COMMUNITY_SKILL_HEAVY)),
             ("heavy", seconds(char, COMMUNITY_HEAVY)),
             ("wait", seconds(char, COMMUNITY_HEAVY_ATTACK)),
@@ -184,8 +200,7 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
         return [("attack", seconds(char, BILIBILI_A1_A4))], STAGE_SECOND
     return [
         ("tap", 0.0),
-        ("wait", seconds(char, BILIBILI_A5_SKILL)),
-        ("skill", 0.0),
+        ("skill", seconds(char, BILIBILI_A5_SKILL)),
         ("wait", seconds(char, BILIBILI_SKILL_HEAVY)),
         ("heavy", seconds(char, BILIBILI_HEAVY)),
     ], STAGE_FIRST
@@ -205,8 +220,8 @@ def _run_inputs(char, inputs, dodge_at) -> bool:
         elif kind == "tap":
             char.normal_attack()
         elif kind == "skill":
-            if not char.lw_skills_disabled_for_test():
-                char.send_skill_key(down_time=0.05)
+            if not _cast_enhanced_skill(char, value, dodge_at):
+                return False
         elif kind == "heavy":
             if value > 0:
                 dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
@@ -217,6 +232,51 @@ def _run_inputs(char, inputs, dodge_at) -> bool:
             if last_sound_dodge_time(char) != dodge_at:
                 return False
     return True
+
+
+def _enhanced_skill_lit(char) -> bool:
+    next_frame = getattr(getattr(char, "task", None), "next_frame", None)
+    if callable(next_frame):
+        next_frame()
+    return bool(char.skill_available())
+
+
+def _cast_enhanced_skill(char, wait: float, dodge_at) -> bool:
+    """Press the enhanced E once A5 lights it, until the icon goes out; False on a dodge.
+
+    Past ``wait`` the string has not reached A5 yet, so normals keep it going for at most
+    SKILL_UNLOCK_LIMIT; a still dark icon skips the E instead of pressing a locked key.
+    """
+
+    if char.lw_skills_disabled_for_test():
+        char.sleep(wait)
+        return last_sound_dodge_time(char) == dodge_at
+    start = char.now()
+    attack_after = start + wait
+    give_up_at = attack_after + seconds(char, SKILL_UNLOCK_LIMIT)
+    while not _enhanced_skill_lit(char):
+        if char.now() >= give_up_at:
+            char.logger.info(
+                f"blackbird enhanced skill still locked after {char.now() - start:.2f}s; skipped"
+            )
+            return True
+        if char.now() >= attack_after:
+            char.normal_attack()
+            attack_after = char.now() + COAXIS_NORMAL_ATTACK_INTERVAL
+        char.sleep(SKILL_POLL_INTERVAL)
+        if last_sound_dodge_time(char) != dodge_at:
+            return False
+    char.logger.info(f"blackbird enhanced skill lit after {char.now() - start:.2f}s; casting")
+    for attempt in range(1, SKILL_INPUT_ATTEMPTS + 1):
+        char.send_skill_key(down_time=0.05, action_name=f"blackbird_enhanced_skill_{attempt}")
+        confirm_by = char.now() + SKILL_CONFIRM_TIMEOUT
+        while char.now() < confirm_by:
+            char.sleep(SKILL_POLL_INTERVAL)
+            if not _enhanced_skill_lit(char):
+                char.logger.info(f"blackbird enhanced skill confirmed, input {attempt}")
+                return last_sound_dodge_time(char) == dodge_at
+    char.logger.info("blackbird enhanced skill icon stayed lit; continuing")
+    return last_sound_dodge_time(char) == dodge_at
 
 
 def perform_blackbird_axis(char, context):

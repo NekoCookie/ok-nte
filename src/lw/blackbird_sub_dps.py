@@ -389,8 +389,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 if not self.witch_q2_wanted():
                     yield coaxis
                     return
+                opens_dark_star = self.dark_star_step() is Step.OPEN
                 yield close_witch
                 self.end_witch_axis()
+                if not opens_dark_star:
+                    # Q1 is on cooldown right after Q2; leave instead of trying it again.
+                    yield coaxis
+                    return
             # During the protected window, attack overlap does not replay Q/E setup.
             if coaxis_enabled and self.dark_star_step() is Step.WINDOW:
                 yield coaxis

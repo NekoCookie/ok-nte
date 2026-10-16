@@ -400,7 +400,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIs(team.blackbird.dark_star_step(), Step.IDLE)
         self.assertEqual(team.blackbird.left_field_time, 98)
 
-    def attack_char(self, scheme, stage, dodge_times=()):
+    def attack_char(self, scheme, stage, dodge_times=(), unlock_taps=None, presses_needed=1):
+        """The enhanced E icon lights 0.3s after the ``unlock_taps``-th normal (A5 landing)
+        and goes out after ``presses_needed`` E inputs."""
+
         config_task = make_config_task(**{
             KEYS[2]: True, blackbird_coaxis.SCHEME: scheme,
             blackbird_coaxis.COMMUNITY_A123: 0.3, blackbird_coaxis.BILIBILI_A1_A4: 0.4,
@@ -411,6 +414,29 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.lw_skills_disabled_for_test = lambda: False
         char.witch_axis_stage = stage
         char.task.chars = [char, SimpleNamespace(impl_id=IDS[1], is_dead=False)]
+        if unlock_taps is None:
+            unlock_taps = 2 if scheme == blackbird_coaxis.SCHEME_COMMUNITY else 1
+        icon = {"taps": [], "presses": 0}
+
+        def normal_attack():
+            icon["taps"].append(char.clock)
+            char.events.append(("tap", char.clock))
+
+        def skill_available():
+            taps = icon["taps"]
+            return (
+                len(taps) >= unlock_taps
+                and char.clock >= taps[unlock_taps - 1] + 0.3 - 1e-9
+                and icon["presses"] < presses_needed
+            )
+
+        def send_skill_key(**_kwargs):
+            icon["presses"] += 1
+            char.events.append(("gold_skill", char.clock))
+
+        char.normal_attack = normal_attack
+        char.skill_available = skill_available
+        char.send_skill_key = send_skill_key
         return char
 
     @staticmethod
@@ -446,7 +472,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
         loop = self.run_stint(community, blackbird_coaxis.STAGE_SECOND)
         self.assertEqual(self.inputs(loop), ["tap", "tap", "gold_skill", "hold", "tap"])
-        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 1.03)
+        # Pressed as soon as the icon lights (0.3s after the second normal), not after 0.78s.
+        self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "gold_skill"][0], 0.55)
         self.assertAlmostEqual([e[1] for e in loop.events if e[0] == "hold"][0], 0.8)
         self.assertEqual(loop.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
@@ -463,7 +490,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
         second = self.run_stint(bilibili, blackbird_coaxis.STAGE_SECOND)
         self.assertEqual(self.inputs(second), ["tap", "gold_skill", "hold"])
-        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.78)
+        self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.3)
         self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
         first = self.run_stint(bilibili, blackbird_coaxis.STAGE_FIRST)
@@ -493,6 +520,37 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.task.add_freeze_duration.assert_called_once_with(q1_pressed, duration)
                 self.assertFalse(blackbird.witch_q1_pending)
 
+    def test_enhanced_skill_waits_for_a5_then_keeps_the_string_going(self):
+        # The string broke: the icon only lights after two more normals.
+        char = self.attack_char(
+            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, unlock_taps=3
+        )
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        inputs = self.inputs(char)
+        self.assertEqual(inputs[-2:], ["gold_skill", "hold"])
+        taps = [e[1] for e in char.events if e[0] == "tap"]
+        self.assertGreaterEqual(taps[1], 0.78)  # no extra normal inside the A5 window
+        self.assertTrue(all(b - a >= 0.1 - 1e-9 for a, b in zip(taps[1:], taps[2:])))
+        skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
+        self.assertAlmostEqual(skill_at, taps[2] + 0.3, delta=0.06)
+
+    def test_enhanced_skill_is_skipped_while_still_locked(self):
+        char = self.attack_char(
+            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, unlock_taps=99
+        )
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assertNotIn("gold_skill", self.inputs(char))
+        self.assertEqual(self.inputs(char)[-1], "hold")
+        hold_start = [e[1] for e in char.events if e[0] == "hold_start"][0]
+        self.assertAlmostEqual(hold_start, 0.78 + 2.0 + 0.25, delta=0.06)
+
+    def test_enhanced_skill_is_pressed_again_until_the_icon_goes_out(self):
+        char = self.attack_char(
+            blackbird_coaxis.SCHEME_BILIBILI, blackbird_coaxis.STAGE_SECOND, presses_needed=2
+        )
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assertEqual(self.inputs(char), ["tap", "gold_skill", "gold_skill", "hold"])
+
     def test_outside_the_witch_form_overlap_yields_without_input(self):
         char = self.run_stint(blackbird_coaxis.SCHEME_BILIBILI, None)
         self.assertEqual(self.inputs(char), [])
@@ -503,6 +561,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.lw_skills_disabled_for_test = lambda: True
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertEqual(self.inputs(char), ["tap", "hold"])
+        hold_start = [e[1] for e in char.events if e[0] == "hold_start"][0]
+        self.assertAlmostEqual(hold_start, 0.78 + 0.25)
 
     def test_dodge_during_charge_releases_input_and_restarts_the_string(self):
         char = self.attack_char(
@@ -563,6 +623,22 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(casts, ["E", "Q1"])
         self.assertTrue(team.blackbird.in_ult)
         self.assertEqual(team.blackbird.witch_axis_stage, blackbird_coaxis.STAGE_OPENED)
+
+    def test_q2_for_time_leaves_without_trying_q1_again(self):
+        team, casts = self.witch_team()
+        team.state["main_ult"] = False
+        team.state["ult"] = True
+        team.blackbird.witch_field_used = 11.0
+
+        def q2_keeps_the_icon_lit():
+            casts.append("Q2" if team.blackbird.in_ult else "Q1")
+            return True
+
+        team.blackbird.click_ultimate = q2_keeps_the_icon_lit  # icon read still lit after Q2
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True) as run:
+            _run_entry(team.blackbird)
+        self.assertEqual(casts, ["Q2"])
+        run.assert_called_once()
 
     def test_witch_stints_keep_q2_until_the_form_is_about_to_run_out(self):
         team, casts = self.witch_team()
