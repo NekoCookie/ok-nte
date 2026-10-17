@@ -884,6 +884,31 @@ def _zankou_should_yield_to_planner(char: "BaseChar") -> bool:
     return bool(callable(should_yield_to_support) and should_yield_to_support())
 
 
+def _hand_back_to_waiting_blackbird(char: "BaseChar", dodges: int) -> bool:
+    """User 2026-10-18: a dodge in Zankou's stint while Blackbird waits for her A5 (or her
+    A3 string is still going) sends him back to her instead of restarting his heavy; after
+    a second dodge her string is lost either way and he plays his stint out."""
+
+    from src.lw import blackbird_coaxis
+    from src.lw.blackbird_sub_dps import team_blackbird
+
+    if dodges != 1:
+        return False
+    blackbird = team_blackbird(char)
+    if blackbird is None or getattr(blackbird, "is_dead", False):
+        return False
+    if not (
+        blackbird_coaxis.a5_stint_pending(blackbird)
+        or blackbird_coaxis.a3_continues(blackbird)
+    ):
+        return False
+    log_info = getattr(getattr(char, "logger", None), "info", None)
+    if callable(log_info):
+        log_info("zankou hands back to the waiting Blackbird after the dodge")
+    _finish_zankou_axis(char, blackbird, reason="zankou dodge hand-back to blackbird")
+    return True
+
+
 def _finish_zankou_axis(
     char: "BaseChar",
     partner: "BaseChar",
@@ -926,6 +951,7 @@ def perform_zankou_combat_axis(
 
     settings = coordinated_axis_settings(char)
     dodge_at = last_sound_dodge_time(char)
+    dodges = 0
     while True:
         dodge_outcome = None
         # Entry timing is handled before this action. The combat axis always begins
@@ -936,18 +962,23 @@ def perform_zankou_combat_axis(
             dodge_at,
         )
         if dodged:
+            dodges += 1
             _log_zankou_sound_dodge_recovery(
                 char,
                 settings.zankou_dodge_normal_attack_duration,
                 dodge_outcome,
             )
+            first_dodge_at = dodge_at
             dodge_at = _run_zankou_dodge_recovery(
                 char,
                 settings,
                 dodge_at,
                 dodge_outcome,
             )
+            dodges += dodge_at != first_dodge_at  # another dodge chained in the recovery
             if _try_zankou_gold_skill_after_dodge(char, context, partner, settings):
+                return True
+            if _hand_back_to_waiting_blackbird(char, dodges):
                 return True
             continue
         normal_deadline = char.now() + settings.zankou_normal_attack_duration
@@ -981,18 +1012,23 @@ def perform_zankou_combat_axis(
             _finish_zankou_axis(char, partner, reason="zankou coordinated axis complete")
             return True
 
+        dodges += 1
         _log_zankou_sound_dodge_recovery(
             char,
             settings.zankou_dodge_normal_attack_duration,
             dodge_outcome,
         )
+        first_dodge_at = dodge_at
         dodge_at = _run_zankou_dodge_recovery(
             char,
             settings,
             dodge_at,
             dodge_outcome,
         )
+        dodges += dodge_at != first_dodge_at  # another dodge chained in the recovery
         if _try_zankou_gold_skill_after_dodge(char, context, partner, settings):
+            return True
+        if _hand_back_to_waiting_blackbird(char, dodges):
             return True
 
 

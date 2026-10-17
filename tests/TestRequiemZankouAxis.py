@@ -1326,6 +1326,44 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
 
+    def waiting_blackbird_pair(self, dodge_times):
+        from src.lw import blackbird_coaxis
+        from src.lw.blackbird_sub_dps import BlackbirdSubDps
+
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: 0.45}
+        )
+        zankou = FakeCombatChar(config_task, dodge_times=dodge_times)
+        blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
+        blackbird.is_dead = False
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND  # A4 queued, back for A5
+        zankou.task.chars = [zankou, blackbird]
+        return zankou, blackbird, FakeCombatChar(config_task)
+
+    def test_zankou_dodge_hands_back_to_a_waiting_blackbird(self):
+        # User 2026-10-18: restarting the heavy after a dodge broke Blackbird's string.
+        zankou, blackbird, requiem = self.waiting_blackbird_pair((0.4,))
+        with mock.patch(
+            "src.lw.requiem_zankou_axis._finish_zankou_axis"
+        ) as finish:
+            self.assertTrue(perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem))
+        self.assertEqual(
+            [round(duration, 2) for name, duration in zankou.events if name == "hold"], [0.4]
+        )
+        self.assertIs(finish.call_args.args[1], blackbird)
+
+    def test_a_second_zankou_dodge_plays_his_stint_out(self):
+        zankou, _blackbird, requiem = self.waiting_blackbird_pair((0.4, 0.95))
+        with mock.patch(
+            "src.lw.requiem_zankou_axis._hand_back_to_waiting_blackbird",
+            side_effect=lambda char, dodges: False,
+        ) as hand_back:
+            perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem)
+        self.assertGreaterEqual(hand_back.call_count, 1)
+        from src.lw.requiem_zankou_axis import _hand_back_to_waiting_blackbird
+
+        self.assertFalse(_hand_back_to_waiting_blackbird(zankou, 2))
+
     def test_zankou_perfect_dodge_keeps_minimum_gap_before_restarted_heavy(self):
         config_task = make_config_task(
             **{
