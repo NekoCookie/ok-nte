@@ -1147,6 +1147,17 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.wait_switch_cd()
         char.normal_attack.assert_not_called()
 
+    def test_a_ring_entry_back_for_a5_does_not_wait_silently(self):
+        # Live 2026-10-18: Zankou's full ring made the A5 return an intro; the 1.3s silent
+        # wait left Blackbird idle and the enhanced E never unlocked.
+        team = blackbird_team()
+        char = team.blackbird
+        char.has_intro = True
+        char.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        start = _Clock.now
+        char.wait_intro()
+        self.assertAlmostEqual(_Clock.now - start, 0.0)
+
 
 class TestHoldTeamUltimatesForBlackbirdTest(unittest.TestCase):
     def test_switch_holds_every_teammate_ultimate_but_blackbirds(self):
