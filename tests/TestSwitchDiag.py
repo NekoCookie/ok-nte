@@ -59,5 +59,12 @@ class TestSwitchDiag(unittest.TestCase):
         self.assertTrue(names[4].endswith("_after.jpg"))
 
 
+    def test_witch_form_switches_repeat_the_key_every_0_1s(self):
+        task = diag_task(True)
+        self.assertEqual(task.lw_switch_key_interval(char(True), char(False)), 0.1)
+        self.assertEqual(task.lw_switch_key_interval(char(False), char(True)), 0.1)
+        self.assertEqual(task.lw_switch_key_interval(char(False), char(False)), 0.15)
+
+
 if __name__ == "__main__":
     unittest.main()

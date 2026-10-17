@@ -602,7 +602,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 self.send_key(
                     switch_to.index + 1,
                     action_name="switch_char_send",
-                    interval=0.15,
+                    interval=self.lw_switch_key_interval(current_char, switch_to),  # [lw]
                     down_time=0.05,
                 )
                 self.sleep(0.001)

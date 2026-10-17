@@ -950,6 +950,18 @@ class CombatExtMixin(_TaskProxy):
     SWITCH_ATTACK_INTERVAL = 0.3
     A5_RETURN_ATTACK_INTERVAL = 0.1
 
+    # RU repeats the switch key every 0.15s.
+    SWITCH_KEY_INTERVAL = 0.15
+    WITCH_SWITCH_KEY_INTERVAL = 0.1
+
+    def lw_switch_key_interval(self, current_char, switch_to) -> float:
+        """User: out of or into the Witch form the game often refuses the first switch keys
+        (after the Q1 stint until her A3 ends); repeat it every 0.1s to catch the window."""
+
+        if _state_redraws_portrait(current_char) or _state_redraws_portrait(switch_to):
+            return self.WITCH_SWITCH_KEY_INTERVAL
+        return self.SWITCH_KEY_INTERVAL
+
     def lw_switch_attack_interval(self, current_char, switch_to) -> float | None:
         """Attack interval while the switch key repeats, or None for no attack.
 
