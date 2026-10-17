@@ -1072,9 +1072,21 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
             self.assertFalse(blackbird.lw_can_switch_in())
 
-    def test_dark_star_round_closes_the_witch_form_with_q2_before_e(self):
+    def test_a_dark_star_round_waits_for_the_witch_form(self):
+        # Live 2026-10-18: a Dark Star round still to open fired Q2 on the A5 return.
         team, casts = self.witch_team()
         self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
+        with mock.patch.object(
+            blackbird_coaxis, "perform_blackbird_axis", return_value=True
+        ) as axis:
+            _run_entry(team.blackbird)
+        axis.assert_called_once()
+        self.assertEqual(casts, [])
+        self.assertIsNotNone(team.blackbird.witch_axis_stage)
+
+    def test_a_due_q2_is_followed_by_the_e_that_opens_dark_star(self):
+        team, casts = self.witch_team()
+        team.blackbird.witch_heavy_rounds = 2
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
             _run_entry(team.blackbird)
         self.assertEqual(casts, ["Q2", "E"])

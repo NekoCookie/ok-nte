@@ -714,11 +714,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return self.witch_q2_due()
 
     def witch_q2_wanted(self) -> bool:
-        """Q2 before the Witch form runs out, or ahead of the E that opens Dark Star."""
+        """Q2 by the Witch form's own clock (rounds or lead).
 
-        return self.witch_axis_stage is not None and (
-            self.witch_q2_due() or self.dark_star_step() is Step.OPEN
-        )
+        A Dark Star round waiting for her E does not cut the form short: the overlap goes
+        first (user rule), and on 2026-10-18 that cut fired Q2 on the A5 return, wasting the
+        queued A4 and every enhanced E.
+        """
+
+        return self.witch_axis_stage is not None and self.witch_q2_due()
 
     def prepare_for_sound_dodge(self):
         if getattr(self, "_coaxis_heavy_held", False):
