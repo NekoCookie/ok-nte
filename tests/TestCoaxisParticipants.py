@@ -537,6 +537,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual(first.clock, 0.4)
         self.assertEqual(first.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
+    def test_q1_ending_inside_the_cutscene_still_sends_one_normal(self):
+        # Live 2026-10-18: Q1_A4 3.0s with the cutscene over at 3.27s sent no normal, so no
+        # A3 came out and the game held the switch.
+        q1 = self.run_q1_stint(5.0)
+        self.assertEqual(self.inputs(q1), ["tap"])
+
     def test_teammate_ultimates_are_reserved_while_a4_waits_for_a5(self):
         for stage, reserved in (
             (blackbird_coaxis.STAGE_OPENED, True),

@@ -125,7 +125,8 @@ DESCRIPTIONS = {
     ),
     Q1_A4: (
         "从按下Q1起连点普攻到这个时间离场: Q1跳过A1A2, 打出A3并在A3将结束时预输入A4; "
-        "太长会打出A4, 太短A4没输入上; 默认4.65秒由社区原稿Q1后4.4秒+0.25秒推导, "
+        "太长会打出A4, 太短A4没输入上; Q1演出约3.3秒才结束, 设得更短也至少点1下; "
+        "默认4.65秒由社区原稿Q1后4.4秒+0.25秒推导, "
         + _UNCALIBRATED
     ),
     A1_A4: (
@@ -229,9 +230,16 @@ def seconds(char, key):
 
 
 def q1_inputs(char, since_q1: float) -> list[tuple[str, float]]:
-    """Inputs of the Q1 stint after the cutscene, ``since_q1`` seconds after the Q1 press."""
+    """Inputs of the Q1 stint after the cutscene, ``since_q1`` seconds after the Q1 press.
 
-    return [("attack", max(0.0, seconds(char, Q1_A4) - since_q1))]
+    User: the game refuses the switch until a normal triggers A3, so a Q1_A4 that ends
+    within the cutscene still sends one normal (live 2026-10-18: 3.0s sent none).
+    """
+
+    remaining = seconds(char, Q1_A4) - since_q1
+    if remaining <= 0:
+        return [("tap", 0.0)]
+    return [("attack", remaining)]
 
 
 def mark_stint_end(char) -> None:
