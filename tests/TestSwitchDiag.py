@@ -67,11 +67,21 @@ class TestSwitchDiag(unittest.TestCase):
             switch_diag.time, "time", lambda: clock[0]
         ):
             diag = diag_task(True).lw_stint_diag_start(stint_char, "witch stage 1")
-            for step in (0.0, 0.05, 0.1, 4.5):
+            for step in (0.0, 0.05, 0.1, 6.5):
                 clock[0] = 100.0 + step
                 diag.capture(frame, "normal1")
         self.assertEqual(submit.call_count, 2)  # 0.05s inside the interval, 4.5s past the limit
         self.assertIn("witch_stage_1", submit.call_args_list[0].args[0])
+
+    def test_leaving_with_the_a3_queued_keeps_a_longer_tail(self):
+        from src.lw import blackbird_coaxis
+
+        leaving = char(True)
+        leaving.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
+        diag = diag_task(True).lw_switch_diag_start(leaving, char(False))
+        self.assertEqual(diag.tail_seconds, switch_diag.A3_TAIL_SECONDS)
+        diag = diag_task(True).lw_switch_diag_start(char(True), char(False))
+        self.assertEqual(diag.tail_seconds, switch_diag.TAIL_SECONDS)
 
     def test_witch_form_switches_repeat_the_key_every_0_1s(self):
         task = diag_task(True)

@@ -15,8 +15,10 @@ logger = Logger.get_logger(__name__)
 FOLDER = os.path.join("screenshots", "switch_diag")
 INTERVAL = 0.1
 WAIT_LIMIT = 3.0
-STINT_LIMIT = 4.0
+STINT_LIMIT = 6.0
 TAIL_SECONDS = 0.6
+# Leaving Blackbird with the heavy's A3 queued: long enough to see it play out off field.
+A3_TAIL_SECONDS = 1.5
 JPEG_QUALITY = 85
 
 _queue: queue.Queue | None = None
@@ -53,7 +55,7 @@ def _name(char) -> str:
 class SwitchDiag:
     """Frames of one switch: the wait for confirmation, then a short tail after it."""
 
-    def __init__(self, current_char, switch_to, describe):
+    def __init__(self, current_char, switch_to, describe, tail_seconds=TAIL_SECONDS):
         self.start = time.time()
         stamp = time.strftime("%H%M%S", time.localtime(self.start))
         millis = int(self.start * 1000) % 1000
@@ -64,6 +66,7 @@ class SwitchDiag:
         self.last = -1.0
         self.count = 0
         self.tail_until = None
+        self.tail_seconds = tail_seconds
 
     def _save(self, frame, tag: str) -> None:
         elapsed = time.time() - self.start
@@ -84,7 +87,7 @@ class SwitchDiag:
     def detected(self, frame, reason: str) -> None:
         if frame is not None:
             self._save(frame, "detected_" + reason.replace(" ", "_"))
-        self.tail_until = time.time() + TAIL_SECONDS
+        self.tail_until = time.time() + self.tail_seconds
 
     def tail(self, frame) -> bool:
         """Save a tail frame; False once the tail is over."""

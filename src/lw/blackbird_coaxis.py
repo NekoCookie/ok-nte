@@ -440,6 +440,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                     dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
                     if dodged:
                         return False, tail_stage
+                normals.capture("heavy_end")
                 # Only reached after a cast enhanced E: one enhanced E -> heavy round.
                 char.witch_heavy_rounds = getattr(char, "witch_heavy_rounds", 0) + 1
                 char.logger.info(

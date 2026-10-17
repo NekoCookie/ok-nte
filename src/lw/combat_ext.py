@@ -388,13 +388,22 @@ class CombatExtMixin(_TaskProxy):
             return None
         if not (_state_redraws_portrait(current_char) or _state_redraws_portrait(switch_to)):
             return None
-        from src.lw.switch_diag import SwitchDiag
+        from src.lw import blackbird_coaxis
+        from src.lw.switch_diag import A3_TAIL_SECONDS, TAIL_SECONDS, SwitchDiag
 
         slots = ", ".join(
             f"{index + 1}={type(char).__name__}" for index, char in enumerate(self.chars or ())
         )
         logger.info(f"switch diag start, slots: {slots}")
-        return SwitchDiag(current_char, switch_to, self._switch_diag_describe)
+        # Leaving with the heavy's A3 queued: a longer tail shows it play out off field.
+        stage = getattr(current_char, "witch_axis_stage", None)
+        a3_left = stage == blackbird_coaxis.STAGE_A3_QUEUED
+        return SwitchDiag(
+            current_char,
+            switch_to,
+            self._switch_diag_describe,
+            tail_seconds=A3_TAIL_SECONDS if a3_left else TAIL_SECONDS,
+        )
 
     @staticmethod
     def lw_switch_diag_wait(diag, frame) -> None:
