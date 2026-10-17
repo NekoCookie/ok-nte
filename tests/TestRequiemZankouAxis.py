@@ -1370,6 +1370,24 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         self.assertAxisHandoff(zankou, requiem, "zankou gold skill complete")
 
+    def test_zankou_post_dodge_gold_skill_ignores_the_overlap_interrupt_switch(self):
+        # User 2026-10-18: switching the overlap gold E off keeps the post-dodge one.
+        config_task = make_config_task(
+            **{
+                RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: False,
+                RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: 0.45,
+            }
+        )
+        zankou = FakeCombatChar(config_task, dodge_times=(0.4,), gold_skill_times=(0.6,))
+        requiem = FakeCombatChar(config_task)
+
+        self.assertTrue(perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem))
+
+        self.assertEqual(
+            [event[2] for event in zankou.events if event[0] == "gold_skill"],
+            ["zankou_post_dodge_gold_skill"],
+        )
+
     def test_zankou_failed_post_dodge_gold_skill_restarts_original_heavy(self):
         config_task = make_config_task(
             **{

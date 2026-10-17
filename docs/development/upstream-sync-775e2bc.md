@@ -592,6 +592,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-58 | 黑羽重击后预输入 A3, 及时回来接着 A4/A5 | 用户 2026-10-18: 重击后 0.1 秒点一下普攻是 A3, 在后台打完; 替补在场不超过残虹合轴配置(长按+普攻)+0.35 秒调度余量(实测 144 段残虹合轴中位 1.24 秒, 95% 在 1.39 秒内)且本次回场不是环合入场时, 回来接 A4->A5->强化E; 否则从 A1 起。不锁任何人, 只在自由调度刚好及时回来时生效; Q2 已到期则不补 A3 普攻; 残虹切回仍在窗口内的黑羽时切人期间补 0.1 秒普攻。A1 段里强化E提前亮仍当场转强化E->重击 | `src/lw/blackbird_coaxis.py` `STAGE_A3_QUEUED`, `resolve_a3_queued`; `src/lw/blackbird_sub_dps.py`; `src/lw/combat_ext.py`; `tests/TestCoaxisParticipants.py` |
 | CA-59 | Q2 到期时也补 A3 普攻 | 用户 2026-10-18: 只多 0.1 秒, 换 A3 伤害; 重击后无论 Q2 是否到期都补这下普攻 | `src/lw/blackbird_coaxis.py` `_run_inputs`; `tests/TestCoaxisParticipants.py` |
 | CA-60 | 诊断截图看清重击后的 A3 | 用户 2026-10-18: 现有截图看不清 A3。站场段重击松开时补一帧(heavy_end), 站场段上限 4->6 秒; 带 A3 离开黑羽的切人, 确认后的尾段截图 0.6->1.5 秒 | `src/lw/switch_diag.py`; `src/lw/combat_ext.py`; `src/lw/blackbird_coaxis.py`; `tests/TestSwitchDiag.py` |
+| CA-61 | 闪避后的残虹强化E不受"残虹强化E打断合轴"限制 | 用户 2026-10-18: 那个开关只管合轴中途打断; 闪避恢复后的强化E照常放(黯星保留规则不变) | `src/lw/requiem_zankou_axis.py` `_try_zankou_gold_skill_after_dodge`; `tests/TestRequiemZankouAxis.py` |
 
 ## 完成门禁
 

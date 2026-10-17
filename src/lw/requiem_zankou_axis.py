@@ -333,10 +333,12 @@ def _try_zankou_gold_skill_after_dodge(
     partner: "BaseChar",
     settings: CoordinatedAxisSettings,
 ) -> bool:
-    """Consume an already-lit gold E after dodge recovery before restarting heavy."""
+    """Consume an already-lit gold E after dodge recovery before restarting heavy.
 
-    if not settings.zankou_gold_skill_interrupt:
-        return False
+    User 2026-10-18: "gold E interrupts the overlap" only governs the overlap itself; the
+    gold E after a dodge goes out either way.
+    """
+
     task = getattr(char, "task", None)
     find_one = getattr(task, "find_one", None)
     if not callable(find_one):

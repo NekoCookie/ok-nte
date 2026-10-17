@@ -523,7 +523,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 ),
                 self.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: (
                     "开=合轴中识别到残虹黄色强化E时中断当前动作, "
-                    "成功释放后请求切人; 关=忽略强化E"
+                    "成功释放后请求切人; 关=合轴中忽略强化E; 闪避后的强化E和开局强化E不受此开关影响"
                 ),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: (
                     "开=开局先切残虹释放黄色强化E, 随后立刻切往原开局目标; "
