@@ -583,7 +583,8 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-49 | 黑羽魔女切人键 0.1 秒重按 | 用户: Q1 段后游戏要等 A3 结束才接受切人, 重按越密越快切上; 切出/切入魔女形态时切人键重按间隔由 RU 的 0.15 秒改为 0.1 秒, 其他切人不变 | `src/combat/BaseCombatTask.py` `lw_switch_key_interval`; `tests/TestSwitchDiag.py` |
 | CA-50 | 黑羽魔女站场段诊断截图 | 第二次 Q1 回场强化E不亮(用户确认游戏里也没亮), 两次日志里程序输入相同, 需看画面; 诊断截图开关开启时, 魔女形态每段站场(Q1段/A1-A4段/回场等强化E)每 0.1 秒存一帧(最多 4 秒), 日志记技能图标白色占比和是否判冷却 | `src/lw/switch_diag.py` `StintDiag`; `tests/TestSwitchDiag.py` |
 | CA-51 | 黑羽回场打 A5 不做环合入场静默等待 | 实机 2026-10-18: 残虹环合满时切回 A4 待 A5 的黑羽被当成环合入场, 黑羽按"合轴入场静默等待"1.3 秒不出手(用户: 发呆), 强化E 三次全没解锁; A5 回场跳过这段等待, 直接按 0.1 秒连点 | `src/lw/blackbird_sub_dps.py` `wait_intro`; `tests/TestCoaxisParticipants.py` |
-| CA-52 | 黯星待开不再提前截断魔女形态 | 实机 2026-10-18: 开战时安魂曲在场, 开场没先开黯星, 黑羽 Q1 后切回打 A5 时"黯星待黑羽E开"直接触发 Q2(0 轮强化E). 魔女 Q2 只按轮数/提前量; 黯星由 Q2 后的普通E 开 | `src/lw/blackbird_sub_dps.py` `witch_q2_wanted`; `tests/TestCoaxisParticipants.py` |
+| CA-52 | 黯星待开不再提前截断魔女形态 | 实机 2026-10-18: 开战时安魂曲在场, 开场没先开黯星, 黑羽 Q1 后切回打 A5 时"黯星待黑羽E开"直接触发 Q2(0 轮强化E). 魔女 Q2 只按轮数/提前量; 黯星由 Q2 后普通E 加满黑羽环合、切安魂曲触发 | `src/lw/blackbird_sub_dps.py` `witch_q2_wanted`; `tests/TestCoaxisParticipants.py` |
+| CA-53 | 开场先开第一次黯星再黑羽 Q1 | 用户 2026-10-18: 环合值每人一份, 黑羽环合满切安魂曲即黯星, 普通E 无条件加满环合; 安魂曲在场开战时开场没开黯星, 魔女形态被打乱。本场还没开过黯星且 Q1 就绪时, 黑羽环合满直接、不满先 E 再环合切安魂曲, 路线 return_to_source 让安魂曲不出手(大招留到强化E重击后)立即切回黑羽 E->Q1; 每场只试一次 | `src/lw/blackbird_sub_dps.py` `first_dark_star_before_q1`; `tests/TestCoaxisParticipants.py` |
 
 ## 完成门禁
 

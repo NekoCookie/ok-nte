@@ -1072,6 +1072,66 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
             self.assertFalse(blackbird.lw_can_switch_in())
 
+    def first_dark_star_opening(self, ring_full):
+        """Requiem-field opening: Q1 ready, no Dark Star yet; run it through the planner."""
+
+        team, casts = self.witch_team(stage=None)
+        blackbird, requiem, sakiri = team.blackbird, team.requiem, team.sakiri
+        blackbird.dark_star_opened = False
+        blackbird.opening_turn_complete = False
+        ring = [ring_full]
+        blackbird.is_cycle_full = lambda: ring[0]
+
+        def skill():
+            casts.append("E")
+            ring[0] = True  # her E fills the ring unconditionally (user)
+            return True
+
+        blackbird.click_skill = lambda **_: skill()
+        sakiri.index, sakiri.last_perform, sakiri.last_switch_time = 3, 0, -1
+        sakiri.team_has_main_dps = lambda: True
+        sakiri.lw_skills_disabled_for_test = lambda: False
+        sakiri.needs_resource_probe = lambda: False
+        sakiri.recently_used_resource = lambda: False
+        sakiri.skill_available = lambda: False
+        sakiri.ultimate_available = lambda: False
+        for char in (blackbird, requiem, team.zankou):
+            char.last_perform, char.last_switch_time = 0, -1
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            planner.perform_current_char(blackbird)
+            entry_casts = list(casts)
+            self.assertIs(planner.decide_switch(blackbird).target, requiem)
+            team.put_on_field(requiem)
+            requiem.has_intro = True
+            planner.record_entry_reaction(blackbird, requiem)
+            blackbird.lw_on_element_reaction(requiem)
+            planner.record_switch(requiem)
+            requiem_turn = planner.perform_current_char(requiem)
+            self.assertIs(planner.decide_switch(requiem).target, blackbird)
+            team.put_on_field(blackbird)
+            planner.record_switch(blackbird)
+            planner.perform_current_char(blackbird)
+        return entry_casts, requiem_turn, casts, blackbird
+
+    def test_first_dark_star_with_a_full_ring_switches_to_requiem_before_q1(self):
+        # User 2026-10-18: Blackbird's full ring switched to Requiem is Dark Star; an opening
+        # on Requiem's field had none, so the overlap cut the first Witch form short.
+        entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(True)
+        self.assertEqual(entry_casts, [])
+        self.assertIsNone(requiem_turn)  # Requiem leaves before any action: her Q waits
+        self.assertEqual(casts, ["E", "Q1"])
+        self.assertTrue(blackbird.dark_star_opened)
+        self.assertIsNotNone(blackbird.witch_axis_stage)
+
+    def test_first_dark_star_without_a_full_ring_fills_it_with_e_first(self):
+        entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(False)
+        self.assertEqual(entry_casts, ["E"])
+        self.assertIsNone(requiem_turn)
+        self.assertEqual(casts[-1], "Q1")
+        self.assertIsNotNone(blackbird.witch_axis_stage)
+
     def test_a_dark_star_round_waits_for_the_witch_form(self):
         # Live 2026-10-18: a Dark Star round still to open fired Q2 on the A5 return.
         team, casts = self.witch_team()

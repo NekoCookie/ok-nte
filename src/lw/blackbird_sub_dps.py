@@ -458,6 +458,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if coaxis_enabled and self.lw_skills_disabled_for_test():
                 yield coaxis
                 return
+            if coaxis_enabled and self.first_dark_star_before_q1(context):
+                # User: no Dark Star yet this combat (an opening on Requiem's field skips it):
+                # fill her ring with E unless full, ring-switch to Requiem for Dark Star and
+                # come straight back for E -> Q1.
+                self.first_dark_star_tried = True
+                ring_full = bool(self.is_cycle_full())
+                if ring_full or (yield skill):
+                    self.logger.info(
+                        f"blackbird opens the first dark star before her Q1 (ring full {ring_full})"
+                    )
+                    if self.open_dark_star_with_requiem(context, return_to_source=True):
+                        return
             yield from (witch_turn() if self.witch_mode() else quick_turn())
             self.opening_turn_complete = True
             if self.stint_opens_dark_star and context is not None:
@@ -612,8 +624,26 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_q1_tail_stage = None
         self.dark_star_after_heavy = False
 
-    def open_dark_star_with_requiem(self, context) -> bool:
-        """Route Requiem's ring entry from Blackbird, which opens Dark Star."""
+    def first_dark_star_before_q1(self, context) -> bool:
+        """Her Q1 is due but this combat has no Dark Star yet; tried once per combat."""
+
+        requiem = self.team_requiem()
+        return (
+            context is not None
+            and not context.has_strict_route()
+            and not self.dark_star_opened
+            and not self.first_dark_star_tried
+            and requiem is not None
+            and not getattr(requiem, "is_dead", False)
+            and self.witch_q1_ready()
+        )
+
+    def open_dark_star_with_requiem(self, context, return_to_source=False) -> bool:
+        """Route Requiem's ring entry from Blackbird, which opens Dark Star.
+
+        With ``return_to_source`` Requiem leaves before any action once the ring entry
+        landed, and Blackbird comes back.
+        """
 
         requiem = self.team_requiem()
         if requiem is None or context is None:
@@ -624,6 +654,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             [FollowupStep.for_entry_reaction(requiem)],
             reason="blackbird cycle opens dark star with requiem",
             until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
+            return_to_source=return_to_source,
             on_finish=self._finish_dark_star_relay,
         )
         return True
@@ -946,6 +977,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         "round_start",
         "sakiri_wait_start",
         "dark_star_opened",
+        "first_dark_star_tried",
         "in_ult",
         "opening_turn_complete",
         "witch_axis_stage",
@@ -986,6 +1018,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.sakiri_wait_start = -1.0
         self.stint_opens_dark_star = False
         self.dark_star_opened = False
+        self.first_dark_star_tried = False
         self.opening_turn_complete = False
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
