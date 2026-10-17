@@ -683,6 +683,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             "animation_start"
         ):
             return False
+        if "lw_diag" not in result:
+            diag_start = getattr(self.task, "lw_stint_diag_start", None)
+            label = "q2 press" if self.in_ult else "q1 press"
+            result["lw_diag"] = diag_start(self, label) if callable(diag_start) else None
+        if result["lw_diag"] is not None:
+            result["lw_diag"].capture(getattr(self.task, "frame", None), "ultimate_press")
         first = result.setdefault("lw_first_click_at", result.get("action_time") or now)
         if now - first < self.ULTIMATE_NO_EFFECT_GIVE_UP - 1e-9:
             return False

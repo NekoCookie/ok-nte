@@ -50,6 +50,15 @@ def _state_redraws_portrait(char) -> bool:
     return char is not None and callable(check) and check() is True
 
 
+def _diag_switch_side(char) -> bool:
+    """Switches the diagnostic shots cover: Blackbird's, also outside her Witch form (user
+    2026-10-18: the stalls after her Q2 had no shots)."""
+
+    from src.lw.blackbird_sub_dps import BlackbirdSubDps
+
+    return _state_redraws_portrait(char) or isinstance(char, BlackbirdSubDps)
+
+
 class CombatExtMixin(_TaskProxy):
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
@@ -386,7 +395,7 @@ class CombatExtMixin(_TaskProxy):
         self._lw_switch_diag_tail_owner = None
         if self._requiem_config_value("CONF_SWITCH_DIAG", False) is not True:
             return None
-        if not (_state_redraws_portrait(current_char) or _state_redraws_portrait(switch_to)):
+        if not any(_diag_switch_side(char) for char in (current_char, switch_to)):
             return None
         from src.lw import blackbird_coaxis
         from src.lw.switch_diag import A3_TAIL_SECONDS, TAIL_SECONDS, SwitchDiag

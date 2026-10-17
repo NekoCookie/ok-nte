@@ -594,6 +594,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-60 | 诊断截图看清重击后的 A3 | 用户 2026-10-18: 现有截图看不清 A3。站场段重击松开时补一帧(heavy_end), 站场段上限 4->6 秒; 带 A3 离开黑羽的切人, 确认后的尾段截图 0.6->1.5 秒 | `src/lw/switch_diag.py`; `src/lw/combat_ext.py`; `src/lw/blackbird_coaxis.py`; `tests/TestSwitchDiag.py` |
 | CA-61 | 闪避后的残虹强化E不受"残虹强化E打断合轴"限制 | 用户 2026-10-18: 那个开关只管合轴中途打断; 闪避恢复后的强化E照常放(黯星保留规则不变) | `src/lw/requiem_zankou_axis.py` `_try_zankou_gold_skill_after_dodge`; `tests/TestRequiemZankouAxis.py` |
 | CA-62 | 黑羽大招按 5 下无效即放弃, Q1 稍后再试 | 实机 03:12: Q2 后立刻按 Q1 图标亮却无效, RU 连按 2.3 秒(发呆)。RU `_check_available_action_result` 加 `lw_action_gives_up` 钩子(默认不放弃); 黑羽按大招 0.6 秒(RU 每 0.15 秒一下, 约 5 下)仍无演出即放弃, Q1 暂缓 1.5 秒, 期间普通E 等照常 | `src/char/BaseChar.py`; `src/lw/char_ext.py`; `src/lw/blackbird_sub_dps.py`; `tests/TestCoaxisParticipants.py` |
+| CA-63 | 诊断截图覆盖黑羽 Q2 之后 | 用户 2026-10-18: Q2 后两段发呆没有截图。开关开启时凡涉及黑羽的切人都拍(不再只限魔女形态); 黑羽按大招期间每 0.1 秒拍一张(q1/q2 press) | `src/lw/combat_ext.py` `_diag_switch_side`; `src/lw/blackbird_sub_dps.py` `lw_action_gives_up`; `tests/TestSwitchDiag.py` |
 
 ## 完成门禁
 

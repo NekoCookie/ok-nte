@@ -34,6 +34,15 @@ class TestSwitchDiag(unittest.TestCase):
         self.assertIsNotNone(diag_task(True).lw_switch_diag_start(blackbird, zankou))
         self.assertIsNotNone(diag_task(True).lw_switch_diag_start(zankou, blackbird))
 
+    def test_blackbird_outside_the_witch_form_is_also_recorded(self):
+        # User 2026-10-18: the stalls after her Q2 had no shots.
+        from src.lw.blackbird_sub_dps import BlackbirdSubDps
+
+        blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
+        blackbird.in_ult, blackbird.witch_q1_casting = False, False
+        self.assertIsNotNone(diag_task(True).lw_switch_diag_start(blackbird, char(False)))
+        self.assertIsNotNone(diag_task(True).lw_switch_diag_start(char(False), blackbird))
+
     def test_wait_frames_every_interval_then_a_tail_after_detection(self):
         task = diag_task(True)
         frame = np.zeros((4, 4, 3), np.uint8)
