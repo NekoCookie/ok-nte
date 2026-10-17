@@ -1258,6 +1258,25 @@ class TestBlackbirdOverlap(unittest.TestCase):
             planner.perform_current_char(blackbird)
         self.assertIs(planner.decide_switch(blackbird).target, requiem)
 
+    def test_zankous_full_ring_is_no_ring_entry_into_blackbird(self):
+        # User 2026-10-18: only adjacent elements react (red Zankou, blue Blackbird do not);
+        # the A5 claim used to mark the switch a ring entry and Blackbird waited 1.3s silent.
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        blackbird, zankou, requiem, sakiri = (
+            team.blackbird, team.zankou, team.requiem, team.sakiri
+        )
+        sakiri.index, team.task.cds = 3, {}
+        for char in (blackbird, requiem, zankou, sakiri):
+            char.last_perform, char.last_switch_time = 0, -1
+        zankou.is_cycle_full = lambda: True
+        team.task.find_element_reaction_target = lambda source: requiem  # red -> purple
+        team.put_on_field(zankou)
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        decision = planner.decide_switch(zankou)
+        self.assertIs(decision.target, blackbird)
+        self.assertFalse(decision.has_intro)
+
     def test_a_dark_star_round_waits_for_the_witch_form(self):
         # Live 2026-10-18: a Dark Star round still to open fired Q2 on the A5 return.
         team, casts = self.witch_team()

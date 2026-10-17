@@ -734,6 +734,11 @@ class CombatPlanner(CombatPlannerExtMixin):  # [lw]
 
         claim_decision = self._strict_claim_decision(current_char, context, has_intro)
         if claim_decision is not None:
+            # [lw] A full ring is only a ring entry for the reaction target (adjacent elements,
+            # e.g. not Zankou <-> Blackbird); a strict claim still wins without one.
+            claim_decision.has_intro = self.lw_switch_target_has_intro(
+                current_char, claim_decision.target, claim_decision.has_intro
+            )
             self._log_switch_decision(current_char, claim_decision)
             return claim_decision
 

@@ -597,6 +597,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-63 | 诊断截图覆盖黑羽 Q2 之后 | 用户 2026-10-18: Q2 后两段发呆没有截图。开关开启时凡涉及黑羽的切人都拍(不再只限魔女形态); 黑羽按大招期间每 0.1 秒拍一张(q1/q2 press) | `src/lw/combat_ext.py` `_diag_switch_side`; `src/lw/blackbird_sub_dps.py` `lw_action_gives_up`; `tests/TestSwitchDiag.py` |
 | CA-64 | 黑羽在等时残虹闪避后不重打, 直接切回黑羽 | 用户 2026-10-18: 残虹合轴被声音闪避打断后原来从重击重打一遍, 黑羽等着的 A5(或仍在窗口内的 A3)因此断掉; 黑羽在等且本段只闪避一次时, 闪避恢复(及闪避后强化E)后直接交还黑羽; 连续闪避则照原样打完 | `src/lw/requiem_zankou_axis.py` `_hand_back_to_waiting_blackbird`; `tests/TestRequiemZankouAxis.py` |
 | CA-65 | 安魂曲真技能后锁 3.2 秒, 期间残虹带头合轴 | 用户 2026-10-18: 游戏机制, 真技能后一段时间切不回安魂曲(日志: 2.3 秒内往回切 13 次用时 0.3-3.3 秒, 多在真技能后 3.1-3.3 秒切上; 3.9 秒后 13 次均 0.2-0.4 秒)。锁定期间: 安魂曲不可切入(不论"真技能后固定切人位置"); 开黯星路线暂缓(黑羽普通E 照常放, 用户: 环合满着, 冷却早转好)(严格路线指向不可切目标会被当死亡目标作废); 黯星轮的切人限制放开; 普通状态黑羽可上场打残虹合轴时长的普攻, 与残虹轮流合轴, 辅助照常出场; 解锁后黑羽环合满着上场即切安魂曲开黯星 | `src/char/Requiem.py`; `src/lw/blackbird_sub_dps.py`; `src/lw/blackbird_coaxis.py` `plain_overlap_stint`; `tests/TestCoaxisParticipants.py`, `tests/TestRequiemSkill.py` |
+| CA-66 | 严格声明切人也只对相邻颜色算环合入场 | 用户 2026-10-18: 只有相邻颜色才环合(残虹红/黑羽蓝不会)。RU 的其他切人决定都经 finalize 用 `lw_switch_target_has_intro` 纠正, 唯独严格声明(黑羽 A4 待 A5 等)直接沿用"环合满", 日志 19 次残虹->黑羽被标成环合入场, 黑羽因此静默等 1.3 秒(CA-51 的根因)。严格声明决定同样纠正 has_intro, 但不因不是环合目标而让位 | `src/combat/planner/core.py`; `tests/TestCoaxisParticipants.py` |
 
 ## 完成门禁
 
