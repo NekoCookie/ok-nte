@@ -139,19 +139,15 @@ DESCRIPTIONS = {
 }
 
 SKILL_POLL_INTERVAL = 0.05
-SKILL_CONFIRM_TIMEOUT = 0.35
-# A cast puts the skill box on a cooldown (about 1s, seen in game), the confirmation used
-# first. Without a cooldown read, the icon must stay dark this long after the press: the
-# press feedback dims it for a frame without casting.
-SKILL_CONFIRM_STABLE = 0.2
 # White share of the skill box. Two in-game shots: locked 0%, lit 17.8%. RU's check counts
 # any white pixel, which flickers on switch-in; this threshold is between the two shots,
 # not a calibrated value.
 SKILL_LIT_RATIO = 0.08
-# Switching in from Zankou flashes the icon lit although the E cannot be cast yet (seen in
-# game, length not measured); the icon only counts as lit after staying lit this long.
-SKILL_LIT_STABLE = 0.3
-SKILL_INPUT_ATTEMPTS = 3
+# Switching in flashes the icon lit although the E cannot be cast yet (seen in game).
+# Logs 2026-10-17/18: 11 flashes started 0.09-0.21s after the switch was confirmed and were
+# out by 0.36s; the earliest real unlock read was 0.64s. Reads inside this window are
+# ignored and a later lit read counts at once (it used to need 0.3s of staying lit).
+SWITCH_IN_FLASH_WINDOW = 0.5
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
 SKILL_DODGED = "dodged"
@@ -395,59 +391,41 @@ def _skill_icon_ratio(char) -> float:
     return float(char.lw_skill_icon_ratio())
 
 
+def _in_switch_in_flash(char) -> bool:
+    entered = getattr(char, "lw_entry_started_at", -1.0)
+    return entered > 0 and time.time() - entered < SWITCH_IN_FLASH_WINDOW
+
+
 class _IconWatch:
-    """Counts the enhanced E icon as lit once it stayed lit SKILL_LIT_STABLE; a shorter
-    flash (the switch-in one) is logged and ignored."""
+    """The enhanced E icon counts as lit on the first lit read outside the switch-in flash
+    window."""
 
     def __init__(self, char):
         self.char = char
-        self.lit_since = None
-        self.peak = 0.0
+        self.flash_logged = False
 
     def lit(self) -> bool:
         ratio = _skill_icon_ratio(self.char)
-        now = self.char.now()
         if ratio < SKILL_LIT_RATIO:
-            if self.lit_since is not None:
-                self.char.logger.info(
-                    f"blackbird enhanced skill icon flashed lit for {now - self.lit_since:.2f}s "
-                    f"(peak {self.peak:.3f}); ignored"
-                )
-            self.lit_since = None
             return False
-        if self.lit_since is None:
-            self.lit_since = now
-            self.peak = 0.0
-        self.peak = max(self.peak, ratio)
-        return now - self.lit_since >= SKILL_LIT_STABLE - 1e-9
-
-
-def _confirm_cast(char) -> str | None:
-    """After an E input: "cooldown" once the skill box shows its cooldown, "dark" once the
-    icon stayed dark SKILL_CONFIRM_STABLE without one, else None (still or again lit)."""
-
-    deadline = char.now() + SKILL_CONFIRM_TIMEOUT + SKILL_CONFIRM_STABLE
-    dark_since = None
-    while char.now() < deadline:
-        char.sleep(SKILL_POLL_INTERVAL)
-        next_frame = getattr(getattr(char, "task", None), "next_frame", None)
-        if callable(next_frame):
-            next_frame()
-        if char.lw_skill_on_cd():
-            return "cooldown"
-        if char.lw_skill_icon_ratio() >= SKILL_LIT_RATIO:
-            dark_since = None
-            continue
-        if dark_since is None:
-            dark_since = char.now()
-        if char.now() - dark_since >= SKILL_CONFIRM_STABLE - 1e-9:
-            return "dark"
-    return None
+        if _in_switch_in_flash(self.char):
+            if not self.flash_logged:
+                self.flash_logged = True
+                self.char.logger.info(
+                    f"blackbird enhanced skill icon lit {ratio:.3f} in the switch-in flash "
+                    "window; ignored"
+                )
+            return False
+        return True
 
 
 def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) -> str:
-    """Click normals every 0.1s until A5 lights the enhanced E, then press it until the
-    icon goes out; a still dark icon after SKILL_UNLOCK_LIMIT skips the E.
+    """Click normals every 0.1s until A5 lights the enhanced E, then press it once; a still
+    dark icon after SKILL_UNLOCK_LIMIT skips the E.
+
+    The heavy follows the press without waiting for a cast confirmation: logs 2026-10-17/18
+    had all 81 enhanced E casts confirmed on the first press, and the confirmation took
+    0.21-0.54s (mean 0.35s) on top of the E -> heavy gap.
 
     The skill test mode keeps the normals for the same time without the E.
     """
@@ -478,16 +456,9 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
         f"blackbird enhanced skill lit after {char.now() - start:.2f}s "
         f"(icon {_skill_icon_ratio(char):.3f}); casting"
     )
-    for attempt in range(1, SKILL_INPUT_ATTEMPTS + 1):
-        normals.capture(f"enhanced_e{attempt}")
-        char.send_skill_key(down_time=0.05, action_name=f"blackbird_enhanced_skill_{attempt}")
-        by = _confirm_cast(char)
-        if by is not None:
-            char.logger.info(f"blackbird enhanced skill confirmed by {by}, input {attempt}")
-            return outcome(SKILL_CAST)
-        char.logger.info(f"blackbird enhanced skill icon still lit after input {attempt}")
-    char.logger.info("blackbird enhanced skill icon stayed lit; skipping the heavy")
-    return outcome(SKILL_MISSED)
+    normals.capture("enhanced_e")
+    char.send_skill_key(down_time=0.05, action_name="blackbird_enhanced_skill")
+    return outcome(SKILL_CAST)
 
 
 def perform_blackbird_axis(char, context):
