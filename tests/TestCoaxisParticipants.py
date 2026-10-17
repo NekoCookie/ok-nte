@@ -683,6 +683,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
+    def test_a_missed_enhanced_e_restarts_the_string_at_a1(self):
+        # Live 04:16: E stayed locked, no heavy or A3 normal followed, yet the stage stayed
+        # A3_QUEUED and the next return wasted another 2s waiting for E.
+        window = blackbird_coaxis.a3_return_window(self.a3_return(0.0))
+        char = self.a3_return(window - 0.05)
+        char.lw_skill_icon_ratio = lambda: 0.0
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assertNotIn("gold_skill", self.inputs(char))
+        self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
     def test_a_longer_stand_in_or_a_ring_entry_restarts_the_string_at_a1(self):
         window = blackbird_coaxis.a3_return_window(self.a3_return(0.0))
         for char in (self.a3_return(window + 0.05), self.a3_return(0.5, ring_entry=True)):

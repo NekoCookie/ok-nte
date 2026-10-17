@@ -434,7 +434,9 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                 if result == SKILL_DODGED:
                     return False, tail_stage
                 if result == SKILL_MISSED:
-                    return True, tail_stage
+                    # No E, so no heavy and no A3 normal: the string starts over at A1 (live
+                    # 04:16: a missed E left A3_QUEUED and the next return waited 2s again).
+                    return True, STAGE_FIRST
             elif kind == "heavy":
                 if value > 0:
                     dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
