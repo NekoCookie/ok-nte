@@ -423,9 +423,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
             elif kind == "tap":
                 normals.hit()
             elif kind == "a3_tap":
-                q2_due = getattr(char, "witch_q2_due", None)
-                if callable(q2_due) and q2_due():
-                    continue  # Q2 closes the Witch form right after this heavy
+                # Also before a due Q2 (user: 0.1s more for the A3 damage).
                 char.sleep(value)
                 if last_sound_dodge_time(char) != dodge_at:
                     return False, tail_stage

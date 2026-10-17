@@ -655,11 +655,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         last_tap = [e[1] for e in char.events if e[0] == "tap"][-1]
         self.assertAlmostEqual(last_tap - hold_end, 0.1, delta=0.011)
 
-    def test_no_a3_normal_when_q2_is_due_after_this_heavy(self):
+    def test_the_a3_normal_also_goes_before_a_due_q2(self):
+        # User: 0.1s more for the A3 damage before Q2.
         char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
         char.witch_q2_due = lambda: True
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assert_clicked_until_skill(char, ["gold_skill", "hold"])
+        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
 
     def a3_return(self, stand_in, ring_entry=False):
         """She comes back to her A3 string after a stand-in of ``stand_in`` seconds."""

@@ -590,6 +590,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-56 | "切人进行中"要求在场标记开始移动 | 实机 02:09: 血条早 1.4 秒误变, 黑羽 Q1 段离场的普攻提前停。诊断日志 41 帧里: 真切人前一帧目标格分数 >= 0.06 或原格 < 0.2, 4 次误变都是目标 0.002/原格 0.24-0.29; 只有血条变化且满足其一才算切人进行中 | `src/lw/combat_ext.py` `_switch_marker_moving`; `tests/TestSwitchConfirm.py` |
 | CA-57 | 黑羽强化E: 切人后 0.5 秒内忽略闪亮, 之后一亮即按, 按一次即接重击 | 日志: 11 次切入闪亮在确认后 0.09-0.21 秒开始、0.36 秒前灭, 真亮最早 0.64 秒; 81 次强化E 全部第一下放出, 等冷却确认平均 0.35 秒。去掉"连续亮 0.3 秒"与按后确认/补按, 省约 0.3+0.35 秒 | `src/lw/blackbird_coaxis.py` `_IconWatch`, `_cast_enhanced_skill`; `tests/TestCoaxisParticipants.py` |
 | CA-58 | 黑羽重击后预输入 A3, 及时回来接着 A4/A5 | 用户 2026-10-18: 重击后 0.1 秒点一下普攻是 A3, 在后台打完; 替补在场不超过残虹合轴配置(长按+普攻)+0.35 秒调度余量(实测 144 段残虹合轴中位 1.24 秒, 95% 在 1.39 秒内)且本次回场不是环合入场时, 回来接 A4->A5->强化E; 否则从 A1 起。不锁任何人, 只在自由调度刚好及时回来时生效; Q2 已到期则不补 A3 普攻; 残虹切回仍在窗口内的黑羽时切人期间补 0.1 秒普攻。A1 段里强化E提前亮仍当场转强化E->重击 | `src/lw/blackbird_coaxis.py` `STAGE_A3_QUEUED`, `resolve_a3_queued`; `src/lw/blackbird_sub_dps.py`; `src/lw/combat_ext.py`; `tests/TestCoaxisParticipants.py` |
+| CA-59 | Q2 到期时也补 A3 普攻 | 用户 2026-10-18: 只多 0.1 秒, 换 A3 伤害; 重击后无论 Q2 是否到期都补这下普攻 | `src/lw/blackbird_coaxis.py` `_run_inputs`; `tests/TestCoaxisParticipants.py` |
 
 ## 完成门禁
 
