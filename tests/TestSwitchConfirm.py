@@ -5,7 +5,7 @@ from src.combat.BaseCombatTask import BaseCombatTask
 from src.utils.current_char_detector import CurrentCharDetection
 
 
-def detection(index):
+def detection(index, active_scores=None):
     accepted = index >= 0
     return CurrentCharDetection(
         index=index,
@@ -14,13 +14,15 @@ def detection(index):
         accepted=accepted,
         strong=accepted,
         reason="active_marker" if accepted else "rejected",
-        active_scores=[0.0] * 4,
+        active_scores=active_scores or [0.0] * 4,
     )
 
 
-def switch_task(marker_index, health_changed, ring_full=False):
+def switch_task(marker_index, health_changed, ring_full=False, active_scores=None):
     task = BaseCombatTask.__new__(BaseCombatTask)
-    task._detect_current_char_once = lambda frame=None, char_count=None: detection(marker_index)
+    task._detect_current_char_once = lambda frame=None, char_count=None: detection(
+        marker_index, active_scores
+    )
     task.is_health_changed = lambda frame: health_changed
     task.is_char_at_index = lambda index, **kwargs: index == marker_index
     task.run_with_interval = lambda func, interval, *args, **kwargs: func()
@@ -47,9 +49,17 @@ class TestSwitchConfirm(unittest.TestCase):
     def test_health_change_with_the_marker_still_on_the_old_slot_is_not_the_switch(self):
         # Diagnostic shots 03:24: the game had not taken Blackbird -> Zankou after her Q1
         # (her slot kept the marker) but a white model behind the full bar changed its match.
-        task = switch_task(1, True)
+        task = switch_task(1, True, active_scores=[0.0, 0.194, 0.048, 0.099])
         self.assertIsNone(reason(task, 3, since_key=0.2))
         self.assertTrue(task._lw_switch_in_progress)  # the switch shows ahead of the marker
+
+    def test_a_health_change_with_the_marker_settled_is_no_switch_in_progress(self):
+        # Live 02:09: the bar changed 1.4s before the switch, Zankou's slot still at 0.002;
+        # taking it as the switch under way stopped Blackbird's Q1-exit normals too early.
+        task = switch_task(1, True, active_scores=[0.048, 0.277, 0.049, 0.002])
+        task._lw_switch_in_progress = False
+        self.assertIsNone(reason(task, 3, since_key=0.2))
+        self.assertFalse(task._lw_switch_in_progress)
 
     def test_health_change_counts_once_the_marker_moved_or_is_mid_transition(self):
         self.assertEqual(reason(switch_task(-1, True), 3, 0.2), "active health change")

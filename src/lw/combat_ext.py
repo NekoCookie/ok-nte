@@ -329,6 +329,21 @@ class CombatExtMixin(_TaskProxy):
         self._lw_switch_in_progress = False
         return self.lw_switch_diag_start(current_char, switch_to)
 
+    # Diagnostic logs 2026-10-17/18: a frame whose health bar changed one frame before the
+    # marker moved had the target slot score up (>= 0.06) or the source slot down (< 0.2);
+    # the 4 bars that changed 0.7-1.75s before the switch kept them at 0.002 and 0.24-0.29.
+    SWITCH_MOVING_TARGET_SCORE = 0.06
+    SWITCH_MOVING_SOURCE_SCORE = 0.2
+
+    def _switch_marker_moving(self, detection, switch_to) -> bool:
+        scores = detection.active_scores
+        target = scores[switch_to.index] if 0 <= switch_to.index < len(scores) else 0.0
+        source = scores[detection.index] if 0 <= detection.index < len(scores) else 1.0
+        return (
+            target >= self.SWITCH_MOVING_TARGET_SCORE
+            or source < self.SWITCH_MOVING_SOURCE_SCORE
+        )
+
     def lw_switch_marker_early(self, key_sent_at, now) -> bool:
         return (
             key_sent_at > 0
@@ -348,7 +363,8 @@ class CombatExtMixin(_TaskProxy):
         detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
         if not detection.accepted or detection.index == switch_to.index:
             return False
-        self._lw_switch_in_progress = True  # the switch shows ahead of the marker
+        if self._switch_marker_moving(detection, switch_to):
+            self._lw_switch_in_progress = True  # the switch shows ahead of the marker
         self.run_with_interval(
             lambda: logger.info(
                 f"switch health change ignored: marker still on slot {detection.index + 1}, "
