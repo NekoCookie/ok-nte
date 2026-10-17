@@ -634,6 +634,9 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
                 self.task.in_animation = False
                 result["animation_start"] = 0
 
+        if self.lw_action_gives_up(action_type, result, now):  # [lw]
+            return "released"
+
         if self.task.is_in_team() and not available():
             waiting_for_animation = (
                 has_animation and result["clicked"] and result["animation_start"] == 0

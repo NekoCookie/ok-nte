@@ -1197,6 +1197,23 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(casts[-1], "Q1")
         self.assertIsNotNone(blackbird.witch_axis_stage)
 
+    def test_q1_without_effect_gives_up_after_five_presses_and_waits(self):
+        # Live 2026-10-18 03:12: Q1 right after Q2 showed no effect and RU pressed it 2.3s.
+        team, casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        result = {"clicked": True, "action_time": 100.0, "animation_start": 0}
+        self.assertFalse(blackbird.lw_action_gives_up("ultimate", result, 100.5))
+        self.assertTrue(blackbird.witch_q1_ready())
+        self.assertTrue(blackbird.lw_action_gives_up("ultimate", result, 100.6))
+        self.assertFalse(blackbird.witch_q1_ready())
+        self.assertFalse(blackbird.lw_action_gives_up("skill", dict(result), 101.0))
+        # E is not held with Q1; Q1 comes back after the wait.
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(blackbird)
+        self.assertEqual(casts, ["E"])
+        _Clock.now += blackbird.Q1_RETRY_AFTER_NO_EFFECT
+        self.assertTrue(blackbird.witch_q1_ready())
+
     def test_a_dark_star_round_waits_for_the_witch_form(self):
         # Live 2026-10-18: a Dark Star round still to open fired Q2 on the A5 return.
         team, casts = self.witch_team()

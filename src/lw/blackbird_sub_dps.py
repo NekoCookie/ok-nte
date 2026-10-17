@@ -324,7 +324,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             )
 
         ultimate = self.click_ultimate_action(
-            can_execute=resource_turn_allowed,
+            can_execute=lambda ctx: resource_turn_allowed(ctx)
+            and (self.in_ult or not self.q1_held_after_no_effect()),
         )
         # Unlike RU, a full cycle does not hold E back: E also marks the target, and the
         # full cycle swaps to the reaction teammate either way.
@@ -667,8 +668,33 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.witch_mode()
             and not self.in_ult
             and self.witch_axis_stage is None
+            and not self.q1_held_after_no_effect()
             and bool(self.ultimate_available())
         )
+
+    # User 2026-10-18: Q1 pressed right after Q2 can show no effect with its icon lit; RU
+    # kept pressing for 2.3s. Five presses (RU repeats the key every 0.15s) without a
+    # cutscene give up, and Q1 waits a moment before the planner tries it again.
+    ULTIMATE_NO_EFFECT_GIVE_UP = 0.6
+    Q1_RETRY_AFTER_NO_EFFECT = 1.5
+
+    def lw_action_gives_up(self, action_type, result, now) -> bool:
+        if action_type != "ultimate" or not result.get("clicked") or result.get(
+            "animation_start"
+        ):
+            return False
+        first = result.setdefault("lw_first_click_at", result.get("action_time") or now)
+        if now - first < self.ULTIMATE_NO_EFFECT_GIVE_UP - 1e-9:
+            return False
+        self.logger.info(
+            f"blackbird ultimate pressed {now - first:.2f}s without effect; trying later"
+        )
+        if not self.in_ult:
+            self.q1_retry_after = self._stamp() + self.Q1_RETRY_AFTER_NO_EFFECT
+        return True
+
+    def q1_held_after_no_effect(self) -> bool:
+        return self._stamp() < getattr(self, "q1_retry_after", -1.0)
 
     def q1_goes_now(self) -> bool:
         """Her Q1 goes out now: ready, and not behind a Sakiri Q that is ready itself.
@@ -1034,6 +1060,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.first_dark_star_tried = False
         self.a3_left_at = -1.0
         self.switch_in_requested_at = -1.0
+        self.q1_retry_after = -1.0
         self.q1_switch_out_pending = False
         self.opening_turn_complete = False
         self.witch_axis_stage = None

@@ -81,6 +81,11 @@ class CharExtMixin(_CharProxy):
             down_time=down_time,
         )
 
+    def lw_action_gives_up(self, action_type, result, now) -> bool:
+        """Stop pressing an action that shows no effect although its icon stays ready."""
+
+        return False
+
     def lw_after_action_poll(self, has_animation):
         """Advance the frame after an action without misclassifying a valid animation."""
 
