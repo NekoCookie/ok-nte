@@ -105,6 +105,20 @@ def run_requiem_plan(r):
             )
 
 
+class TestRequiemRealSkillReturnLock(unittest.TestCase):
+    def test_the_real_skill_refuses_a_switch_back_for_a_while(self):
+        # Logs 2026-10-16..18: switches back within ~3.2s of her real skill were refused.
+        requiem = make_requiem(FakeClock())
+        requiem._coaxis_real_skill_handoff_until = 0.0
+        with mock.patch("src.char.Requiem.time.time", return_value=1000.0):
+            requiem._mark_real_skill_overlap("cast")
+            self.assertTrue(requiem.real_skill_return_locked())
+        with mock.patch("src.char.Requiem.time.time", return_value=1000.0 + 3.1):
+            self.assertTrue(requiem.real_skill_return_locked())
+        with mock.patch("src.char.Requiem.time.time", return_value=1000.0 + 3.3):
+            self.assertFalse(requiem.real_skill_return_locked())
+
+
 class TestRequiemGInput(unittest.TestCase):
     def make_char(self):
         clock = FakeClock()

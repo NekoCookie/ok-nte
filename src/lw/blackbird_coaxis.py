@@ -537,6 +537,19 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     return outcome(SKILL_CAST)
 
 
+def plain_overlap_stint(char) -> None:
+    """User 2026-10-18: while the game refuses Requiem after her real skill and nobody has
+    resources, Zankou leads the overlap; outside the Witch form Blackbird stands in with
+    normals as long as his overlap stint (hold + normals), then hands back."""
+
+    settings = coordinated_axis_settings(char)
+    duration = settings.zankou_hold_duration + settings.zankou_normal_attack_duration
+    _run_inputs(
+        char, [("attack", duration)], last_sound_dodge_time(char), label="plain overlap stint"
+    )
+    finish_axis_turn(char, reason="blackbird plain overlap while Requiem is refused")
+
+
 def perform_blackbird_axis(char, context):
     """Run the next Witch-form stint and yield; outside the Witch form just yield."""
 
@@ -544,6 +557,10 @@ def perform_blackbird_axis(char, context):
         return False
     stage = char.witch_axis_stage
     if stage is None:
+        locked = getattr(char, "requiem_return_locked", None)
+        if callable(locked) and locked():
+            plain_overlap_stint(char)
+            return True
         finish_axis_turn(char, reason="blackbird overlap waits for the witch form")
         return True
     inputs, next_stage = stage_inputs(char, stage)
@@ -561,9 +578,8 @@ def perform_blackbird_axis(char, context):
         reserve_team_ultimates(char, context)
     elif context is not None and getattr(char, "dark_star_after_heavy", False):
         # The Q1 that opened the round left A4 queued; Dark Star waited for this heavy.
-        char.dark_star_after_heavy = False
         open_dark_star = getattr(char, "open_dark_star_with_requiem", None)
-        if callable(open_dark_star):
-            open_dark_star(context)
+        if callable(open_dark_star) and open_dark_star(context):
+            char.dark_star_after_heavy = False  # kept while Requiem is still refused
     finish_axis_turn(char, reason=f"blackbird witch stage {stage} queued")
     return True

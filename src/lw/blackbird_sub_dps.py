@@ -252,6 +252,10 @@ def round_allows_switch_in(char) -> bool:
         # A4 is queued: only Zankou's plain overlap keeps it (user-tested); a ring entry,
         # such as Requiem's Dark Star, breaks it. The rest waits for the E -> heavy.
         return char is a4_partner
+    if blackbird.requiem_return_locked():
+        # The round cannot move on while the game refuses Requiem: Zankou leads the overlap
+        # and supports come in as usual (user 2026-10-18).
+        return True
     if (
         blackbird.is_current_char
         and blackbird.stint_opens_dark_star
@@ -295,7 +299,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if not coaxis_idle_allowed(self):
             return replace(profile, max_field_time=0)
         if coordinated_axis_partners(self):
-            if getattr(self, "witch_axis_stage", None) is None:
+            if (
+                getattr(self, "witch_axis_stage", None) is None
+                and not self.requiem_return_locked()
+            ):
                 # Her overlap is a Witch-form rotation; outside it she only enters for resources.
                 return replace(profile, max_field_time=0)
             # Equal fallback preference lets ordinary planner tie-breaking serve all participants.
@@ -329,9 +336,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         )
         # Unlike RU, a full cycle does not hold E back: E also marks the target, and the
         # full cycle swaps to the reaction teammate either way.
+        # In overlap her E fills the ring for the switch to Requiem (Dark Star): not while
+        # the game refuses that switch after Requiem's real skill.
         skill = self.click_skill_action(
             add_tags=Planner.ActionTag.HIGH_PRIORITY,
-            can_execute=resource_turn_allowed,
+            can_execute=lambda ctx: resource_turn_allowed(ctx)
+            and not (coaxis_enabled and self.requiem_return_locked()),
         )
         # Q2 of an overlap Witch form: due by its own clock, not by the round's Q/E holds.
         close_witch = self.click_ultimate_action(
@@ -371,7 +381,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             name=f"{self}_coordinated_axis",
             reason="blackbird witch form overlap",
             can_execute=lambda ctx: bool(coordinated_axis_partners(self, ctx)),
-            priority_ready=lambda _: coaxis_enabled and self.witch_axis_stage is not None,
+            priority_ready=lambda _: coaxis_enabled
+            and (self.witch_axis_stage is not None or self.requiem_return_locked()),
         )
 
         def quick_turn():
@@ -633,6 +644,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return (
             context is not None
             and not context.has_strict_route()
+            and not self.requiem_return_locked()
             and not self.dark_star_opened
             and not self.first_dark_star_tried
             and requiem is not None
@@ -649,6 +661,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         requiem = self.team_requiem()
         if requiem is None or context is None:
+            return False
+        if self.requiem_return_locked():
+            # A strict route to a refused switch target expires at once (planner: dead target).
+            self.logger.info("dark star waits: the game refuses Requiem after her real skill")
             return False
         started = self._stamp()
         self.stint_opens_dark_star = True
@@ -930,6 +946,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         from src.char.Requiem import Requiem
 
         return self._alive_mate(Requiem)
+
+    def requiem_return_locked(self) -> bool:
+        """The game refuses a switch back to Requiem right after her real skill."""
+
+        requiem = self.team_requiem()
+        locked = getattr(requiem, "real_skill_return_locked", None)
+        return callable(locked) and locked() is True
 
     def team_current(self):
         for char in getattr(self.task, "chars", None) or ():

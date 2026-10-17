@@ -1214,6 +1214,50 @@ class TestBlackbirdOverlap(unittest.TestCase):
         _Clock.now += blackbird.Q1_RETRY_AFTER_NO_EFFECT
         self.assertTrue(blackbird.witch_q1_ready())
 
+    def test_while_requiem_is_refused_zankou_and_plain_blackbird_overlap(self):
+        # User 2026-10-18: the game refuses Requiem ~3.2s after her real skill; meanwhile
+        # Zankou leads the overlap with plain Blackbird, then the Dark Star plan goes on.
+        team, casts = self.witch_team(stage=None)
+        blackbird, requiem, zankou, sakiri = (
+            team.blackbird, team.requiem, team.zankou, team.sakiri
+        )
+        team.state["ult"] = False  # no Q1
+        sakiri.index, team.task.cds = 3, {}
+        for char in (blackbird, requiem, zankou, sakiri):
+            char.last_perform, char.last_switch_time = 0, -1
+            char.is_cycle_full = lambda: False
+        team.task.is_cycle_full = lambda: False
+        sakiri.team_has_main_dps = lambda: True
+        sakiri.lw_skills_disabled_for_test = lambda: False
+        sakiri.needs_resource_probe = lambda: False
+        sakiri.recently_used_resource = lambda: False
+        sakiri.skill_available = lambda: False
+        sakiri.ultimate_available = lambda: False
+        requiem.real_skill_return_lock_until = time.time() + 30
+        self.assertFalse(requiem.lw_can_switch_in())
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        team.put_on_field(zankou)
+        visits = []
+        with mock.patch.object(blackbird_coaxis, "_run_inputs", return_value=(True, None)):
+            for _ in range(4):
+                current = next(c for c in team.task.chars if c.is_current_char)
+                target = planner.decide_switch(current).target
+                visits.append(target)
+                team.put_on_field(target)
+                planner.record_switch(target)
+                if target is blackbird:
+                    planner.perform_current_char(blackbird)
+            self.assertEqual(visits, [blackbird, zankou, blackbird, zankou])
+            self.assertEqual(casts, [])  # her E waits for Requiem
+            requiem.real_skill_return_lock_until = 0.0
+            team.put_on_field(blackbird)
+            planner.record_switch(blackbird)
+            blackbird.is_cycle_full = lambda: True
+            planner.perform_current_char(blackbird)
+        self.assertEqual(casts, ["E"])
+        self.assertIs(planner.decide_switch(blackbird).target, requiem)
+
     def test_a_dark_star_round_waits_for_the_witch_form(self):
         # Live 2026-10-18: a Dark Star round still to open fired Q2 on the A5 return.
         team, casts = self.witch_team()

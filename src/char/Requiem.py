@@ -137,6 +137,10 @@ class Requiem(RequiemActionsMixin, MainDps):
     DODGE_WINDOW_FILL_MS = 1000
 
     SKILL_OFF_FIELD_DURATION = 3.0
+    # [lw] The game refuses a switch back to her for a while after her real skill. Logs
+    # 2026-10-16..18: 13 switches back within 2.3s took 0.3-3.3s and mostly landed 3.1-3.3s
+    # after the skill; 13 from 3.9s on took 0.2-0.4s.
+    REAL_SKILL_RETURN_LOCK = 3.2
     REAL_SKILL_CD = 16.0  # 真技能固定16s CD(从释放起算);免费技能不影响, 不锚。
     # 真技能(伤害大头)放招瞬间常被闪避打断、按键没进CD。被打断后继续平A(打出闪避反击)
     # 并反复重试放招的最长时间; 超时仍没放进就本轮放弃, 下轮再试。不死等。
@@ -190,6 +194,7 @@ class Requiem(RequiemActionsMixin, MainDps):
         self._coaxis_ordinary_dodge_restart_pending = False
         self._coaxis_real_skill_handoff_until = 0.0
         self._real_skill_sound_dodge_blocked = False  # [lw]
+        self.real_skill_return_lock_until = 0.0  # [lw]
 
     def describe_role(self):
         profile = super().describe_role()
@@ -416,11 +421,17 @@ class Requiem(RequiemActionsMixin, MainDps):
         return None
 
     def lw_can_switch_in(self):
-        """Block a premature return during an enabled real-skill axis handoff."""
+        """Block a premature return during an enabled real-skill axis handoff, and while the
+        game refuses the switch back after her real skill."""
 
-        return time.time() >= getattr(
-            self, "_coaxis_real_skill_handoff_until", 0.0
-        ) and round_allows_switch_in(self)
+        return (
+            time.time() >= getattr(self, "_coaxis_real_skill_handoff_until", 0.0)
+            and not self.real_skill_return_locked()
+            and round_allows_switch_in(self)
+        )
+
+    def real_skill_return_locked(self) -> bool:
+        return time.time() < getattr(self, "real_skill_return_lock_until", 0.0)
 
     @classmethod
     def _load_skill_templates(cls):
@@ -795,6 +806,7 @@ class Requiem(RequiemActionsMixin, MainDps):
         """真技能确认进CD后: 安排 overlap 下场 + 当场锚16s CD。
         不锚的话overlap切走后锚点停在放招前的"就绪", 切回来 cd-truth 误报"切早"(纯显示噪声)。"""
         self.skill_off_field_until = time.time() + self.SKILL_OFF_FIELD_DURATION
+        self.real_skill_return_lock_until = time.time() + self.REAL_SKILL_RETURN_LOCK  # [lw]
         self.task.note_skill_on_cd(self.index, cd=self.REAL_SKILL_CD)
         self.logger.info(f"requiem REAL skill {reason}, off-field overlap switch")
 
@@ -943,3 +955,4 @@ class Requiem(RequiemActionsMixin, MainDps):
         self._coaxis_ordinary_dodge_restart_pending = False
         self._coaxis_real_skill_handoff_until = 0.0
         self._real_skill_sound_dodge_blocked = False  # [lw]
+        self.real_skill_return_lock_until = 0.0  # [lw]
