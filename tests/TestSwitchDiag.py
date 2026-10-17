@@ -58,6 +58,20 @@ class TestSwitchDiag(unittest.TestCase):
         self.assertIn("detected_active_health_change", names[3])
         self.assertTrue(names[4].endswith("_after.jpg"))
 
+    def test_witch_stint_frames_every_interval_up_to_the_limit(self):
+        stint_char = SimpleNamespace(lw_stint_diag_describe=lambda: "skill icon white 0.000")
+        self.assertIsNone(diag_task(False).lw_stint_diag_start(stint_char, "q1 stint"))
+        frame = np.zeros((4, 4, 3), np.uint8)
+        clock = [100.0]
+        with mock.patch.object(switch_diag, "_submit") as submit, mock.patch.object(
+            switch_diag.time, "time", lambda: clock[0]
+        ):
+            diag = diag_task(True).lw_stint_diag_start(stint_char, "witch stage 1")
+            for step in (0.0, 0.05, 0.1, 4.5):
+                clock[0] = 100.0 + step
+                diag.capture(frame, "normal1")
+        self.assertEqual(submit.call_count, 2)  # 0.05s inside the interval, 4.5s past the limit
+        self.assertIn("witch_stage_1", submit.call_args_list[0].args[0])
 
     def test_witch_form_switches_repeat_the_key_every_0_1s(self):
         task = diag_task(True)

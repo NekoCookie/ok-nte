@@ -281,18 +281,28 @@ def heavy_tail(char) -> tuple[list[tuple[str, float]], int]:
 class _NormalLog:
     """Per-stint record of the normal inputs, so a stall between clicks shows in the log."""
 
-    def __init__(self, char):
+    def __init__(self, char, label="stint"):
         self.char = char
         self.start = char.now()
         self.count = 0
         self.last = None
         self.max_gap = 0.0
         self.max_call = 0.0
+        task = getattr(char, "task", None)
+        diag_start = getattr(task, "lw_stint_diag_start", None)
+        self.diag = diag_start(char, label) if callable(diag_start) else None
+
+    def capture(self, tag):
+        """A diagnostic frame of the stint (switch diag setting), every 0.1s at most."""
+
+        if self.diag is not None:
+            self.diag.capture(getattr(self.char.task, "frame", None), tag)
 
     def hit(self):
         before = self.char.now()
         if self.last is not None:
             self.max_gap = max(self.max_gap, before - self.last)
+        self.capture(f"normal{self.count + 1}")
         self.char.normal_attack()
         self.last = self.char.now()
         self.max_call = max(self.max_call, self.last - before)
@@ -313,7 +323,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
     Without a cast enhanced E there is no heavy to follow, so the stint ends there.
     """
 
-    normals = _NormalLog(char)
+    normals = _NormalLog(char, label)
     icon = _IconWatch(char)
     tail_stage = None
     pending = list(inputs)
@@ -459,6 +469,7 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
         f"(icon {_skill_icon_ratio(char):.3f}); casting"
     )
     for attempt in range(1, SKILL_INPUT_ATTEMPTS + 1):
+        normals.capture(f"enhanced_e{attempt}")
         char.send_skill_key(down_time=0.05, action_name=f"blackbird_enhanced_skill_{attempt}")
         by = _confirm_cast(char)
         if by is not None:

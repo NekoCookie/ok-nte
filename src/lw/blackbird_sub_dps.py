@@ -873,10 +873,19 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def lw_skill_icon_ratio(self) -> float:
         """White share of the skill box, 0 while it shows a cooldown number."""
 
-        task = self.task
         if self.lw_skill_on_cd():
             return 0.0
+        return self._skill_icon_white()
+
+    def _skill_icon_white(self) -> float:
+        task = self.task
         return task.calculate_color_percentage(text_white_color, task.get_box_by_name("box_skill"))
+
+    def lw_stint_diag_describe(self) -> str:
+        return (
+            f"skill icon white {self._skill_icon_white():.3f}, "
+            f"skill on cd {self.lw_skill_on_cd()}"
+        )
 
     @staticmethod
     def _stamp() -> float:

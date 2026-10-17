@@ -454,7 +454,9 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_SWITCH_DIAG: (
                     "开=切出/切入黑羽魔女形态时, 切人等待期间每0.1秒存一张截图(最多3秒), "
                     "确认切人后再存0.6秒; 存到 screenshots/switch_diag, 日志同时记每张图的在场标记"
-                    "识别和血条变化, 用来人工判断游戏实际切没切; 后台线程保存, 每张约0.5MB, 查完记得关"
+                    "识别和血条变化, 用来人工判断游戏实际切没切; 黑羽魔女站场段(Q1段/A1-A4段/"
+                    "回场等强化E)也每0.1秒存一张(最多4秒), 日志记技能图标读数; "
+                    "后台线程保存, 每张约0.5MB, 查完记得关"
                 ),
                 self.CONF_GROUP_DODGE: "声音闪避后的闪双4a时序",
                 self.CONF_D4_FRONT: "双4a 前段平A毫秒(打第一个4a); 太短会接不出第二个4a",

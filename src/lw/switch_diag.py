@@ -1,5 +1,6 @@
 # [lw] 切人诊断截图: 切出/切入黑羽魔女形态时, 切人等待期间每 0.1 秒存一帧, 确认后再存 0.6 秒,
 # 每帧日志记下在场标记识别结果和血条是否变化, 由用户对照画面判断游戏到底切没切。
+# 黑羽魔女形态的站场段(Q1 段, A1-A4 段, 回场等强化E)也每 0.1 秒存一帧, 日志记技能图标读数。
 # 图片由后台线程写 JPEG, 不阻塞战斗主线程。
 import os
 import queue
@@ -14,6 +15,7 @@ logger = Logger.get_logger(__name__)
 FOLDER = os.path.join("screenshots", "switch_diag")
 INTERVAL = 0.1
 WAIT_LIMIT = 3.0
+STINT_LIMIT = 4.0
 TAIL_SECONDS = 0.6
 JPEG_QUALITY = 85
 
@@ -92,3 +94,29 @@ class SwitchDiag:
         if frame is not None and time.time() - self.start - self.last >= INTERVAL - 0.005:
             self._save(frame, "after")
         return True
+
+
+class StintDiag:
+    """Frames of one on-field stint, every INTERVAL up to STINT_LIMIT."""
+
+    def __init__(self, char, label: str, describe):
+        self.start = time.time()
+        stamp = time.strftime("%H%M%S", time.localtime(self.start))
+        millis = int(self.start * 1000) % 1000
+        slug = "".join(c if c.isalnum() else "_" for c in label).strip("_")
+        self.folder = os.path.join(FOLDER, f"{stamp}_{millis:03d}_{_name(char)}_{slug}")
+        self.describe = describe
+        self.last = -1.0
+        self.count = 0
+
+    def capture(self, frame, tag: str) -> None:
+        if frame is None:
+            return
+        elapsed = time.time() - self.start
+        if elapsed > STINT_LIMIT or (self.last >= 0 and elapsed - self.last < INTERVAL - 0.005):
+            return
+        self.last = elapsed
+        self.count += 1
+        file = f"{self.count:02d}_{elapsed:05.2f}s_{tag}.jpg"
+        _submit(os.path.join(self.folder, file), frame)
+        logger.info(f"stint diag {os.path.basename(self.folder)}/{file}: {self.describe()}")

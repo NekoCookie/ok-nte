@@ -390,6 +390,18 @@ class CombatExtMixin(_TaskProxy):
         if diag is not None and not diag.tail(self.frame):
             self._lw_switch_diag_tail_owner = None
 
+    def lw_stint_diag_start(self, char, label):
+        """A diagnostic recorder for one on-field stint of Blackbird's Witch form."""
+
+        if self._requiem_config_value("CONF_SWITCH_DIAG", False) is not True:
+            return None
+        describe = getattr(char, "lw_stint_diag_describe", None)
+        if not callable(describe):
+            return None
+        from src.lw.switch_diag import StintDiag
+
+        return StintDiag(char, label, describe)
+
     def _switch_diag_describe(self, frame) -> str:
         detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
         scores = ", ".join(f"{score:.3f}" for score in detection.active_scores[: self.team_size])
