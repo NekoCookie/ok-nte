@@ -336,12 +336,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         )
         # Unlike RU, a full cycle does not hold E back: E also marks the target, and the
         # full cycle swaps to the reaction teammate either way.
-        # In overlap her E fills the ring for the switch to Requiem (Dark Star): not while
-        # the game refuses that switch after Requiem's real skill.
+        # While the game refuses Requiem her E still goes (user 2026-10-18): the ring stays
+        # full for the Dark Star switch later and the cooldown starts earlier.
         skill = self.click_skill_action(
             add_tags=Planner.ActionTag.HIGH_PRIORITY,
-            can_execute=lambda ctx: resource_turn_allowed(ctx)
-            and not (coaxis_enabled and self.requiem_return_locked()),
+            can_execute=resource_turn_allowed,
         )
         # Q2 of an overlap Witch form: due by its own clock, not by the round's Q/E holds.
         close_witch = self.click_ultimate_action(

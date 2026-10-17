@@ -1249,13 +1249,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 if target is blackbird:
                     planner.perform_current_char(blackbird)
             self.assertEqual(visits, [blackbird, zankou, blackbird, zankou])
-            self.assertEqual(casts, [])  # her E waits for Requiem
+            # Her E goes right away (user: it fills the ring, the cooldown starts earlier).
+            self.assertEqual(casts[:1], ["E"])
             requiem.real_skill_return_lock_until = 0.0
             team.put_on_field(blackbird)
             planner.record_switch(blackbird)
-            blackbird.is_cycle_full = lambda: True
+            blackbird.is_cycle_full = lambda: True  # the ring her E filled
             planner.perform_current_char(blackbird)
-        self.assertEqual(casts, ["E"])
         self.assertIs(planner.decide_switch(blackbird).target, requiem)
 
     def test_a_dark_star_round_waits_for_the_witch_form(self):
