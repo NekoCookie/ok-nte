@@ -623,6 +623,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.dark_star_after_heavy = False
+        self.a3_left_at = -1.0
 
     def first_dark_star_before_q1(self, context) -> bool:
         """Her Q1 is due but this combat has no Dark Star yet; tried once per combat."""
@@ -736,7 +737,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         Not when that heavy handed the field to a locked route (Dark Star with Requiem).
         """
 
-        if not self.is_current_char or self.witch_axis_stage != blackbird_coaxis.STAGE_FIRST:
+        if not self.is_current_char or self.witch_axis_stage not in (
+            blackbird_coaxis.STAGE_FIRST,
+            blackbird_coaxis.STAGE_A3_QUEUED,
+        ):
             return False
         planner = getattr(self.task, "combat_planner", None)
         has_route = getattr(planner, "has_strict_route", None)
@@ -952,11 +956,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if self.witch_axis_stage == blackbird_coaxis.STAGE_OPENED:
                 # The Q1 stint left on the Dark Star route without its hand-off stint.
                 self.witch_axis_stage = blackbird_coaxis.stage_after_q1(self)
+        if self.witch_axis_stage == blackbird_coaxis.STAGE_A3_QUEUED:
+            self.a3_left_at = self._stamp()  # the stand-in is on field from now
         super().switch_out()
         self._finish_dark_star_relay()
 
     def _finish_dark_star_relay(self):
         self.stint_opens_dark_star = False
+
+    def lw_switch_in_started(self):
+        """The switch back to her starts: the stand-in's field time ends here."""
+
+        self.switch_in_requested_at = self._stamp()
 
     def lw_on_element_reaction(self, other):
         """Open the window only after a confirmed ring reaction with Requiem."""
@@ -979,6 +990,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         "sakiri_wait_start",
         "dark_star_opened",
         "first_dark_star_tried",
+        "a3_left_at",
         "in_ult",
         "opening_turn_complete",
         "witch_axis_stage",
@@ -1020,6 +1032,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.stint_opens_dark_star = False
         self.dark_star_opened = False
         self.first_dark_star_tried = False
+        self.a3_left_at = -1.0
+        self.switch_in_requested_at = -1.0
         self.q1_switch_out_pending = False
         self.opening_turn_complete = False
         self.witch_axis_stage = None

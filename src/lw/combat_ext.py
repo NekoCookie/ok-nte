@@ -327,6 +327,9 @@ class CombatExtMixin(_TaskProxy):
         # every frame from the key on.
         self._lw_switch_ring_full = bool(self.is_cycle_full())
         self._lw_switch_in_progress = False
+        switch_in_started = getattr(switch_to, "lw_switch_in_started", None)
+        if callable(switch_in_started):
+            switch_in_started()
         return self.lw_switch_diag_start(current_char, switch_to)
 
     # Diagnostic logs 2026-10-17/18: a frame whose health bar changed one frame before the
@@ -1010,8 +1013,9 @@ class CombatExtMixin(_TaskProxy):
             if getattr(self, "_lw_switch_in_progress", False):
                 return None
             return self.A5_RETURN_ATTACK_INTERVAL
-        if isinstance(current_char, ZankouMainDps) and blackbird_coaxis.a5_stint_pending(
-            switch_to
+        if isinstance(current_char, ZankouMainDps) and (
+            blackbird_coaxis.a5_stint_pending(switch_to)
+            or blackbird_coaxis.a3_continues(switch_to)
         ):
             return self.A5_RETURN_ATTACK_INTERVAL
         if not self.lw_switch_attack_allowed(switch_to):

@@ -5,8 +5,8 @@ spent in short stints that each queue the next attacks and hand off to the plann
 instead of standing on field until the enhanced E. The first normal after Q1 is
 already A3. The enhanced E only unlocks after A5 lands and its icon lights up then.
 Before the E, normals are clicked every 0.1s while the icon is watched; once lit the E
-is pressed and confirmed by the skill cooldown. The heavy only follows a cast enhanced
-E, so stacked normals cannot disturb it, and a stint without the E ends at that step.
+is pressed once. The heavy only follows a cast enhanced E, so stacked normals cannot
+disturb it, and a stint without the E ends at that step.
 The plain-normal stints are timed for a string starting at A1; a string that went on
 from the last stint (the heavy after the E skips A1-A2 like Q1 does, unless a teammate's
 ultimate breaks it) lights the icon early, and then the E -> heavy follows right there
@@ -23,6 +23,12 @@ one partner's stint (about 1s) brings her back: with Requiem and Zankou both in,
 would otherwise hand off to each other and let the queued string lapse. The claim does
 not lock the partner's own turn, unlike a route. After the E -> heavy nothing is
 pending, so the planner orders the partners freely.
+
+User 2026-10-18: a normal 0.1s after the heavy queues A3, which plays out off field. If
+whoever stood in left no later than Zankou's configured overlap stint would (an overlap,
+a support E), she goes on with A4 -> A5 -> enhanced E -> heavy; a longer stand-in
+(ultimates, ring entries) restarts her string at A1. Nothing is held for this: it only
+pays off when the free rotation brings her back in time.
 """
 
 import math
@@ -36,6 +42,7 @@ from src.lw.coaxis import (
     finish_axis_turn,
 )
 from src.lw.requiem_zankou_axis import (
+    coordinated_axis_settings,
     last_sound_dodge_time,
     run_coaxis_heavy_until_sound_dodge,
 )
@@ -154,10 +161,17 @@ SKILL_DODGED = "dodged"
 
 # Witch-form stint stages. OPENED: the Q1 stint already sent its inputs during Q1's
 # unfreeze wait (see q1_inputs) and only hands off. FIRST: A1-A3 with A4 queued.
-# SECOND: normals (A5) until the enhanced E -> heavy.
+# SECOND: normals (A5) until the enhanced E -> heavy. A3_QUEUED: the heavy was followed by
+# a normal queueing A3; at her next stint it goes on as SECOND or restarts as FIRST.
 STAGE_OPENED = -1
 STAGE_FIRST = 0
 STAGE_SECOND = 1
+STAGE_A3_QUEUED = 2
+# User: the A3 normal goes 0.1s after the heavy is released.
+A3_TAP_DELAY = 0.1
+# Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
+# logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
+A3_RETURN_ALLOWANCE = 0.35
 
 
 def renamed_values(saved) -> dict:
@@ -176,6 +190,41 @@ def a5_stint_pending(char) -> bool:
     """She left with A4 queued and comes back for A5 -> enhanced E -> heavy."""
 
     return getattr(char, "witch_axis_stage", None) == STAGE_SECOND
+
+
+def a3_return_window(char) -> float:
+    """How long a stand-in may stay on field and leave her queued A3 string going."""
+
+    settings = coordinated_axis_settings(char)
+    return (
+        settings.zankou_hold_duration
+        + settings.zankou_normal_attack_duration
+        + A3_RETURN_ALLOWANCE
+    )
+
+
+def a3_stand_in_time(char) -> float | None:
+    """Field time of whoever stood in since she left with A3 queued, up to the switch back
+    (or now, before it)."""
+
+    left_at = getattr(char, "a3_left_at", -1.0)
+    if getattr(char, "witch_axis_stage", None) != STAGE_A3_QUEUED or left_at < 0:
+        return None
+    back_at = getattr(char, "switch_in_requested_at", -1.0)
+    if back_at < left_at:
+        back_at = char._stamp()
+    return back_at - left_at
+
+
+def a3_continues(char) -> bool:
+    """Her queued A3 string is still going on her return."""
+
+    stand_in = a3_stand_in_time(char)
+    return (
+        stand_in is not None
+        and stand_in <= a3_return_window(char)
+        and not (getattr(char, "is_current_char", False) and getattr(char, "has_intro", False))
+    )
 
 
 def reserve_team_ultimates(char, context) -> None:
@@ -269,19 +318,38 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
 
     if stage == STAGE_OPENED:
         return [], stage_after_q1(char)
+    if stage == STAGE_A3_QUEUED:
+        stage = resolve_a3_queued(char)
     if stage == STAGE_FIRST:
         return [("attack", seconds(char, A1_A4))], STAGE_SECOND
     return heavy_tail(char)
 
 
+def resolve_a3_queued(char) -> int:
+    """Back after the heavy with A3 queued: A4 -> A5 go on, or the string starts at A1."""
+
+    stand_in = a3_stand_in_time(char)
+    goes_on = a3_continues(char)
+    window = a3_return_window(char)
+    stand_in_text = "unknown" if stand_in is None else f"{stand_in:.2f}s"
+    char.logger.info(
+        f"blackbird back after the heavy: stand-in {stand_in_text} "
+        f"(window {window:.2f}s, ring entry {bool(getattr(char, 'has_intro', False))}); "
+        + ("A3 string goes on to A4 -> A5" if goes_on else "string restarts at A1")
+    )
+    char.a3_left_at = -1.0
+    return STAGE_SECOND if goes_on else STAGE_FIRST
+
+
 def heavy_tail(char) -> tuple[list[tuple[str, float]], int]:
-    """Enhanced E -> heavy and the stage after it."""
+    """Enhanced E -> heavy -> the A3 normal, and the stage after it."""
 
     return [
         ("skill", 0.0),
         ("wait", seconds(char, SKILL_HEAVY)),
         ("heavy", seconds(char, HEAVY)),
-    ], STAGE_FIRST
+        ("a3_tap", A3_TAP_DELAY),
+    ], STAGE_A3_QUEUED
 
 
 class _NormalLog:
@@ -354,6 +422,15 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                         return False, tail_stage
             elif kind == "tap":
                 normals.hit()
+            elif kind == "a3_tap":
+                q2_due = getattr(char, "witch_q2_due", None)
+                if callable(q2_due) and q2_due():
+                    continue  # Q2 closes the Witch form right after this heavy
+                char.sleep(value)
+                if last_sound_dodge_time(char) != dodge_at:
+                    return False, tail_stage
+                normals.hit()
+                char.logger.info("blackbird A3 queued after the heavy")
             elif kind == "skill":
                 result = _cast_enhanced_skill(char, dodge_at, normals, icon)
                 if result == SKILL_DODGED:
