@@ -326,6 +326,7 @@ class CombatExtMixin(_TaskProxy):
         # 0.45s before reading the marker, likely for this); without it the marker is read
         # every frame from the key on.
         self._lw_switch_ring_full = bool(self.is_cycle_full())
+        self._lw_switch_in_progress = False
         return self.lw_switch_diag_start(current_char, switch_to)
 
     def lw_switch_marker_early(self, key_sent_at, now) -> bool:
@@ -347,6 +348,7 @@ class CombatExtMixin(_TaskProxy):
         detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
         if not detection.accepted or detection.index == switch_to.index:
             return False
+        self._lw_switch_in_progress = True  # the switch shows ahead of the marker
         self.run_with_interval(
             lambda: logger.info(
                 f"switch health change ignored: marker still on slot {detection.index + 1}, "
@@ -979,11 +981,19 @@ class CombatExtMixin(_TaskProxy):
 
         User rule: back from Zankou's overlap to a Blackbird whose A4 is queued, normals go
         on every 0.1s through the switch; a pause there breaks her attack string.
+
+        User rule: out of Blackbird's Q1 stint the game takes the switch only after a normal
+        triggered A3, so normals go on every 0.1s with the switch key until the switch shows
+        (the health bar changed); later normals would land on the incoming partner.
         """
 
         from src.lw import blackbird_coaxis
         from src.lw.zankou_main_dps import ZankouMainDps
 
+        if getattr(current_char, "q1_switch_out_pending", False) is True:
+            if getattr(self, "_lw_switch_in_progress", False):
+                return None
+            return self.A5_RETURN_ATTACK_INTERVAL
         if isinstance(current_char, ZankouMainDps) and blackbird_coaxis.a5_stint_pending(
             switch_to
         ):

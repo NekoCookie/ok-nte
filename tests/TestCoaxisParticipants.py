@@ -249,6 +249,21 @@ class TestCoaxisParticipants(unittest.TestCase):
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
         self.assertIsNone(combat_task.lw_switch_attack_interval(requiem, blackbird))
 
+    def test_out_of_the_q1_stint_normals_go_with_the_switch_key_until_it_shows(self):
+        # User 2026-10-18: one normal did not always trigger A3; keep normals with the switch
+        # key until the switch is under way, then stop so none lands on Zankou.
+        team = blackbird_team()
+        combat_task = BaseCombatTask.__new__(BaseCombatTask)
+        blackbird, zankou = team.blackbird, team.zankou
+        blackbird.q1_switch_out_pending = True
+        combat_task._lw_switch_in_progress = False
+        self.assertEqual(combat_task.lw_switch_attack_interval(blackbird, zankou), 0.1)
+        combat_task._lw_switch_in_progress = True  # the health bar changed
+        self.assertIsNone(combat_task.lw_switch_attack_interval(blackbird, zankou))
+        blackbird.switch_out()
+        combat_task._lw_switch_in_progress = False
+        self.assertIsNone(combat_task.lw_switch_attack_interval(blackbird, zankou))
+
 
 class TestBlackbirdOverlap(unittest.TestCase):
     def setUp(self):
@@ -542,6 +557,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # A3 came out and the game held the switch.
         q1 = self.run_q1_stint(5.0)
         self.assertEqual(self.inputs(q1), ["tap"])
+        self.assertTrue(q1.q1_switch_out_pending)
 
     def test_teammate_ultimates_are_reserved_while_a4_waits_for_a5(self):
         for stage, reserved in (

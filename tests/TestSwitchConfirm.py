@@ -47,7 +47,9 @@ class TestSwitchConfirm(unittest.TestCase):
     def test_health_change_with_the_marker_still_on_the_old_slot_is_not_the_switch(self):
         # Diagnostic shots 03:24: the game had not taken Blackbird -> Zankou after her Q1
         # (her slot kept the marker) but a white model behind the full bar changed its match.
-        self.assertIsNone(reason(switch_task(1, True), 3, since_key=0.2))
+        task = switch_task(1, True)
+        self.assertIsNone(reason(task, 3, since_key=0.2))
+        self.assertTrue(task._lw_switch_in_progress)  # the switch shows ahead of the marker
 
     def test_health_change_counts_once_the_marker_moved_or_is_mid_transition(self):
         self.assertEqual(reason(switch_task(-1, True), 3, 0.2), "active health change")

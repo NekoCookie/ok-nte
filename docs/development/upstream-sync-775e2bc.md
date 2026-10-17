@@ -586,6 +586,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-52 | 黯星待开不再提前截断魔女形态 | 实机 2026-10-18: 开战时安魂曲在场, 开场没先开黯星, 黑羽 Q1 后切回打 A5 时"黯星待黑羽E开"直接触发 Q2(0 轮强化E). 魔女 Q2 只按轮数/提前量; 黯星由 Q2 后普通E 加满黑羽环合、切安魂曲触发 | `src/lw/blackbird_sub_dps.py` `witch_q2_wanted`; `tests/TestCoaxisParticipants.py` |
 | CA-53 | 开场先开第一次黯星再黑羽 Q1 | 用户 2026-10-18: 环合值每人一份, 黑羽环合满切安魂曲即黯星, 普通E 无条件加满环合; 安魂曲在场开战时开场没开黯星, 魔女形态被打乱。本场还没开过黯星且 Q1 就绪时, 黑羽环合满直接、不满先 E 再环合切安魂曲, 路线 return_to_source 让安魂曲不出手(大招留到强化E重击后)立即切回黑羽 E->Q1; 每场只试一次 | `src/lw/blackbird_sub_dps.py` `first_dark_star_before_q1`; `tests/TestCoaxisParticipants.py` |
 | CA-54 | 黑羽 Q1 段至少点 1 下普攻 | 实机 2026-10-18: "Q1到预输入A4" 设 3.0 秒而 Q1 演出约 3.27 秒才结束, 一下没点, 没触发 A3, 游戏一直不让切人(用户: 发呆); 时间早于演出结束时仍补 1 下普攻 | `src/lw/blackbird_coaxis.py` `q1_inputs`; `tests/TestCoaxisParticipants.py` |
+| CA-55 | 黑羽 Q1 段离场时普攻随切人键持续到切人开始 | 用户 2026-10-18: 点 1 下不一定触发 A3, 游戏不放行切人; Q1 段后切出时切人键与 0.1 秒普攻一起按, 血条一变(切人进行中, 标记尚未过去)即停普攻, 免得打在残虹身上 | `src/lw/combat_ext.py` `lw_switch_attack_interval`; `tests/TestCoaxisParticipants.py`, `tests/TestSwitchConfirm.py` |
 
 ## 完成门禁
 

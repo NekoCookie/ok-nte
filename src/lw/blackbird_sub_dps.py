@@ -936,6 +936,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     def switch_out(self):
         clear_coaxis_handoff(self)
+        self.q1_switch_out_pending = False
         if self.witch_axis_stage is not None and self.witch_stint_start >= 0:
             on_field = self._elapsed(self.witch_stint_start)
             if self.witch_stint_end >= self.witch_stint_start:
@@ -1019,6 +1020,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.stint_opens_dark_star = False
         self.dark_star_opened = False
         self.first_dark_star_tried = False
+        self.q1_switch_out_pending = False
         self.opening_turn_complete = False
         self.witch_axis_stage = None
         self.witch_field_used = 0.0

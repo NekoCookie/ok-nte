@@ -256,6 +256,8 @@ def run_q1_stint(char, since_q1: float) -> bool:
     )
     mark_stint_end(char)
     char.witch_q1_tail_stage = tail_stage
+    # A heavy tail ended the stint on its own; otherwise the switch out still needs normals.
+    char.q1_switch_out_pending = tail_stage is None
     return intact
 
 
