@@ -40,6 +40,7 @@ from src.lw.coaxis import (
     combat_config_task,
     coordinated_axis_partners,
     finish_axis_turn,
+    overlap_stint_scope,
     sleep_to_beat,
 )
 from src.lw.requiem_zankou_axis import (
@@ -297,6 +298,7 @@ def mark_stint_end(char) -> None:
     char.witch_stint_end = stamp() if callable(stamp) else time.time()
 
 
+@overlap_stint_scope
 def run_q1_stint(char, since_q1: float) -> bool:
     intact, tail_stage = _run_inputs(
         char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
@@ -365,7 +367,6 @@ class _NormalLog:
         self.last = None
         self.max_gap = 0.0
         self.max_call = 0.0
-        self.keep_string = False  # waiting for A5: normals skip the combat check
         task = getattr(char, "task", None)
         diag_start = getattr(task, "lw_stint_diag_start", None)
         self.diag = diag_start(char, label) if callable(diag_start) else None
@@ -381,11 +382,7 @@ class _NormalLog:
         if self.last is not None:
             self.max_gap = max(self.max_gap, before - self.last)
         self.capture(f"normal{self.count + 1}")
-        string_attack = getattr(self.char, "lw_string_normal_attack", None)
-        if self.keep_string and callable(string_attack):
-            string_attack()
-        else:
-            self.char.normal_attack()
+        self.char.normal_attack()
         self.last = self.char.now()
         self.max_call = max(self.max_call, self.last - before)
         self.count += 1
@@ -522,7 +519,6 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     skills_disabled = char.lw_skills_disabled_for_test()
     start = char.now()
     attack_after = start
-    normals.keep_string = True
     give_up_at = start + seconds(char, SKILL_UNLOCK_LIMIT)
     while skills_disabled or not icon.lit():
         if char.now() >= give_up_at:
@@ -549,6 +545,7 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     return outcome(SKILL_CAST)
 
 
+@overlap_stint_scope
 def plain_overlap_stint(char) -> None:
     """User 2026-10-18: while the game refuses Requiem after her real skill and nobody has
     resources, Zankou leads the overlap; outside the Witch form Blackbird stands in with
@@ -562,6 +559,7 @@ def plain_overlap_stint(char) -> None:
     finish_axis_turn(char, reason="blackbird plain overlap while Requiem is refused")
 
 
+@overlap_stint_scope
 def perform_blackbird_axis(char, context):
     """Run the next Witch-form stint and yield; outside the Witch form just yield."""
 

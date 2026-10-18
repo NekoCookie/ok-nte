@@ -14,6 +14,7 @@ from src.lw.coaxis import (
     combat_config_task,
     coordinated_axis_partner,
     finish_axis_turn,
+    overlap_stint_scope,
     partner_switch_in_ready,
     sleep_to_beat,
 )
@@ -737,6 +738,7 @@ def _log_zankou_sound_dodge_recovery(
         )
 
 
+@overlap_stint_scope
 def perform_requiem_combat_axis(
     char: "BaseChar",
     context: "CombatContext",
@@ -787,6 +789,7 @@ def _resume_requiem_axis_after_interrupt(
     return True
 
 
+@overlap_stint_scope
 def perform_requiem_ordinary_dodge_coaxis(
     char: "BaseChar",
     context: "CombatContext",
@@ -825,6 +828,7 @@ def perform_requiem_ordinary_dodge_coaxis(
     return True
 
 
+@overlap_stint_scope
 def perform_requiem_double_4a_coaxis(
     char: "BaseChar",
     context: "CombatContext",
@@ -853,6 +857,7 @@ def perform_requiem_double_4a_coaxis(
     return True
 
 
+@overlap_stint_scope
 def perform_requiem_free_skill_followup(
     char: "BaseChar",
     context: "CombatContext",
@@ -944,6 +949,7 @@ def _finish_zankou_axis(
     finish_axis_turn(char, reason=reason)
 
 
+@overlap_stint_scope
 def perform_zankou_combat_axis(
     char: "BaseChar",
     context: "CombatContext",

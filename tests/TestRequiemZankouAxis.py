@@ -1346,6 +1346,23 @@ class TestRequiemZankouAxis(unittest.TestCase):
         for earlier, later in zip(taps, taps[1:]):
             self.assertAlmostEqual(later - earlier, 0.1, delta=0.011)
 
+    def test_zankou_and_requiem_stints_play_out_without_combat_checks(self):
+        # User 2026-10-19: a check never breaks an overlap stint.
+        from src.lw.coaxis import overlap_stint_active
+
+        config_task = make_config_task()
+        zankou, requiem = FakeCombatChar(config_task), FakeCombatChar(config_task)
+        during = []
+        for char in (zankou, requiem):
+            char.normal_attack = lambda char=char: during.append(overlap_stint_active(char.task))
+        with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"), mock.patch(
+            "src.lw.requiem_zankou_axis.finish_axis_turn"
+        ):
+            perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem)
+            perform_requiem_combat_axis(requiem, SimpleNamespace(), zankou)
+        self.assertTrue(during and all(during))
+        self.assertFalse(overlap_stint_active(zankou.task))
+
     def waiting_blackbird_pair(self, dodge_times):
         from src.lw import blackbird_coaxis
         from src.lw.blackbird_sub_dps import BlackbirdSubDps

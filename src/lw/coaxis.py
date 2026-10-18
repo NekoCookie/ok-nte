@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,6 +15,44 @@ ZANKOU_MAIN_DPS_IMPL_ID = "builtin:zankou_main_dps"
 BLACKBIRD_SUB_DPS_IMPL_ID = "builtin:blackbird_sub_dps"
 COAXIS_IMPL_IDS = frozenset({REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID, BLACKBIRD_SUB_DPS_IMPL_ID})
 COAXIS_NORMAL_ATTACK_INTERVAL = 0.1
+
+
+@contextmanager
+def overlap_stint(char: "BaseChar"):
+    """One overlap stint plays out in full, without combat checks (sound dodges still
+    act).
+
+    User 2026-10-19: a stint broken by a check throws the whole rotation off, other actions
+    can take it. Live 02:02 (boss alive): the team bar and the boss level went unrecognised
+    for a moment and RU's boss rule retargeted at once, for 2.69s inside one of Blackbird's
+    normals. A stint lasts a few seconds; the combat loop checks the fight right after."""
+
+    task = getattr(char, "task", None)
+    depth = getattr(task, "_lw_overlap_stint_depth", 0)
+    depth = depth if isinstance(depth, int) else 0
+    if task is not None:
+        task._lw_overlap_stint_depth = depth + 1
+    try:
+        yield
+    finally:
+        if task is not None:
+            task._lw_overlap_stint_depth = depth
+
+
+def overlap_stint_scope(func):
+    """Run ``func(char, ...)`` as one overlap stint (see ``overlap_stint``)."""
+
+    @functools.wraps(func)
+    def wrapper(char, *args, **kwargs):
+        with overlap_stint(char):
+            return func(char, *args, **kwargs)
+
+    return wrapper
+
+
+def overlap_stint_active(task) -> bool:
+    depth = getattr(task, "_lw_overlap_stint_depth", 0)
+    return isinstance(depth, int) and depth > 0
 
 
 def sleep_to_beat(

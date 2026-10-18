@@ -40,6 +40,7 @@ from src.char.Blackbird import Blackbird
 from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.lw import blackbird_coaxis
 from src.lw.coaxis import (
+    overlap_stint,
     clear_coaxis_handoff,
     coaxis_idle_allowed,
     coordinated_axis_partners,
@@ -967,15 +968,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def lw_skill_on_cd(self) -> bool:
         return bool(self.task.has_cd("skill"))
 
-    def lw_string_normal_attack(self) -> None:
-        """A normal that keeps her string going while she waits for A5: no combat check first.
+    def click_ultimate(self, *args, **kwargs):
+        """An overlap Q1 (press, cutscene and Q1 stint) plays out without combat checks."""
 
-        Live 2026-10-19 02:02 (enemy alive): the team bar and the enemy went unrecognised for
-        a moment, the combat check retargeted for up to 3s inside one normal (2.69s) and the
-        string broke. The stint ends within the enhanced E wait limit; the combat loop checks
-        the fight right after it."""
-
-        self.click()
+        if not self.witch_q1_pending:
+            return super().click_ultimate(*args, **kwargs)
+        with overlap_stint(self):
+            return super().click_ultimate(*args, **kwargs)
 
     def lw_skill_icon_ratio(self) -> float:
         """White share of the skill box, 0 while it shows a cooldown number."""

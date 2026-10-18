@@ -940,6 +940,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
     def check_combat(self):
         """检查当前是否处于战斗状态, 如果不是则抛出异常。"""
+        if self.lw_overlap_stint_active():  # [lw] 一段合轴打完前不做战斗检测
+            return
         self.check_team_changed_during_combat()  # [lw]
         self.lw_check_restart_dialog()  # [lw]
         self.lw_switch_diag_tail()  # [lw]

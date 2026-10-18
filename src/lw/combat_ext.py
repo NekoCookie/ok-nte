@@ -190,8 +190,8 @@ class CombatExtMixin(_TaskProxy):
     def lw_wait_ultimate_combat_settle(self, char: "BaseChar") -> bool:
         """大招前等待 RU 战斗检测状态机稳定；超时策略留在 LW，但不重复重锁目标。"""
 
-        if not self.combat_detect_uncertain:
-            return True
+        if not self.combat_detect_uncertain or self.lw_overlap_stint_active():
+            return True  # 合轴里的大招(黑羽 Q1)不等: 检测在这段里暂停, 状态不会推进
 
         timeout = char.ULTIMATE_COMBAT_SETTLE_TIMEOUT
         self.log_info("click_ultimate blocked by combat_detect_uncertain")
@@ -1044,6 +1044,13 @@ class CombatExtMixin(_TaskProxy):
         if not self.lw_switch_attack_allowed(switch_to):
             return None
         return self.SWITCH_ATTACK_INTERVAL
+
+    def lw_overlap_stint_active(self) -> bool:
+        """An overlap stint is playing out: combat checks wait until it is done."""
+
+        from src.lw.coaxis import overlap_stint_active
+
+        return overlap_stint_active(self)
 
     def lw_switch_landed(self, current_char, switch_to, send_switch_attack=True) -> None:
         """Logs 2026-10-18 (91 returns): she stood on field 0.23-0.41s without a normal

@@ -678,26 +678,48 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
                 self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
-    def test_normals_waiting_for_a5_skip_the_combat_check(self):
-        # Live 2026-10-19 02:02 (enemy alive): the combat check retargeted 2.69s inside one
-        # normal and broke her string; waiting for A5 the normals go without it.
-        for stage, checked in (
-            (blackbird_coaxis.STAGE_SECOND, False),
-            (blackbird_coaxis.STAGE_FIRST, True),  # the A1-A4 normals keep the check
-        ):
-            char = self.attack_char(stage, unlock_taps=3 if checked else 6)
-            plain = char.normal_attack
-            with_check = []
+    def test_a_witch_stint_plays_out_without_combat_checks(self):
+        # User 2026-10-19: a stint (normals, enhanced E, heavy, A3) is not broken by a check.
+        # Live 02:02 (boss alive): RU's boss rule retargeted 2.69s inside one normal.
+        from src.lw.coaxis import overlap_stint_active
 
-            def checked_normal(char=char, plain=plain, with_check=with_check):
-                with_check.append(char.clock)
+        for stage in (blackbird_coaxis.STAGE_SECOND, blackbird_coaxis.STAGE_FIRST):
+            char = self.attack_char(stage, unlock_taps=3)
+            plain = char.normal_attack
+            during = []
+
+            def normal(char=char, plain=plain, during=during):
+                during.append(overlap_stint_active(char.task))
                 plain()
 
-            char.normal_attack, char.lw_string_normal_attack = checked_normal, plain
+            char.normal_attack = normal
             self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-            self.assertEqual(bool(with_check), checked)
-            if not checked:
-                self.assertIn("gold_skill", self.inputs(char))
+            self.assertTrue(during and all(during))
+            self.assertFalse(overlap_stint_active(char.task))
+        combat_task = BaseCombatTask.__new__(BaseCombatTask)
+        combat_task.check_team_changed_during_combat = mock.Mock()
+        combat_task._lw_overlap_stint_depth = 1
+        combat_task.check_combat()
+        combat_task.check_team_changed_during_combat.assert_not_called()
+
+    def test_an_overlap_q1_plays_out_without_combat_checks(self):
+        # User 2026-10-19: the Q1 opening (press, cutscene, Q1 stint) counts as a stint too.
+        from src.char.Blackbird import Blackbird
+        from src.lw.blackbird_sub_dps import BlackbirdSubDps
+        from src.lw.coaxis import overlap_stint_active
+
+        blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
+        blackbird.task = SimpleNamespace()
+        seen = []
+        with mock.patch.object(
+            Blackbird, "click_ultimate", autospec=True,
+            side_effect=lambda char, *a, **k: seen.append(overlap_stint_active(char.task)),
+        ):
+            blackbird.witch_q1_pending = True
+            blackbird.click_ultimate()
+            blackbird.witch_q1_pending = False  # Q2 or outside overlap: checks as usual
+            blackbird.click_ultimate()
+        self.assertEqual(seen, [True, False])
 
     def test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals(self):
         # The string went on from the last stint: A5 lands during the A1-A3 normals.
