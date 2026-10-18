@@ -332,6 +332,9 @@ class AbyssAbort(Exception):
 class AbyssTaskMixin:
     """[lw] Screen-driven Off-Track Realm workflow built on RU navigation and combat."""
 
+    # Halves can swap the team without leaving combat: watch for it here only.
+    LW_TEAM_RELOAD_DURING_COMBAT = True
+
     CONF_COMBAT_WAIT = "未进战斗重启等待(秒)"
     CONF_MAX_RESTARTS = "单个半场最多重启次数"
     CONF_MAX_REPLAYS = "不满星重打次数"

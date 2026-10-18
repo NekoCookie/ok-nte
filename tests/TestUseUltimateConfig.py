@@ -50,6 +50,7 @@ class TestUseUltimateConfig(unittest.TestCase):
 
     def test_confirmed_team_change_reloads_instead_of_ending_combat(self):
         t = make_run_task(True)
+        t.LW_TEAM_RELOAD_DURING_COMBAT = True  # the abyss task's mid-combat team watch
         change = TeamRosterChange(kind="size", expected_count=4, observed_count=2)
         t._reload_if_team_size_changed.side_effect = TeamReloadRequested(change)
         t._reload_combat_team = mock.MagicMock(return_value=True)
@@ -61,6 +62,7 @@ class TestUseUltimateConfig(unittest.TestCase):
 
     def test_roster_reload_monitor_starts_after_one_shot_combat_opening(self):
         t = make_run_task(True)
+        t.LW_TEAM_RELOAD_DURING_COMBAT = True  # the abyss task's mid-combat team watch
         events = []
         t.begin_combat_session.side_effect = lambda: events.append("opening")
 
@@ -75,6 +77,17 @@ class TestUseUltimateConfig(unittest.TestCase):
 
         self.assertEqual(events, ["opening", "reload_watch"])
         t.combat_end.assert_called_once_with()
+
+    def test_only_the_abyss_task_watches_for_a_team_change_mid_combat(self):
+        # User 2026-10-19: plain auto combat no longer reads the team bar for it.
+        from src.tasks.AbyssTask import AbyssTask
+
+        t = make_run_task(True)
+        t.run()
+        t.team_reload_watch.assert_not_called()
+        t._reload_if_team_size_changed.assert_not_called()
+        self.assertFalse(AutoCombatTask.LW_TEAM_RELOAD_DURING_COMBAT)
+        self.assertTrue(AbyssTask.LW_TEAM_RELOAD_DURING_COMBAT)
 
     def test_team_reload_skips_one_shot_combat_opening(self):
         t = AutoCombatTask.__new__(AutoCombatTask)

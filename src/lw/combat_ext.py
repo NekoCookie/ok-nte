@@ -2,7 +2,7 @@
 # 队伍快照/弱识别重试等。
 # 接线: class BaseCombatTask(CombatExtMixin, CombatCheck)。
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 import cv2
@@ -1321,6 +1321,10 @@ class CombatExtMixin(_TaskProxy):
     # ---------- trigger 战斗循环的队伍重载(AutoCombatTask.run 使用) ----------
 
     TEAM_RECHECK_INTERVAL = 1.0
+    # The mid-combat team change watch (abyss halves swap the team without leaving combat)
+    # only runs in the abyss task (user 2026-10-19): elsewhere it read the team bar every
+    # 0.3s on top of the combat check and once took an ultimate's glow for a new team.
+    LW_TEAM_RELOAD_DURING_COMBAT = False
     TEAM_RELOAD_WAIT_INTERVAL = 0.2
 
     def lw_combat_run(self):
@@ -1339,10 +1343,11 @@ class CombatExtMixin(_TaskProxy):
             # Opening actions can lose combat too; their session must be cleaned up.
             ret = True
             self.begin_combat_session()
-            with self.team_reload_watch():
+            watch = self.LW_TEAM_RELOAD_DURING_COMBAT
+            with self.team_reload_watch() if watch else nullcontext():
                 while self.in_combat():
                     try:
-                        if not self._reload_if_team_size_changed():
+                        if watch and not self._reload_if_team_size_changed():
                             time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
                             continue
                         current_char = self.get_current_char()
