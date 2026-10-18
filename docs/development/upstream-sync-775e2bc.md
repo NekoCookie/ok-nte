@@ -603,6 +603,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-69 | 重击后与残虹切回待打黑羽时各补两下普攻 | 用户 10-19: 重击松开当刻和 0.1 秒后各补一下普攻预输入 A3(原来只在 0.1 秒后补一下, 去掉了中间的诊断截图); CA-68 的确认切人补普攻也改为两下, 相隔 0.1 秒 | `src/lw/blackbird_coaxis.py` `heavy_tail`/`_run_inputs`; `src/lw/combat_ext.py` `lw_switch_landed`; `tests/TestCoaxisParticipants.py` |
 | CA-70 | 黑羽连点按"从上一下开始算 0.1 秒" | 用户 10-19。原来每下普攻按完(含读强化E图标、等新帧)再睡 0.1 秒, 10-16/17 未开诊断时实测 0.15-0.19 秒一下; 改为以上一下开始为基准, 读图和按键都算在 0.1 秒里; 等强化E那段每 0.05 秒读图, 也不再把下一下推过节拍 | `src/lw/blackbird_coaxis.py` `_run_inputs`/`_cast_enhanced_skill`; `tests/TestCoaxisParticipants.py` |
 | CA-71 | 所有角色的连点普攻都按"从上一下开始算"的节拍 | 用户 10-19: CA-70 只改了黑羽。新增 `sleep_to_beat`, 残虹普攻段/闪避恢复/等搭档、安魂曲合轴普攻、主C 空档普攻都改用它(残虹 0.3 秒普攻段稳定 3 下, 原来按键稍慢就只有 2 下); RU 的 `continues_normal_attack` 与安魂曲真技能前起手平A 同样扣除本下耗时 | `src/lw/coaxis.py` `sleep_to_beat`; `src/lw/requiem_zankou_axis.py`; `src/lw/combat_templates.py`; `src/lw/blackbird_coaxis.py`; `src/char/BaseChar.py` `continues_normal_attack` 两行 `[lw]`; `src/char/Requiem.py` `engage_before_skill` 两行 `[lw]`; `tests/TestRequiemZankouAxis.py` |
+| CA-72 | 重击后与回场确认时的两下普攻也按节拍 | 实机 10-19 01:58: CA-69 的两下是"按完再睡 0.1 秒", 重击结束到第二下实测 0.20 秒(两下间隔约 0.15 秒); 改为从第一下开始算 0.1 秒 | `src/lw/blackbird_coaxis.py` `_run_inputs`; `src/lw/combat_ext.py` `lw_switch_landed`; `tests/TestCoaxisParticipants.py` |
 
 ## 完成门禁
 

@@ -1052,8 +1052,9 @@ class CombatExtMixin(_TaskProxy):
         2026-10-19)."""
 
         if send_switch_attack and _returns_to_blackbird_string(current_char, switch_to):
+            tick = time.time()
             self.click(action_name="switch_landed_click")
-            self.sleep(self.A5_RETURN_ATTACK_INTERVAL)
+            self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (time.time() - tick)))
             self.click(action_name="switch_landed_click")
 
     def lw_retarget_interrupt(self) -> bool:

@@ -269,7 +269,7 @@ class TestCoaxisParticipants(unittest.TestCase):
         self.assertEqual(
             combat_task.click.call_args_list, [mock.call(action_name="switch_landed_click")] * 2
         )
-        combat_task.sleep.assert_called_once_with(0.1)
+        self.assertAlmostEqual(combat_task.sleep.call_args.args[0], 0.1, delta=0.01)
         combat_task.click.reset_mock()
         combat_task.lw_switch_landed(zankou, blackbird, send_switch_attack=False)
         combat_task.lw_switch_landed(requiem, blackbird)
@@ -674,6 +674,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
             self.assertEqual(len(taps), 4)
             for earlier, later in zip(taps, taps[1:]):
                 self.assertAlmostEqual(later - earlier, 0.1, delta=0.021)
+            if stage == blackbird_coaxis.STAGE_SECOND:  # the two A3 normals after the heavy
+                a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
+                self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
     def test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals(self):
         # The string went on from the last stint: A5 lands during the A1-A3 normals.

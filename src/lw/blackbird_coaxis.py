@@ -426,8 +426,9 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                 normals.hit()
             elif kind == "a3_tap":
                 # Also before a due Q2 (user: 0.1s more for the A3 damage).
+                tick = char.now()
                 normals.hit()
-                char.sleep(value)
+                sleep_to_beat(char, tick, value)
                 if last_sound_dodge_time(char) != dodge_at:
                     return False, tail_stage
                 normals.hit()
