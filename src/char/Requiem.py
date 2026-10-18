@@ -555,11 +555,12 @@ class Requiem(RequiemActionsMixin, MainDps):
         start = time.time()
         n = 0
         while True:
+            tick = time.time()  # [lw] 0.1s beat from this normal's start
             self.normal_attack()
             n += 1
             if time.time() - start >= duration:
                 break
-            self.sleep(self.FREE_SKILL_ATTACK_INTERVAL)
+            self.sleep(max(0.0, self.FREE_SKILL_ATTACK_INTERVAL - (time.time() - tick)))  # [lw]
         self.logger.info(f"requiem pre-skill engage: {n} normal attack(s) over {duration:.2f}s")
 
     def _jump_task(self):

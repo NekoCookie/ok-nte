@@ -15,6 +15,7 @@ from src.lw.coaxis import (
     coordinated_axis_partner,
     finish_axis_turn,
     partner_switch_in_ready,
+    sleep_to_beat,
 )
 
 if TYPE_CHECKING:
@@ -132,12 +133,11 @@ def _run_combat_normal_attacks(
 ) -> bool:
     deadline = char.now() + duration
     while char.now() < deadline:
+        tick = char.now()
         if stop_when is not None and stop_when():
             return True
         char.normal_attack()
-        remaining = deadline - char.now()
-        if remaining > 0:
-            char.sleep(min(interval, remaining))
+        sleep_to_beat(char, tick, interval, deadline)
     return bool(stop_when is not None and stop_when())
 
 
@@ -599,6 +599,7 @@ def _run_normal_attacks_until_sound_dodge(
     gold_skill_attempt: _GoldSkillAttempt,
 ) -> tuple[bool, bool, float, object | None]:
     while char.now() < deadline:
+        tick = char.now()
         if _try_zankou_gold_skill_interrupt(
             char,
             context,
@@ -621,9 +622,8 @@ def _run_normal_attacks_until_sound_dodge(
             deadline,
         ):
             return False, True, dodge_at, None
-        remaining = deadline - char.now()
-        if remaining > 0:
-            char.sleep(min(interval, remaining))
+        if deadline - char.now() > 0:
+            sleep_to_beat(char, tick, interval, deadline)
             dodged, dodge_at, dodge_outcome = _sound_dodge_since(char, dodge_at)
             if dodged:
                 return True, False, dodge_at, dodge_outcome
@@ -686,6 +686,7 @@ def _run_zankou_dodge_recovery(
         restart = False
 
         for attack_index in range(2):
+            tick = char.now()
             char.normal_attack()
             dodged, dodge_at, next_outcome = _sound_dodge_since(char, dodge_at)
             if dodged:
@@ -693,7 +694,7 @@ def _run_zankou_dodge_recovery(
                 restart = True
                 break
             if attack_index == 0:
-                char.sleep(COAXIS_NORMAL_ATTACK_INTERVAL)
+                sleep_to_beat(char, tick)
                 dodged, dodge_at, next_outcome = _sound_dodge_since(char, dodge_at)
                 if dodged:
                     dodge_outcome = next_outcome
@@ -931,8 +932,9 @@ def _finish_zankou_axis(
         if not waited and callable(log_info):
             log_info("zankou axis holds normal attacks while overlap partners are unavailable")
         waited = True
+        tick = char.now()
         char.normal_attack()
-        char.sleep(COAXIS_NORMAL_ATTACK_INTERVAL)
+        sleep_to_beat(char, tick)
 
     if not partner_switch_in_ready(partner):
         if callable(log_info):

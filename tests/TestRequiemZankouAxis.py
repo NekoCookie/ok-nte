@@ -1326,6 +1326,26 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
 
+    def test_zankou_normals_keep_a_0_1s_beat_from_the_last_ones_start(self):
+        # User 2026-10-19: with 0.3s of normals and 0.04s inputs he lands 3, not 2.
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_NORMAL_DURATION: 0.3}
+        )
+        zankou = FakeCombatChar(config_task)
+        tap = zankou.normal_attack
+
+        def slow_tap():
+            tap()
+            zankou.clock += 0.04
+
+        zankou.normal_attack = slow_tap
+        with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"):
+            perform_zankou_combat_axis(zankou, SimpleNamespace(), FakeCombatChar(config_task))
+        taps = [at for name, at in zankou.events if name == "tap"]
+        self.assertEqual(len(taps), 3)
+        for earlier, later in zip(taps, taps[1:]):
+            self.assertAlmostEqual(later - earlier, 0.1, delta=0.011)
+
     def waiting_blackbird_pair(self, dodge_times):
         from src.lw import blackbird_coaxis
         from src.lw.blackbird_sub_dps import BlackbirdSubDps

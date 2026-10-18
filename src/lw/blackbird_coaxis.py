@@ -40,6 +40,7 @@ from src.lw.coaxis import (
     combat_config_task,
     coordinated_axis_partners,
     finish_axis_turn,
+    sleep_to_beat,
 )
 from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
@@ -409,10 +410,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
             if kind == "attack":
                 deadline = char.now() + value
                 while char.now() < deadline:
-                    # User 2026-10-19: one normal every 0.1s from the last one's start; the
-                    # icon read (a fresh frame) and the input fit inside it. Sleeping 0.1s after
-                    # them made it 0.15-0.19s a normal (logs 2026-10-16/17).
-                    tick = char.now()
+                    tick = char.now()  # the icon read (a fresh frame) counts in the beat
                     if tail_stage is None and _lit_during_normals(char, icon):
                         char.logger.info(
                             f"blackbird enhanced skill lit after {normals.count} normals; "
@@ -421,8 +419,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                         pending, tail_stage = heavy_tail(char)
                         break
                     normals.hit()
-                    next_tick = min(tick + COAXIS_NORMAL_ATTACK_INTERVAL, deadline)
-                    char.sleep(max(0.0, next_tick - char.now()))
+                    sleep_to_beat(char, tick, deadline=deadline)
                     if last_sound_dodge_time(char) != dodge_at:
                         return False, tail_stage
             elif kind == "tap":

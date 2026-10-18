@@ -10,7 +10,7 @@ from src.combat.planner import (
     RoleProfile,
 )
 from src.combat.planner import Role as PlannerRole
-from src.lw.coaxis import coaxis_idle_allowed
+from src.lw.coaxis import coaxis_idle_allowed, sleep_to_beat
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.field_claim_ext import lw_preemptive_field_claim
 from src.lw.resource_support import ResourceSupportMixin
@@ -122,8 +122,9 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
             if self.should_yield_to_support():
                 self.logger.info("support ready while main dps idle attacking")
                 return
+            tick = self.now()
             self.normal_attack()
-            self.sleep(self.IDLE_ATTACK_INTERVAL)
+            sleep_to_beat(self, tick, self.IDLE_ATTACK_INTERVAL)
 
     def switch_next_char(self, post_action=None, free_intro=False):
         if self.should_stay_on_field():

@@ -15,6 +15,24 @@ COAXIS_IMPL_IDS = frozenset({REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID, BLACKBIRD
 COAXIS_NORMAL_ATTACK_INTERVAL = 0.1
 
 
+def sleep_to_beat(
+    char: "BaseChar",
+    tick: float,
+    interval: float = COAXIS_NORMAL_ATTACK_INTERVAL,
+    deadline: float | None = None,
+) -> None:
+    """User 2026-10-19: one normal every ``interval`` from the last one's start (``tick``,
+    ``char.now()`` clock); the input and any reads fit inside it. Sleeping the interval after
+    them made it 0.15-0.19s a normal (logs 2026-10-16/17)."""
+
+    target = tick + interval
+    if deadline is not None:
+        target = min(target, deadline)
+    wait = target - char.now()
+    if wait > 0:
+        char.sleep(wait)
+
+
 def combat_config_task(char: "BaseChar"):
     task = getattr(char, "task", None)
     get_task_by_class = getattr(task, "get_task_by_class", None)

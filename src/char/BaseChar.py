@@ -1016,6 +1016,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
         """
         start = time.time()
         while time.time() - start < duration:
+            tick = time.time()  # [lw] 节拍从这一下开始算, 读图和按键都算在 interval 里
             if click_skill_if_ready_and_return:  # [lw] 读技能前先确认当前角色仍有效
                 if not self._current_char_still_self() or not self.task.is_in_team():
                     return
@@ -1025,7 +1026,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
             #     return
             if not self.fill_idle_attack(interval=interval):  # [lw] 统一处理切人/动画/队伍守卫
                 return
-            self.sleep(interval)
+            self.sleep(max(0.0, interval - (time.time() - tick)))  # [lw]
         self.sleep(after_sleep)
 
     def continues_click(self, key, duration, interval=0.1):
