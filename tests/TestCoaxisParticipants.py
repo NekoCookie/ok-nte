@@ -257,6 +257,22 @@ class TestCoaxisParticipants(unittest.TestCase):
         blackbird.a3_left_at = _Clock.now - 3.0
         self.assertIsNone(combat_task.lw_switch_attack_interval(zankou, blackbird))
 
+    def test_a_detected_return_to_her_queued_string_attacks_at_once(self):
+        # Logs 2026-10-18: she stood 0.23-0.41s without a normal after the detected switch.
+        team = blackbird_team()
+        combat_task = BaseCombatTask.__new__(BaseCombatTask)
+        combat_task.click = mock.Mock()
+        blackbird, zankou, requiem = team.blackbird, team.zankou, team.requiem
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        combat_task.lw_switch_landed(zankou, blackbird)
+        combat_task.click.assert_called_once_with(action_name="switch_landed_click")
+        combat_task.click.reset_mock()
+        combat_task.lw_switch_landed(zankou, blackbird, send_switch_attack=False)
+        combat_task.lw_switch_landed(requiem, blackbird)
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+        combat_task.lw_switch_landed(zankou, blackbird)
+        combat_task.click.assert_not_called()
+
     def test_out_of_the_q1_stint_normals_go_with_the_switch_key_until_it_shows(self):
         # User 2026-10-18: one normal did not always trigger A3; keep normals with the switch
         # key until the switch is under way, then stop so none lands on Zankou.

@@ -599,6 +599,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-65 | 安魂曲真技能后锁 3.2 秒, 期间残虹带头合轴 | 用户 2026-10-18: 游戏机制, 真技能后一段时间切不回安魂曲(日志: 2.3 秒内往回切 13 次用时 0.3-3.3 秒, 多在真技能后 3.1-3.3 秒切上; 3.9 秒后 13 次均 0.2-0.4 秒)。锁定期间: 安魂曲不可切入(不论"真技能后固定切人位置"); 开黯星路线暂缓(黑羽普通E 照常放, 用户: 环合满着, 冷却早转好)(严格路线指向不可切目标会被当死亡目标作废); 黯星轮的切人限制放开; 普通状态黑羽可上场打残虹合轴时长的普攻, 与残虹轮流合轴, 辅助照常出场; 解锁后黑羽环合满着上场即切安魂曲开黯星 | `src/char/Requiem.py`; `src/lw/blackbird_sub_dps.py`; `src/lw/blackbird_coaxis.py` `plain_overlap_stint`; `tests/TestCoaxisParticipants.py`, `tests/TestRequiemSkill.py` |
 | CA-66 | 严格声明切人也只对相邻颜色算环合入场 | 用户 2026-10-18: 只有相邻颜色才环合(残虹红/黑羽蓝不会)。RU 的其他切人决定都经 finalize 用 `lw_switch_target_has_intro` 纠正, 唯独严格声明(黑羽 A4 待 A5 等)直接沿用"环合满", 日志 19 次残虹->黑羽被标成环合入场, 黑羽因此静默等 1.3 秒(CA-51 的根因)。严格声明决定同样纠正 has_intro, 但不因不是环合目标而让位 | `src/combat/planner/core.py`; `tests/TestCoaxisParticipants.py` |
 | CA-67 | 强化E没亮的一段之后从 A1 起 | 实机 04:16: CA-58 后重击段的下一阶段固定为 A3_QUEUED, 强化E没亮(没有重击, 也没补 A3)时仍留在 A3_QUEUED, 下次回场又被判"A3 接着打"再白等 2 秒, 轮数不涨, Q2 拖到站场时间才放。强化E没放出时下一段改为 A1 起(与 CA-58 前一致) | `src/lw/blackbird_coaxis.py` `_run_inputs`; `tests/TestCoaxisParticipants.py` |
+| CA-68 | 残虹切回待打黑羽, 确认切人当刻补一下普攻 | 10-18 日志 91 次残虹 -> 黑羽(A4 待 A5 / A3 接着打): 确认切人那一帧退出切人循环不点普攻, 战斗主循环重新截图刷新角色约 0.14 秒、黑羽动作开始约 0.06 秒, 她上场后 0.23-0.41 秒(中位)没有普攻。确认切人时立即补一下 | `src/combat/BaseCombatTask.py` 切人确认处一行 `[lw]`; `src/lw/combat_ext.py` `lw_switch_landed`; `tests/TestCoaxisParticipants.py` |
 
 ## 完成门禁
 

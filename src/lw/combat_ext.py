@@ -43,6 +43,17 @@ def _portrait_unreliable(char) -> bool:
     return callable(check) and check() is True
 
 
+def _returns_to_blackbird_string(current_char, switch_to) -> bool:
+    """Back from Zankou's overlap to Blackbird whose A4 is queued or A3 string still goes."""
+
+    from src.lw import blackbird_coaxis
+    from src.lw.zankou_main_dps import ZankouMainDps
+
+    return isinstance(current_char, ZankouMainDps) and (
+        blackbird_coaxis.a5_stint_pending(switch_to) or blackbird_coaxis.a3_continues(switch_to)
+    )
+
+
 def _state_redraws_portrait(char) -> bool:
     """The character's current state (e.g. Blackbird's Witch form) redraws its portrait."""
 
@@ -1024,21 +1035,23 @@ class CombatExtMixin(_TaskProxy):
         (the health bar changed); later normals would land on the incoming partner.
         """
 
-        from src.lw import blackbird_coaxis
-        from src.lw.zankou_main_dps import ZankouMainDps
-
         if getattr(current_char, "q1_switch_out_pending", False) is True:
             if getattr(self, "_lw_switch_in_progress", False):
                 return None
             return self.A5_RETURN_ATTACK_INTERVAL
-        if isinstance(current_char, ZankouMainDps) and (
-            blackbird_coaxis.a5_stint_pending(switch_to)
-            or blackbird_coaxis.a3_continues(switch_to)
-        ):
+        if _returns_to_blackbird_string(current_char, switch_to):
             return self.A5_RETURN_ATTACK_INTERVAL
         if not self.lw_switch_attack_allowed(switch_to):
             return None
         return self.SWITCH_ATTACK_INTERVAL
+
+    def lw_switch_landed(self, current_char, switch_to, send_switch_attack=True) -> None:
+        """Logs 2026-10-18 (91 returns): she stood on field 0.23-0.41s without a normal
+        between the detected switch and her stint's first one (the combat loop refreshes the
+        frame and the chars first); the normal goes in at once instead."""
+
+        if send_switch_attack and _returns_to_blackbird_string(current_char, switch_to):
+            self.click(action_name="switch_landed_click")
 
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""

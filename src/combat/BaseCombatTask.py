@@ -563,6 +563,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 if detected_reason:
                     logger.info(f"{log_prefix} detected by {detected_reason}")
                     self.lw_switch_diag_detected(diag, frame, detected_reason)  # [lw]
+                    self.lw_switch_landed(current_char, switch_to, send_switch_attack)  # [lw]
                     self._set_current_char(current_char, switch_to, has_intro)
                     break
 
