@@ -281,6 +281,12 @@ class CombatCheck(BaseNTETask):
             self.combat_detect_state.reset()
             return self._set_in_combat("boss")
         elif self._boss_fight:
+            # [lw] 与普通敌人同样的容错: Boss 等级一帧没识别到先进"不确定"期(默认 0.5 秒),
+            # 照常战斗, 期间重新看到 Boss 即恢复, 超时才重新锁敌(实机 10-19 02:02 一帧就卡 3 秒)。
+            boss_missing = CombatDetectResult(False, "boss_missing")  # [lw]
+            phase = self._update_combat_detect_state(boss_missing)  # [lw]
+            if phase is not CombatDetectPhase.VERIFY_TARGET:  # [lw]
+                return self.scene.set_in_combat()  # [lw]
             return self._recover_or_end_combat()
 
         if self.combat_end_condition is not None and self.combat_end_condition():
