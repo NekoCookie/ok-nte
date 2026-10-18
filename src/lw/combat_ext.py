@@ -1048,9 +1048,12 @@ class CombatExtMixin(_TaskProxy):
     def lw_switch_landed(self, current_char, switch_to, send_switch_attack=True) -> None:
         """Logs 2026-10-18 (91 returns): she stood on field 0.23-0.41s without a normal
         between the detected switch and her stint's first one (the combat loop refreshes the
-        frame and the chars first); the normal goes in at once instead."""
+        frame and the chars first); two normals go in at once instead, 0.1s apart (user
+        2026-10-19)."""
 
         if send_switch_attack and _returns_to_blackbird_string(current_char, switch_to):
+            self.click(action_name="switch_landed_click")
+            self.sleep(self.A5_RETURN_ATTACK_INTERVAL)
             self.click(action_name="switch_landed_click")
 
     def lw_retarget_interrupt(self) -> bool:

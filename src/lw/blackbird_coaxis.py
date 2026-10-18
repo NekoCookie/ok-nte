@@ -167,8 +167,8 @@ STAGE_OPENED = -1
 STAGE_FIRST = 0
 STAGE_SECOND = 1
 STAGE_A3_QUEUED = 2
-# User: the A3 normal goes 0.1s after the heavy is released.
-A3_TAP_DELAY = 0.1
+# User 2026-10-19: two normals queue A3, right as the heavy is released and 0.1s later.
+A3_TAP_INTERVAL = 0.1
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
 # logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
 A3_RETURN_ALLOWANCE = 0.35
@@ -348,7 +348,7 @@ def heavy_tail(char) -> tuple[list[tuple[str, float]], int]:
         ("skill", 0.0),
         ("wait", seconds(char, SKILL_HEAVY)),
         ("heavy", seconds(char, HEAVY)),
-        ("a3_tap", A3_TAP_DELAY),
+        ("a3_tap", A3_TAP_INTERVAL),
     ], STAGE_A3_QUEUED
 
 
@@ -424,11 +424,12 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                 normals.hit()
             elif kind == "a3_tap":
                 # Also before a due Q2 (user: 0.1s more for the A3 damage).
+                normals.hit()
                 char.sleep(value)
                 if last_sound_dodge_time(char) != dodge_at:
                     return False, tail_stage
                 normals.hit()
-                char.logger.info("blackbird A3 queued after the heavy")
+                char.logger.info("blackbird A3 queued after the heavy (2 normals)")
             elif kind == "skill":
                 result = _cast_enhanced_skill(char, dodge_at, normals, icon)
                 if result == SKILL_DODGED:
@@ -442,7 +443,6 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                     dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
                     if dodged:
                         return False, tail_stage
-                normals.capture("heavy_end")
                 # Only reached after a cast enhanced E: one enhanced E -> heavy round.
                 char.witch_heavy_rounds = getattr(char, "witch_heavy_rounds", 0) + 1
                 char.logger.info(

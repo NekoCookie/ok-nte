@@ -262,10 +262,14 @@ class TestCoaxisParticipants(unittest.TestCase):
         team = blackbird_team()
         combat_task = BaseCombatTask.__new__(BaseCombatTask)
         combat_task.click = mock.Mock()
+        combat_task.sleep = mock.Mock()
         blackbird, zankou, requiem = team.blackbird, team.zankou, team.requiem
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
         combat_task.lw_switch_landed(zankou, blackbird)
-        combat_task.click.assert_called_once_with(action_name="switch_landed_click")
+        self.assertEqual(
+            combat_task.click.call_args_list, [mock.call(action_name="switch_landed_click")] * 2
+        )
+        combat_task.sleep.assert_called_once_with(0.1)
         combat_task.click.reset_mock()
         combat_task.lw_switch_landed(zankou, blackbird, send_switch_attack=False)
         combat_task.lw_switch_landed(requiem, blackbird)
@@ -567,7 +571,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
         second = self.run_stint(blackbird_coaxis.STAGE_SECOND)
-        self.assert_clicked_until_skill(second, ["gold_skill", "hold", "tap"])
+        self.assert_clicked_until_skill(second, ["gold_skill", "hold", "tap", "tap"])
         self.assertAlmostEqual([e[1] for e in second.events if e[0] == "gold_skill"][0], 0.3)
         self.assertEqual(second.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
@@ -639,9 +643,12 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # first lit read.
         char = self.attack_char(blackbird_coaxis.STAGE_SECOND, unlock_taps=6)
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        taps = self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
+        taps = self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
         self.assertAlmostEqual(skill_at, taps[5] + 0.3, delta=0.051)
+        # User 2026-10-19: two normals queue A3, as the heavy is released and 0.1s later.
+        a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
+        self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
     def test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals(self):
         # The string went on from the last stint: A5 lands during the A1-A3 normals.
@@ -649,14 +656,14 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char._lw_config()[blackbird_coaxis.A1_A4] = 1.0
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertTrue(coaxis_handoff_pending(char))
-        taps = self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
+        taps = self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
         self.assertAlmostEqual(skill_at, taps[0] + 0.3, delta=0.051)
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
     def test_an_early_lit_enhanced_skill_in_the_q1_stint_queues_a3(self):
         char = self.run_q1_stint(1.5, unlock_taps=3)
-        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
+        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         self.assertLess(char.clock, 3.15)  # left right after the heavy and the A3 normal
         self.assertEqual(char.witch_q1_tail_stage, blackbird_coaxis.STAGE_A3_QUEUED)
         self.assertEqual(
@@ -676,7 +683,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
         char.witch_q2_due = lambda: True
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
+        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
 
     def a3_return(self, stand_in, ring_entry=False):
         """She comes back to her A3 string after a stand-in of ``stand_in`` seconds."""
@@ -696,7 +703,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char = self.a3_return(window - 0.05)
         self.assertTrue(blackbird_coaxis.a3_continues(char))
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
+        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
     def test_a_missed_enhanced_e_restarts_the_string_at_a1(self):
@@ -763,7 +770,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # added 0.21-0.54s between E and the heavy.
         char = self.attack_char(blackbird_coaxis.STAGE_SECOND, presses_needed=2)
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap"])
+        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         skill_at = [e[1] for e in char.events if e[0] == "gold_skill"][0]
         hold_at = [e[1] for e in char.events if e[0] == "hold_start"][0]
         gap = blackbird_coaxis.seconds(char, blackbird_coaxis.SKILL_HEAVY)
