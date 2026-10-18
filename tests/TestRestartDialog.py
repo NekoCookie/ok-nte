@@ -25,6 +25,7 @@ def make_task(enabled=True, texts=()):
 
     task.skip_sleep_checks = skip_sleep_checks
     task.log_info = mock.MagicMock()
+    task.info_set = mock.MagicMock()
     return task
 
 
@@ -41,6 +42,7 @@ class TestRestartDialogEndsCombat(unittest.TestCase):
             with self.assertRaises(NotInCombatException):
                 task.lw_check_restart_dialog()
         task.log_info.assert_called_once()
+        self.assertEqual(task.info_set.call_args.args[0], "重新挑战弹窗")
 
     def test_the_end_of_combat_retarget_stops_at_the_dialog(self):
         # Live 2026-10-19: the dialog hides the team bar; the retarget ran out its 3s.

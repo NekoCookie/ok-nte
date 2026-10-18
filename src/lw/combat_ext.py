@@ -344,7 +344,10 @@ class CombatExtMixin(_TaskProxy):
         names = "".join(str(getattr(text, "name", "")) for text in texts)
         if not all(label in names for label in self.RESTART_DIALOG_TEXTS):
             return False
-        self.log_info("检测到重新挑战弹窗, 结束本场战斗")  # shows in the window's log line
+        # The window shows a task's info only while it runs, and the next combat's logs
+        # replace the "Log" line before it shows again: keep the end in its own line.
+        self.log_info("检测到重新挑战弹窗, 结束本场战斗")
+        self.info_set("重新挑战弹窗", f"{time.strftime('%H:%M:%S')} 结束了上一场战斗")
         return True
 
     # ---------- 切人确认 ----------
