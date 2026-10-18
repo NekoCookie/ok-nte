@@ -650,6 +650,31 @@ class TestBlackbirdOverlap(unittest.TestCase):
         a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
         self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
+    def test_normals_keep_a_0_1s_beat_from_the_last_ones_start(self):
+        # User 2026-10-19: the input and the icon read fit inside the 0.1s (they took 0.15-
+        # 0.19s a normal when the 0.1s sleep came after them).
+        for stage, unlock_taps in (
+            (blackbird_coaxis.STAGE_SECOND, 6),  # waiting for the enhanced E
+            (blackbird_coaxis.STAGE_FIRST, 99),  # the A1-A4 normals
+        ):
+            char = self.attack_char(stage, unlock_taps=unlock_taps)
+            tap, read = char.normal_attack, char.lw_skill_icon_ratio
+
+            def slow_tap(char=char, tap=tap):
+                tap()
+                char.clock += 0.03
+
+            def slow_read(char=char, read=read):
+                char.clock += 0.02
+                return read()
+
+            char.normal_attack, char.lw_skill_icon_ratio = slow_tap, slow_read
+            self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+            taps = [e[1] for e in char.events if e[0] == "tap"][:4]  # the A1-A4 stint is 0.4s
+            self.assertEqual(len(taps), 4)
+            for earlier, later in zip(taps, taps[1:]):
+                self.assertAlmostEqual(later - earlier, 0.1, delta=0.021)
+
     def test_an_early_lit_enhanced_skill_is_cast_during_the_plain_normals(self):
         # The string went on from the last stint: A5 lands during the A1-A3 normals.
         char = self.attack_char(blackbird_coaxis.STAGE_FIRST)

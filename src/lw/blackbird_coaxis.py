@@ -146,6 +146,8 @@ DESCRIPTIONS = {
 }
 
 SKILL_POLL_INTERVAL = 0.05
+# A normal this close to its 0.1s beat goes now rather than after one more icon read.
+BEAT_TOLERANCE = 0.005
 # White share of the skill box. Two in-game shots: locked 0%, lit 17.8%. RU's check counts
 # any white pixel, which flickers on switch-in; this threshold is between the two shots,
 # not a calibrated value.
@@ -407,6 +409,10 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
             if kind == "attack":
                 deadline = char.now() + value
                 while char.now() < deadline:
+                    # User 2026-10-19: one normal every 0.1s from the last one's start; the
+                    # icon read (a fresh frame) and the input fit inside it. Sleeping 0.1s after
+                    # them made it 0.15-0.19s a normal (logs 2026-10-16/17).
+                    tick = char.now()
                     if tail_stage is None and _lit_during_normals(char, icon):
                         char.logger.info(
                             f"blackbird enhanced skill lit after {normals.count} normals; "
@@ -415,9 +421,8 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                         pending, tail_stage = heavy_tail(char)
                         break
                     normals.hit()
-                    char.sleep(
-                        max(0.0, min(COAXIS_NORMAL_ATTACK_INTERVAL, deadline - char.now()))
-                    )
+                    next_tick = min(tick + COAXIS_NORMAL_ATTACK_INTERVAL, deadline)
+                    char.sleep(max(0.0, next_tick - char.now()))
                     if last_sound_dodge_time(char) != dodge_at:
                         return False, tail_stage
             elif kind == "tap":
@@ -524,10 +529,11 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
                 "skipping it and the heavy"
             )
             return SKILL_MISSED
-        if char.now() >= attack_after:
+        if char.now() >= attack_after - BEAT_TOLERANCE:
+            attack_after = char.now() + COAXIS_NORMAL_ATTACK_INTERVAL  # from this one's start
             normals.hit()
-            attack_after = char.now() + COAXIS_NORMAL_ATTACK_INTERVAL
-        char.sleep(SKILL_POLL_INTERVAL)
+        # Poll the icon in between without pushing the next normal past its beat.
+        char.sleep(max(0.0, min(SKILL_POLL_INTERVAL, attack_after - char.now())))
         if last_sound_dodge_time(char) != dodge_at:
             return SKILL_DODGED
     char.logger.info(
