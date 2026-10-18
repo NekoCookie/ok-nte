@@ -699,6 +699,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         combat_task = BaseCombatTask.__new__(BaseCombatTask)
         combat_task.check_team_changed_during_combat = mock.Mock()
         combat_task._lw_overlap_stint_depth = 1
+        combat_task._in_combat = False  # the restart dialog check is covered elsewhere
         combat_task.check_combat()
         combat_task.check_team_changed_during_combat.assert_not_called()
 

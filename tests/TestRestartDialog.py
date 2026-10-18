@@ -24,6 +24,7 @@ def make_task(enabled=True, texts=()):
         yield SimpleNamespace(all=False)
 
     task.skip_sleep_checks = skip_sleep_checks
+    task.log_info = mock.MagicMock()
     return task
 
 
@@ -33,6 +34,29 @@ class TestRestartDialogEndsCombat(unittest.TestCase):
         with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
             with self.assertRaises(NotInCombatException):
                 task.lw_check_restart_dialog()
+
+    def test_the_end_shows_in_the_window_log(self):
+        task = make_task(texts=("重新挑战", "退出挑战"))
+        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+            with self.assertRaises(NotInCombatException):
+                task.lw_check_restart_dialog()
+        task.log_info.assert_called_once()
+
+    def test_the_end_of_combat_retarget_stops_at_the_dialog(self):
+        # Live 2026-10-19: the dialog hides the team bar; the retarget ran out its 3s.
+        task = make_task(texts=("重新挑战", "退出挑战"))
+        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+            self.assertTrue(task.lw_retarget_interrupt())
+        self.assertFalse(make_task(texts=()).lw_retarget_interrupt())
+
+    def test_an_overlap_stint_still_watches_for_the_dialog(self):
+        task = make_task(texts=("重新挑战", "退出挑战"))
+        task._lw_overlap_stint_depth = 1
+        task.check_team_changed_during_combat = mock.MagicMock()
+        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+            with self.assertRaises(NotInCombatException):
+                task.check_combat()
+        task.check_team_changed_during_combat.assert_not_called()
 
     def test_one_button_alone_is_not_the_dialog(self):
         task = make_task(texts=("退出挑战",))

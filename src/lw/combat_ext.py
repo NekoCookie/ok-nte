@@ -316,16 +316,24 @@ class CombatExtMixin(_TaskProxy):
         return config.get(key, default) if key and hasattr(config, "get") else default
 
     def lw_check_restart_dialog(self) -> None:
-        """End the combat once the restart/quit dialog shows, every 0.5s when enabled."""
+        """End the combat once the restart/quit dialog shows, every 0.5s when enabled.
 
+        Also called where RU waits without a combat check (the switch loop off the team
+        screen, the end-of-combat retarget): the dialog hides the team bar, so those were
+        where it waited out their own 3-5s timeouts instead (live 2026-10-19)."""
+
+        if self.lw_restart_dialog_seen():
+            self.raise_not_in_combat("restart dialog seen; this combat ends here")
+
+    def lw_restart_dialog_seen(self) -> bool:
         if not self._in_combat or self._restart_dialog_checking:
-            return
+            return False
         now = time.time()
         if now - self._last_restart_dialog_check < self.RESTART_DIALOG_CHECK_INTERVAL:
-            return
+            return False
         self._last_restart_dialog_check = now
         if self._requiem_config_value("CONF_RESTART_DIALOG_ENDS_COMBAT", False) is not True:
-            return
+            return False
         self._restart_dialog_checking = True
         try:
             with self.skip_sleep_checks() as skip:
@@ -334,8 +342,10 @@ class CombatExtMixin(_TaskProxy):
         finally:
             self._restart_dialog_checking = False
         names = "".join(str(getattr(text, "name", "")) for text in texts)
-        if all(label in names for label in self.RESTART_DIALOG_TEXTS):
-            self.raise_not_in_combat("restart dialog seen; this combat ends here")
+        if not all(label in names for label in self.RESTART_DIALOG_TEXTS):
+            return False
+        self.log_info("检测到重新挑战弹窗, 结束本场战斗")  # shows in the window's log line
+        return True
 
     # ---------- 切人确认 ----------
 
@@ -1066,7 +1076,7 @@ class CombatExtMixin(_TaskProxy):
 
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""
-        return False
+        return self.lw_restart_dialog_seen()
 
     # ---------- 队伍快照 / 队伍变更检测 ----------
 

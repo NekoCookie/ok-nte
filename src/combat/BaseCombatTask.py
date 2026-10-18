@@ -532,6 +532,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                     info = f"{log_prefix} not in team {elapsed}s"
                     if elapsed > 5:
                         self.raise_not_in_combat(info)
+                    self.lw_check_restart_dialog()  # [lw] 弹窗会挡住队伍栏
 
                     if self.lw_switch_target_entered_during_revive_prompt(  # [lw]
                         current_char,
@@ -940,7 +941,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
     def check_combat(self):
         """检查当前是否处于战斗状态, 如果不是则抛出异常。"""
-        if self.lw_overlap_stint_active():  # [lw] 一段合轴打完前不做战斗检测
+        if self.lw_overlap_stint_active():  # [lw] 一段合轴打完前只看重新挑战弹窗
+            self.lw_check_restart_dialog()
             return
         self.check_team_changed_during_combat()  # [lw]
         self.lw_check_restart_dialog()  # [lw]
