@@ -365,6 +365,7 @@ class _NormalLog:
         self.last = None
         self.max_gap = 0.0
         self.max_call = 0.0
+        self.keep_string = False  # waiting for A5: normals skip the combat check
         task = getattr(char, "task", None)
         diag_start = getattr(task, "lw_stint_diag_start", None)
         self.diag = diag_start(char, label) if callable(diag_start) else None
@@ -380,7 +381,11 @@ class _NormalLog:
         if self.last is not None:
             self.max_gap = max(self.max_gap, before - self.last)
         self.capture(f"normal{self.count + 1}")
-        self.char.normal_attack()
+        string_attack = getattr(self.char, "lw_string_normal_attack", None)
+        if self.keep_string and callable(string_attack):
+            string_attack()
+        else:
+            self.char.normal_attack()
         self.last = self.char.now()
         self.max_call = max(self.max_call, self.last - before)
         self.count += 1
@@ -517,6 +522,7 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     skills_disabled = char.lw_skills_disabled_for_test()
     start = char.now()
     attack_after = start
+    normals.keep_string = True
     give_up_at = start + seconds(char, SKILL_UNLOCK_LIMIT)
     while skills_disabled or not icon.lit():
         if char.now() >= give_up_at:

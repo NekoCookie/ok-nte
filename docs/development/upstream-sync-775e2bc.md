@@ -604,6 +604,7 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 | CA-70 | 黑羽连点按"从上一下开始算 0.1 秒" | 用户 10-19。原来每下普攻按完(含读强化E图标、等新帧)再睡 0.1 秒, 10-16/17 未开诊断时实测 0.15-0.19 秒一下; 改为以上一下开始为基准, 读图和按键都算在 0.1 秒里; 等强化E那段每 0.05 秒读图, 也不再把下一下推过节拍 | `src/lw/blackbird_coaxis.py` `_run_inputs`/`_cast_enhanced_skill`; `tests/TestCoaxisParticipants.py` |
 | CA-71 | 所有角色的连点普攻都按"从上一下开始算"的节拍 | 用户 10-19: CA-70 只改了黑羽。新增 `sleep_to_beat`, 残虹普攻段/闪避恢复/等搭档、安魂曲合轴普攻、主C 空档普攻都改用它(残虹 0.3 秒普攻段稳定 3 下, 原来按键稍慢就只有 2 下); RU 的 `continues_normal_attack` 与安魂曲真技能前起手平A 同样扣除本下耗时 | `src/lw/coaxis.py` `sleep_to_beat`; `src/lw/requiem_zankou_axis.py`; `src/lw/combat_templates.py`; `src/lw/blackbird_coaxis.py`; `src/char/BaseChar.py` `continues_normal_attack` 两行 `[lw]`; `src/char/Requiem.py` `engage_before_skill` 两行 `[lw]`; `tests/TestRequiemZankouAxis.py` |
 | CA-72 | 重击后与回场确认时的两下普攻也按节拍 | 实机 10-19 01:58: CA-69 的两下是"按完再睡 0.1 秒", 重击结束到第二下实测 0.20 秒(两下间隔约 0.15 秒); 改为从第一下开始算 0.1 秒 | `src/lw/blackbird_coaxis.py` `_run_inputs`; `src/lw/combat_ext.py` `lw_switch_landed`; `tests/TestCoaxisParticipants.py` |
+| CA-73 | 黑羽等 A5 时普攻不做战斗检查 | 实机 10-19 02:02(敌人还在): 黑羽回场等强化E 时队伍栏与敌人短暂识别不到, 普攻前的战斗检查进入"重新锁定敌人"(最长 3 秒), 一下普攻卡 2.69 秒, 连招断。等强化E 这段(含重击后两下 A3)改用不做检查的普攻, 这段最长受"回场连点等强化E最长"限制, 结束后战斗循环照常检查 | `src/lw/blackbird_sub_dps.py` `lw_string_normal_attack`; `src/lw/blackbird_coaxis.py` `_NormalLog`/`_cast_enhanced_skill`; `tests/TestCoaxisParticipants.py` |
 
 ## 完成门禁
 

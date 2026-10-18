@@ -967,6 +967,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def lw_skill_on_cd(self) -> bool:
         return bool(self.task.has_cd("skill"))
 
+    def lw_string_normal_attack(self) -> None:
+        """A normal that keeps her string going while she waits for A5: no combat check first.
+
+        Live 2026-10-19 02:02 (enemy alive): the team bar and the enemy went unrecognised for
+        a moment, the combat check retargeted for up to 3s inside one normal (2.69s) and the
+        string broke. The stint ends within the enhanced E wait limit; the combat loop checks
+        the fight right after it."""
+
+        self.click()
+
     def lw_skill_icon_ratio(self) -> float:
         """White share of the skill box, 0 while it shows a cooldown number."""
 
