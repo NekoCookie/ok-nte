@@ -1119,6 +1119,43 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # after the heavy
         self.assertIsNone(team.blackbird.a4_partner())
 
+    def test_only_zankou_may_take_over_right_after_the_q1_stint(self):
+        # Live 10-19: Q2 -> E -> Q1 in one turn, then Sakiri's ultimate claim took the switch
+        # before her hand-off moved the stage on; A4 was lost.
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_OPENED)
+        team.blackbird.witch_q1_tail_stage = None  # the Q1 stint queued A4
+        self.assertTrue(round_allows_switch_in(team.zankou))
+        self.assertFalse(round_allows_switch_in(team.requiem))
+        self.assertFalse(round_allows_switch_in(team.sakiri))
+        # The enhanced E lit in the Q1 stint and was cast there: nothing is queued.
+        team.blackbird.witch_q1_tail_stage = blackbird_coaxis.STAGE_FIRST
+        self.assertIsNone(team.blackbird.a4_partner())
+
+    def test_a_ready_sakiri_ultimate_waits_for_the_a4_after_the_q1_stint(self):
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_OPENED)
+        blackbird, sakiri = team.blackbird, team.sakiri
+        blackbird.witch_q1_tail_stage = None
+        sakiri.index, team.task.cds = 3, {}
+        for char in team.task.chars:
+            char.last_perform, char.last_switch_time = 0, -1
+        sakiri.team_has_main_dps = lambda: True
+        sakiri.lw_skills_disabled_for_test = lambda: False
+        sakiri.needs_resource_probe = lambda: False
+        sakiri.recently_used_resource = lambda: False
+        sakiri.skill_available = lambda: False
+        sakiri.ultimate_available = lambda: True
+        sakiri.ultimate_ready_now = lambda: True
+        sakiri._support_setting_enabled = lambda _key: True
+        for char in (team.requiem, team.zankou):
+            char.skill_available = lambda: False
+            char.ultimate_available = lambda check_color=True: False
+        blackbird.dark_star_step = lambda: Step.IDLE  # live: no round step held Sakiri back
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        self.assertIsNot(planner.decide_switch(blackbird).target, sakiri)
+        blackbird.witch_q1_tail_stage = blackbird_coaxis.STAGE_FIRST  # nothing queued
+        self.assertIs(planner.decide_switch(blackbird).target, sakiri)
+
     def test_queued_a4_claims_the_next_switch_after_one_partner(self):
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
         blackbird = team.blackbird

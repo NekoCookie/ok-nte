@@ -190,7 +190,12 @@ def renamed_values(saved) -> dict:
 def a5_stint_pending(char) -> bool:
     """She left with A4 queued and comes back for A5 -> enhanced E -> heavy."""
 
-    return getattr(char, "witch_axis_stage", None) == STAGE_SECOND
+    stage = getattr(char, "witch_axis_stage", None)
+    if stage == STAGE_OPENED:
+        # The Q1 stint already queued A4; the stage only moves on at her hand-off, and a
+        # switch decided before it (live 10-19: Sakiri's ultimate claim) broke the string.
+        return stage_after_q1(char) == STAGE_SECOND
+    return stage == STAGE_SECOND
 
 
 def a3_return_window(char) -> float:
