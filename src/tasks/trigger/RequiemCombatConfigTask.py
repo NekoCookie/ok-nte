@@ -230,7 +230,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
 
     # 角色配置的唯一默认值来源: 任务界面默认值, 以及实战/合轴/声音闪避读不到配置时的兜底都读这里。
     DEFAULT_CONFIG = {
-        # 默认值 = longwei 本机实际生效的配置(2026-09-29 同步)。别的机器哪怕微调, 也从这套起,
+        # 默认值 = longwei 本机实际生效的配置(2026-09-29 同步, 合轴相关 2026-10-19 再同步)。别的机器哪怕微调, 也从这套起,
         # 而不是最初那套(如光速4a跳A时机1470根本触发不了)。
         # 顶层分区(折叠), 顺序即界面顺序
         CONF_SECTION_GENERAL: False,
@@ -251,8 +251,8 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_SUPPORT_SKILL_SWITCH: True,
         CONF_SUPPORT_SKILL_PREEMPTION: False,
         CONF_SUPPORT_ULTIMATE_PREEMPTION: True,
-        # [lw] Existing participants stay enabled; Blackbird is opt-in.
-        CONF_COAXIS_REQUIEM_ENABLE: True,
+        # [lw] Owner's tested axis: Zankou + Blackbird, Requiem left out.
+        CONF_COAXIS_REQUIEM_ENABLE: False,
         CONF_COAXIS_ZANKOU_ENABLE: True,
         **blackbird_coaxis.DEFAULTS,
         CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT: True,
@@ -260,15 +260,15 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_COAXIS_TRIGGER_KEY: "8",
         CONF_COAXIS_REQUIEM_SWITCH_KEY: "1",
         CONF_COAXIS_ZANKOU_SWITCH_KEY: "2",
-        CONF_COAXIS_REQUIEM_DURATION: 2.0,
+        CONF_COAXIS_REQUIEM_DURATION: 1.1,
         CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION: 1.0,
         CONF_COAXIS_ZANKOU_SWITCH_DELAY: 0.3,
         CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: 1.3,
-        CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: True,
+        CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: False,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True,
-        CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: False,
-        CONF_COAXIS_ZANKOU_HOLD_DURATION: 1.0,
-        CONF_COAXIS_ZANKOU_NORMAL_DURATION: 0.6,
+        CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: True,
+        CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.85,
+        CONF_COAXIS_ZANKOU_NORMAL_DURATION: 0.25,
         CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: 0.6,
         CONF_ORDINARY_DODGE_WAIT: 0.6,
         CONF_REQUIEM_ORDINARY_DODGE_WAIT: 0.6,
@@ -305,7 +305,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_MANUAL_KEY_TRIGGERS: False,
         CONF_DODGE_TEST: False,
         CONF_DISABLE_SKILLS: False,
-        CONF_RESTART_DIALOG_ENDS_COMBAT: False,
+        CONF_RESTART_DIALOG_ENDS_COMBAT: True,
         CONF_SWITCH_DIAG: False,
         CONF_DODGE_TEST_KEY: "7",
         CONF_FREE_BREAK_TEST_KEY: "8",

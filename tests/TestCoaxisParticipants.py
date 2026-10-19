@@ -41,6 +41,7 @@ from tests.TestCombatPlanner import FakeChar, FakeTask
 from tests.TestRequiemSkill import FakeClock, make_requiem
 from tests.TestRequiemZankouAxis import FakeCombatChar, make_combat_pair, make_config_task
 
+UNLOCK_LIMIT = blackbird_coaxis.DEFAULTS[blackbird_coaxis.SKILL_UNLOCK_LIMIT]
 KEYS = (Conf.CONF_COAXIS_REQUIEM_ENABLE, Conf.CONF_COAXIS_ZANKOU_ENABLE,
         Conf.CONF_COAXIS_BLACKBIRD_ENABLE)
 IDS = (REQUIEM_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID, BLACKBIRD_SUB_DPS_IMPL_ID)
@@ -62,7 +63,8 @@ def configured_team(enabled=(True, True, True)):
 
 def blackbird_team(enabled=True):
     team = _team()
-    config = dict(zip(KEYS, (True, True, enabled)))
+    # The Q1Q2E turn; tests of the witch turn set the mode themselves.
+    config = {**dict(zip(KEYS, (True, True, enabled))), MODE: MODE_ZANKOU_OPENING}
     team.task.get_task_by_class = lambda _: SimpleNamespace(config=config)
     team.blackbird._lw_config = lambda: config
     for i, char in enumerate((team.requiem, team.zankou, team.blackbird)):
@@ -561,11 +563,11 @@ class TestBlackbirdOverlap(unittest.TestCase):
         return char
 
     def test_q1_attacks_through_a3_and_returns_for_a5(self):
-        # Cutscene over 1.5s after the Q1 press: attack until 4.65s to queue A4, then leave.
+        # Cutscene over 1.5s after the Q1 press: attack until the Q1-A4 time to queue A4.
         q1 = self.run_q1_stint(1.5)
         self.assertEqual(set(self.inputs(q1)), {"tap"})
         self.assertGreater(len(self.inputs(q1)), 1)
-        self.assertAlmostEqual(q1.clock, 3.15)
+        self.assertAlmostEqual(q1.clock, blackbird_coaxis.DEFAULTS[blackbird_coaxis.Q1_A4] - 1.5)
         opened = self.run_stint(blackbird_coaxis.STAGE_OPENED)
         self.assertEqual(self.inputs(opened), [])
         self.assertEqual(opened.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
@@ -628,6 +630,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
         blackbird.lw_skill_icon_ratio = lambda: 0.0
         team.task.add_freeze_duration = mock.Mock()
         blackbird.witch_q1_pending = True
+        # Longer than the cutscene + 2.6s, so the freeze record is not cut short.
+        blackbird._lw_config()[blackbird_coaxis.Q1_A4] = 4.65
         q1_pressed = _Clock.now
         _Clock.now += 1.5  # cutscene
         duration = blackbird._wait_ultimate_unfreeze(q1_pressed)
@@ -810,7 +814,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assertTrue(coaxis_handoff_pending(char))
         self.assert_clicked_until_skill(char, [])  # no E or heavy
-        self.assertAlmostEqual(char.clock, 2.8, delta=0.06)
+        self.assertAlmostEqual(char.clock, UNLOCK_LIMIT, delta=0.06)
 
     def test_a_switch_in_flash_of_the_icon_is_not_pressed(self):
         # Logs: back from Zankou the icon flashes lit 0.09-0.36s after the switch while the
@@ -864,7 +868,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         char.lw_skills_disabled_for_test = lambda: True
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
         self.assert_clicked_until_skill(char, [])  # no enhanced E, so no heavy
-        self.assertAlmostEqual(char.clock, 2.8, delta=0.06)
+        self.assertAlmostEqual(char.clock, UNLOCK_LIMIT, delta=0.06)
 
     def test_dodge_during_charge_releases_input_and_restarts_the_string(self):
         char = self.attack_char(blackbird_coaxis.STAGE_SECOND, dodge_times=(1.3,)
@@ -894,7 +898,11 @@ class TestBlackbirdOverlap(unittest.TestCase):
         """Blackbird on field with overlap on, in a Witch form or about to open one."""
 
         team = blackbird_team()
-        team.blackbird._lw_config()[MODE] = MODE_ZANKOU_OPENING_WITCH
+        team.blackbird._lw_config().update({
+            MODE: MODE_ZANKOU_OPENING_WITCH,
+            # Q2 rules below are written for a 4s lead and two rounds.
+            blackbird_coaxis.WITCH_Q2_LEAD: 4.0, blackbird_coaxis.WITCH_Q2_ROUNDS: 2,
+        })
         team.zankou.lw_stored_flame = True
         team.blackbird.opening_turn_complete = True
         team.blackbird.dark_star_opened = True
@@ -1002,7 +1010,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIsNone(team.blackbird.witch_axis_stage)
 
     def test_q2_goes_after_the_configured_enhanced_e_heavy_rounds(self):
-        # User rule: by default Q2 goes out once the second enhanced E -> heavy is done.
+        # Set to two rounds: Q2 goes out once the second enhanced E -> heavy is done.
         team, casts = self.witch_team()
         team.state["main_ult"] = False
         blackbird = team.blackbird
@@ -1523,7 +1531,8 @@ class TestCoaxisConfigMigration(unittest.TestCase):
                 task.load_config()
             self.assertFalse(task.config[KEYS[0]])
             self.assertFalse(task.config[KEYS[1]])
-            self.assertFalse(task.config[KEYS[2]])
+            # Blackbird was never under the old switch and keeps its default.
+            self.assertEqual(task.config[KEYS[2]], Conf.DEFAULT_CONFIG[KEYS[2]])
 
 
 if __name__ == "__main__":

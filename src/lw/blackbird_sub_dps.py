@@ -71,10 +71,10 @@ GROUP = "黑羽副C与黯星协作"
 # 黑羽副C配置的唯一默认值来源: 界面默认值和读不到配置时的兜底都读这里。
 DEFAULTS = {
     GROUP: False,
-    MODE: MODE_ZANKOU_OPENING,
+    MODE: MODE_ZANKOU_OPENING_WITCH,
     DARK_STAR_HOLD: 10.0,
     ROUND_SETUP: 12.0,
-    SAKIRI_CHARGE: 8.0,
+    SAKIRI_CHARGE: 3.0,
     ZANKOU_FLAME: True,
     WITCH_FIELD_LIMIT: 5.0,
 }

@@ -499,7 +499,10 @@ class CombatDodgeOutcomeTests(unittest.TestCase):
 
     def test_requiem_ordinary_dodge_resumes_plain_normals_during_coaxis(self):
         config_task = SimpleNamespace(
-            config={RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE: True},
+            config={
+                RequiemCombatConfigTask.CONF_COAXIS_REQUIEM_ENABLE: True,
+                RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE: True,
+            },
             CONF_COAXIS_ZANKOU_ENABLE=RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_ENABLE,
         )
         requiem = Requiem.__new__(Requiem)

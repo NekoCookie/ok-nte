@@ -80,28 +80,26 @@ GROUPS = {
 }
 DEFAULTS = {
     **{group: False for group in GROUPS},
-    ENABLE: False,
+    # Values below are the owner's in-game tuned settings (2026-10-19).
+    ENABLE: True,
     INTRO_DURATION: 1.3,
-    # Kept equal to the former 0.78s wait + 2.0s of normals; a guard, not a game value.
-    SKILL_UNLOCK_LIMIT: 2.8,
-    # RU Blackbird's ULT_RETURN_LEAD_TIME.
-    WITCH_Q2_LEAD: 4.0,
-    # User choice: Q2 goes out once the second enhanced E -> heavy is done.
-    WITCH_Q2_ROUNDS: 2,
+    # A guard, not a game value.
+    SKILL_UNLOCK_LIMIT: 2.0,
+    WITCH_Q2_LEAD: 2.0,
+    # User choice: Q2 goes out once the third enhanced E -> heavy is done.
+    WITCH_Q2_ROUNDS: 3,
     HOLD_TEAM_ULTIMATES: False,
-    # Derived from the workshop community script's sleeps, not measured in game.
-    Q1_A4: 4.65,
-    A1_A4: 1.18,
-    SKILL_HEAVY: 0.25,
-    HEAVY: 0.8,
+    Q1_A4: 3.5,
+    A1_A4: 0.93,
+    SKILL_HEAVY: 0.3,
+    HEAVY: 0.9,
 }
-_UNCALIBRATED = "未经实机标定"
 DESCRIPTIONS = {
     GROUP_SETTINGS: (
         "黑羽参与合轴开关, 环合入场静默等待, 回场连点等强化E最长, "
         "魔女Q2提前量, 几轮强化E重击后放Q2, 队友不放大招测试开关"
     ),
-    GROUP_TIMING: "黑羽开大后分段动作时序(按b站视频打法), " + _UNCALIBRATED,
+    GROUP_TIMING: "黑羽开大后分段动作时序(按b站视频打法), 默认值为实机调好的设置",
     ENABLE: (
         "仅在黑羽魔女形态(开大后)里分段合轴, 每段排好后续攻击就交还调度: "
         "Q1后连点打出A3并预输入A4离场, 下次连点(A5)到强化E亮起->强化E->重击离场, "
@@ -115,12 +113,12 @@ DESCRIPTIONS = {
     ),
     WITCH_Q2_LEAD: (
         "合轴时魔女形态按15秒站场计(沿用RU, 未实测), 黑羽累计站场到 15-该值 秒时放Q2收尾; "
-        "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认4秒沿用RU; "
+        "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认2秒(RU为4秒); "
         "累计只算黑羽在场出手的时间, 不含Q1演出和段后切人耗时, "
         "但含Q1演出后RU记为时停的约2.6秒; 与下方轮数谁先到按谁"
     ),
     WITCH_Q2_ROUNDS: (
-        "魔女形态里打完这么多轮强化E->重击后, 黑羽下次上场就放Q2收尾; 默认2=打完第二轮就放; "
+        "魔女形态里打完这么多轮强化E->重击后, 黑羽下次上场就放Q2收尾; 默认3=打完第三轮就放; "
         "与上方提前量谁先到按谁(提前量当保底, 防魔女形态先结束); 0=不按轮数, 只按提前量"
     ),
     HOLD_TEAM_ULTIMATES: (
@@ -130,21 +128,20 @@ DESCRIPTIONS = {
     SKILL_UNLOCK_LIMIT: (
         "强化E要打满A5才解锁, 重击只接在强化E之后; 回场按0.1秒连点普攻并盯强化E图标, "
         "亮了立即按; 连点这么久仍未亮则这段不放强化E也不接重击, 直接离场; "
-        "2.8秒是程序保护上限, 不是游戏数值"
+        "默认2秒, 是程序保护上限, 不是游戏数值"
     ),
     Q1_A4: (
         "从按下Q1起连点普攻到这个时间离场: Q1跳过A1A2, 打出A3并在A3将结束时预输入A4; "
         "太长会打出A4, 太短A4没输入上; Q1演出约3.3秒才结束, 设得更短也至少点1下; "
-        "默认4.65秒由社区原稿Q1后4.4秒+0.25秒推导, "
-        + _UNCALIBRATED
+        "默认3.5秒为实机调好的值"
     ),
     A1_A4: (
         "重击之后的上场: 按从A1起连点打完A3并预输入A4的时长, 之后离场; "
         "段数接着上次时强化E会在这段里提前亮, 亮了就当场强化E->重击; "
-        "默认1.18秒由社区原稿A1-A3的0.93秒+0.25秒推导, " + _UNCALIBRATED
+        "默认0.93秒为实机调好的值"
     ),
-    SKILL_HEAVY: "强化E到开始长按重击的间隔; 默认0.25秒沿用社区原稿, " + _UNCALIBRATED,
-    HEAVY: "长按重击时长, 松开后离场, 0=跳过重击; 默认0.8秒沿用社区原稿, " + _UNCALIBRATED,
+    SKILL_HEAVY: "强化E到开始长按重击的间隔; 默认0.3秒为实机调好的值",
+    HEAVY: "长按重击时长, 松开后离场, 0=跳过重击; 默认0.9秒为实机调好的值",
 }
 
 SKILL_POLL_INTERVAL = 0.05

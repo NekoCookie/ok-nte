@@ -619,3 +619,4 @@ b站版连点到按 Q1 起 4.65 秒(打出 A3 并预输入 A4)离场, 下次 A5 
 - 聚焦测试、全量测试、语法检查及 `git diff --check` 均通过。
 - 真实窗口验收行已记录为通过, 或附证据明确记录为阻塞。
 - 所有必要验收行完成验证前, 同步状态保持 `open`。
+| CA-78 | 角色自定义配置默认值改为用户本机调好的合轴设置 | 用户 10-19: "把现在的设置改成默认值"。界面折叠状态不算设置, 不改。安魂曲参与合轴 开→关, 黑羽参与合轴 关→开; 黑羽: 回场等强化E最长 2.8→2.0, 魔女Q2提前量 4→2, 几轮强化E重击放Q2 2→3, Q1到预输入A4 4.65→3.5, A1-A3并预输入A4 1.18→0.93, 强化E到重击 0.25→0.3, 重击长按 0.8→0.9, 打法 残虹黄E起手(Q1Q2E)→残虹黄E起手(E+魔女强化E), 早雾攒大招最长 8→3; 安魂曲普攻时长 2.0→1.1; 残虹: 强化E打断合轴 开→关, 黄E入场小怪也触发 关→开, 长按普攻 1.0→0.85, 普攻 0.6→0.25; 检测重新挑战弹窗结束战斗 关→开。依赖旧默认值的测试改为显式写配置 | `src/tasks/trigger/RequiemCombatConfigTask.py` `DEFAULT_CONFIG`; `src/lw/blackbird_coaxis.py` `DEFAULTS`; `src/lw/blackbird_sub_dps.py` `DEFAULTS`; `tests/TestCoaxisParticipants.py`, `tests/TestBlackbirdSubDps.py`, `tests/TestRequiemCombatConfigTask.py`, `tests/test_sound_dodge_confirmation.py` |

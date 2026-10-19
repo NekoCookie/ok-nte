@@ -87,7 +87,8 @@ def _make_blackbird(task=None, ult_ready=True, second_ult_ready=True, skill_read
     char.has_intro = False
     char._reset_dark_star_state()
     char.lw_skills_disabled_for_test = lambda: False
-    char._lw_config = lambda: None
+    # These tests cover the Q1Q2E turn; witch-mode tests set their own mode.
+    char._lw_config = lambda: {MODE: MODE_ZANKOU_OPENING}
     state = {"ult": ult_ready, "skill": skill_ready, "main_ult": True}
     casts = []
 
@@ -976,9 +977,9 @@ class TestBlackbirdModes(unittest.TestCase):
         _Clock.now = 100.0
         self.team = _team()
 
-    def test_mode_defaults_to_zankou_opening_quick_turn(self):
-        self.assertEqual(config_mode(None), MODE_ZANKOU_OPENING)
-        self.assertEqual(config_mode({MODE: "bogus"}), MODE_ZANKOU_OPENING)
+    def test_mode_defaults_to_zankou_opening_witch_turn(self):
+        self.assertEqual(config_mode(None), MODE_ZANKOU_OPENING_WITCH)
+        self.assertEqual(config_mode({MODE: "bogus"}), MODE_ZANKOU_OPENING_WITCH)
         self.assertEqual(
             config_mode({MODE: MODE_SAKIRI_OPENING_WITCH}), MODE_SAKIRI_OPENING_WITCH
         )
