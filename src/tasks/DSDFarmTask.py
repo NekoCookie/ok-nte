@@ -114,6 +114,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
             raise_if_not_found=True,
         )
         self.sleep(2)
+        self.lw_abort_round_on_npc_dialog()  # [lw] F 交互到篝火旁 NPC 时拒绝对话并结束本轮
         self.refresh_monster()
         self.ensure_main()
         if self.do_teleport_on_spot:
@@ -131,6 +132,12 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
         super().sleep_check()
         if self.check_monthly_card():
             self.handle_monthly_card()
+
+    def is_main(self, esc=True, in_world=True):
+        if result := super().is_main(esc=esc, in_world=in_world):
+            return result
+        self.lw_decline_npc_dialog()  # [lw] NPC 选项对话按 esc 关不掉, 点拒绝选项
+        return result
 
     def next_frame(self):
         self.lw_wait_until_input_allowed()  # [lw] 999 局部暂停时不继续跑图取帧

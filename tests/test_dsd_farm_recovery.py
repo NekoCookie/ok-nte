@@ -5,7 +5,7 @@ from unittest import mock
 from ok import Box, CannotFindException, TaskDisabledException, WaitFailedException
 
 from src.lw import dsd_farm_ext
-from src.lw.dsd_farm_ext import DSDFarmExtMixin
+from src.lw.dsd_farm_ext import DSDFarmExtMixin, LwNpcDialogInterrupted
 from src.tasks.DSDFarmTask import DSDFarmTask
 
 
@@ -537,6 +537,7 @@ class TestRunRoundReportsCombat(unittest.TestCase):
         task.lw_wait_interac = mock.Mock(return_value=True)
         task.wait_until = mock.Mock(return_value=True)
         task.sleep = mock.Mock()
+        task.lw_decline_npc_dialog = mock.Mock(return_value=False)
         task.refresh_monster = mock.Mock()
         task.ensure_main = mock.Mock()
         task.next_frame = mock.Mock()
@@ -575,6 +576,70 @@ class TestRunRoundReportsCombat(unittest.TestCase):
             self.assertEqual(task.location_2(), in_combat)
             self.assertEqual(task.deside_combat_action.called, in_combat)
             self.assertTrue(task.do_teleport_on_spot)
+
+
+class _NpcDialogStub(DSDFarmExtMixin, _BaseClick):
+    def __init__(self, ocr_texts):
+        super().__init__()
+        self.ocr_texts = ocr_texts
+        self.clicked = []
+        self.paused = False
+        self.executor = SimpleNamespace(check_enabled=lambda **kwargs: None, paused=False)
+
+    def box_of_screen(self, *roi):
+        return Box(0, 0, 10, 10, name="roi")
+
+    def ocr(self, box=None, match=None, **kwargs):
+        boxes = [Box(0, 0, 10, 10, name=text) for text in self.ocr_texts]
+        return [b for b in boxes if match.search(b.name)]
+
+    def operate_click(self, box, **kwargs):
+        self.clicked.append(box.name)
+
+    def log_info(self, message):
+        pass
+
+
+class TestNpcDialog(unittest.TestCase):
+    OPTIONS = ["好呀, 那就一起等一会儿吧。", "抱歉啦, 我这会儿还有别的事。"]
+
+    def test_clicks_decline_option(self):
+        task = _NpcDialogStub(self.OPTIONS)
+        self.assertTrue(task.lw_decline_npc_dialog())
+        self.assertEqual(task.clicked, [self.OPTIONS[1]])
+
+    def test_no_click_without_decline_option(self):
+        task = _NpcDialogStub(["好呀, 那就一起等一会儿吧。"])
+        self.assertFalse(task.lw_decline_npc_dialog())
+        self.assertEqual(task.clicked, [])
+
+    def test_npc_dialog_after_interact_ends_round_before_refresh(self):
+        task = _NpcDialogStub(self.OPTIONS)
+        with self.assertRaises(LwNpcDialogInterrupted):
+            task.lw_abort_round_on_npc_dialog()
+        task = _NpcDialogStub([])
+        task.lw_abort_round_on_npc_dialog()
+
+    def test_run_round_skips_refresh_when_npc_dialog_declined(self):
+        task = object.__new__(DSDFarmTask)
+        task.lw_wait_interac = mock.Mock(return_value=True)
+        task.wait_until = mock.Mock(return_value=True)
+        task.sleep = mock.Mock()
+        task.lw_decline_npc_dialog = mock.Mock(return_value=True)
+        task.refresh_monster = mock.Mock()
+        with self.assertRaises(LwNpcDialogInterrupted):
+            task.run_round()
+        task.refresh_monster.assert_not_called()
+
+    def test_is_main_declines_npc_dialog_only_when_not_main(self):
+        for main, declines in ((True, 0), (None, 1)):
+            task = object.__new__(DSDFarmTask)
+            task.lw_decline_npc_dialog = mock.Mock(return_value=True)
+            with mock.patch(
+                "src.tasks.BaseNTETask.BaseNTETask.is_main", return_value=main
+            ):
+                self.assertEqual(task.is_main(), main)
+            self.assertEqual(task.lw_decline_npc_dialog.call_count, declines)
 
 
 if __name__ == "__main__":

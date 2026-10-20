@@ -5,6 +5,9 @@
 #   (接线: DSDFarmTask.ensure_teleport 有界重试 + do_run 两个一行钩子)
 # - lw_run_round: 单轮异常(如怪追到篝火导致交互失败)先打完/回主界面/传送回篝火再进下一轮,
 #   连续异常超限才停; 未进入战斗的轮次记为失败而不是成功, 避免空跑被当作正常
+# - lw_decline_npc_dialog: 篝火旁路过的 NPC(如不丢绵)选项对话按 esc 关不掉,
+#   OCR 到拒绝选项后点击 (接线: DSDFarmTask.is_main 与 run_round 按 F 之后)
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -22,6 +25,10 @@ else:
         pass
 
 
+class LwNpcDialogInterrupted(Exception):
+    """按 F 交互到了路边 NPC 的选项对话, 篝火菜单没有打开。"""
+
+
 class DSDFarmExtMixin(_TaskProxy):
     # 长挂机时地图状态可能短暂异常: 所有等待/重试都有界, 不无限等待也不无限走位
     LW_MAX_TELEPORT_ATTEMPTS = 4
@@ -30,6 +37,9 @@ class DSDFarmExtMixin(_TaskProxy):
     LW_INPUT_PAUSE_POLL_INTERVAL = 0.05
     LW_MAX_CONSECUTIVE_ROUND_ERRORS = 3
     LW_ROUND_FAIL_NO_COMBAT = "未检测到战斗"
+    # NPC 选项列在屏幕右侧中下方, 只认拒绝类选项, 避免误接 NPC 的事件
+    LW_NPC_OPTION_ROI = (0.66, 0.50, 0.96, 0.82)
+    LW_NPC_DECLINE_RE = re.compile(r"别的事|抱歉")
 
     def _lw_held_keys(self):
         keys = getattr(self, "_lw_held_key_set", None)
@@ -232,6 +242,22 @@ class DSDFarmExtMixin(_TaskProxy):
             self.screenshot("dsd_farm_interac_missing")
             raise WaitFailedException()
         return found
+
+    def lw_decline_npc_dialog(self) -> bool:
+        """识别到 NPC 选项对话时点击拒绝选项, 返回是否点击了。"""
+        options = self.ocr(
+            box=self.box_of_screen(*self.LW_NPC_OPTION_ROI), match=self.LW_NPC_DECLINE_RE
+        )
+        if not options:
+            return False
+        self.log_info(f"NPC 选项对话, 点击拒绝: {options[0].name}")
+        self.lw_perform_input(self.operate_click, options[0], after_sleep=1)
+        return True
+
+    def lw_abort_round_on_npc_dialog(self):
+        """按 F 后若进入 NPC 对话: 拒绝并结束本轮, 交给本轮异常恢复重新传送。"""
+        if self.lw_decline_npc_dialog():
+            raise LwNpcDialogInterrupted("按 F 进入了 NPC 对话, 已拒绝")
 
     def _lw_round_error_count(self) -> int:
         return getattr(self, "_lw_consecutive_round_errors", 0)
