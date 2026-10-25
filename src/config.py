@@ -210,6 +210,7 @@ config = {
         ["src.tasks.AbyssTask", "AbyssTask"],  # [lw] 轨外之境自动挑战
         ["src.tasks.DartTask", "DartTask"],
         ["src.tasks.OcrClickTask", "OcrClickTask"],  # [lw] OCR识别点击
+        ["src.tasks.CakeGuardTask", "CakeGuardTask"],  # [lw] 自动炭团守蛋糕
         # 测试相关
         ["src.tasks.CombatDetectionTestTask", "CombatDetectionTestTask"],
         ["src.tasks.DebugCharTask", "DebugCharTask"],
