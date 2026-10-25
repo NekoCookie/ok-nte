@@ -65,13 +65,13 @@ class TestCakeGuardLoop(unittest.TestCase):
         task.walk_toward_enemies.assert_called_once()
         task.scan_step.assert_not_called()
 
-    def test_empty_turn_waits_with_attacks_instead_of_spinning(self):
+    def test_empty_turn_waits_without_attacking(self):
         nothing = (False, True, [], None)
         task = _FakeTask([nothing] * 7)
         self.run_task(task)
         self.assertEqual(task.scan_step.call_count, task.SCAN_STEPS_PER_TURN)
-        # After a full empty turn the next frames are spent attacking, not turning.
-        self.assertEqual(task.click.call_count, 2)
+        # Out of combat nothing presses attack: swings would root the character.
+        task.click.assert_not_called()
 
     def test_card_screen_clicks_highest_priority_word(self):
         task = _FakeTask([(False, False, ["普通卡", "强力卡", "确认"], None)],

@@ -98,8 +98,8 @@ class CakeGuardTaskMixin:
         )
 
     def scan_step(self):
-        """Turn about a quarter while still swinging, as rotate_and_find does for chests."""
-        self.click()
+        """Turn about a quarter, as rotate_and_find does for chests."""
+        # No attacks out of combat: swing animations root the character in place.
         self.send_key("a")
         self.sleep(0.3)
         self.middle_click()
@@ -156,11 +156,10 @@ class CakeGuardTaskMixin:
                 continue
             if time.monotonic() < wait_until:
                 self.info_set("状态", "等待下一波")
-                self.click()
                 self.sleep(self.IDLE_INTERVAL)
                 continue
             if scan_steps >= self.SCAN_STEPS_PER_TURN:
-                self.log_info("自动炭团: 转一圈没看到怪物, 原地平A等下一波")
+                self.log_info("自动炭团: 转一圈没看到怪物, 原地等下一波")
                 scan_steps = 0
                 wait_until = time.monotonic() + self.WAIT_AFTER_EMPTY_SCAN
                 continue
