@@ -12,7 +12,7 @@ class CakeGuardTask(CakeGuardTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "自动炭团"
-        self.description = "守卫蛋糕: 进战斗自动战斗, 丢失目标后回到蛋糕旁, 卡片选择按配置文字OCR点击"
+        self.description = "守卫蛋糕: 进战斗自动战斗, 丢失目标后朝怪物血条或蛋糕上方的黑球走回去, 卡片按配置文字OCR点击"
         self.icon = FluentIcon.CAFE
         self.configure_cake_guard()
 
