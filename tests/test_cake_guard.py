@@ -1,12 +1,10 @@
-"""[lw] 自动炭团: 黑球峰值, 血条目标和守卫主循环分支."""
+"""[lw] 自动炭团: 血条目标和守卫主循环分支."""
 
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import numpy as np
-
-from src.lw.cake_guard_ext import CakeGuardTaskMixin, GuardTarget, ball_column_peak, bar_target
+from src.lw.cake_guard_ext import CakeGuardTaskMixin, bar_target
 
 
 class _Stop(Exception):
@@ -14,18 +12,6 @@ class _Stop(Exception):
 
 
 class TestVision(unittest.TestCase):
-    def test_dark_mass_in_sky_gives_its_column(self):
-        frame = np.full((1080, 1920, 3), 220, dtype=np.uint8)
-        frame[100:400, 1200:1500] = 10
-        x, peak = ball_column_peak(frame)
-        self.assertAlmostEqual(x, 1350 / 1920, delta=0.03)
-        self.assertGreater(peak, 0.5)
-
-    def test_dark_ground_is_ignored(self):
-        frame = np.full((1080, 1920, 3), 220, dtype=np.uint8)
-        frame[700:1000, 600:1200] = 10
-        self.assertLess(ball_column_peak(frame)[1], 0.01)
-
     def test_bar_target_uses_median(self):
         centers = [(1000, 300), (1100, 310), (1050, 305), (100, 800)]
         self.assertEqual(bar_target(centers), (1025.0, 307.5))
@@ -37,7 +23,7 @@ class _FakeTask(CakeGuardTaskMixin):
         self.default_config, self.config_description = {}, {}
         self.configure_cake_guard()
         self.config = dict(self.default_config, **{self.CONF_CARD_WORDS: words})
-        # Each screen: (in_combat, in_team, ocr texts, guard target kind or None).
+        # Each screen: (in_combat, in_team, ocr texts, monsters visible).
         self.screens = iter(screens)
         self.screen = None
         self.log_info = self.log_error = self.info_set = MagicMock()
@@ -63,9 +49,8 @@ class _FakeTask(CakeGuardTaskMixin):
     def ocr(self, threshold):
         return [SimpleNamespace(name=name) for name in self.screen[2]]
 
-    def guard_target(self):
-        kind = self.screen[3]
-        return GuardTarget(kind, object()) if kind else None
+    def enemy_target(self):
+        return object() if self.screen[3] else None
 
 
 class TestCakeGuardLoop(unittest.TestCase):
@@ -74,17 +59,10 @@ class TestCakeGuardLoop(unittest.TestCase):
             task.cake_guard_run()
 
     def test_walks_toward_monsters_after_losing_target(self):
-        task = _FakeTask([(True, True, [], None), (False, True, [], "enemy")])
+        task = _FakeTask([(True, True, [], None), (False, True, [], True)])
         self.run_task(task)
         task.lw_combat_run.assert_called_once()
         task.walk_toward_enemies.assert_called_once()
-        task.scan_step.assert_not_called()
-
-    def test_attacks_while_staying_at_cake(self):
-        task = _FakeTask([(False, True, [], "cake")])
-        self.run_task(task)
-        task.click.assert_called_once()
-        task.walk_toward_enemies.assert_not_called()
         task.scan_step.assert_not_called()
 
     def test_empty_turn_waits_with_attacks_instead_of_spinning(self):
