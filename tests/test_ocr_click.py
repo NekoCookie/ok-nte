@@ -1,10 +1,15 @@
 """[lw] OCR click task word parsing and priority selection."""
 
+import itertools
 import unittest
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from src.lw.ocr_click_ext import OcrClickTaskMixin, parse_words, pick_text
+from ok import Box
+
+from src.lw.ocr_click_ext import (
+    OcrClickTaskMixin, next_candidate, offset_box, parse_offsets, parse_words,
+    pick_candidates, pick_text,
+)
 
 
 class _Stop(Exception):
@@ -31,7 +36,7 @@ class _FakeTask(OcrClickTaskMixin):
         self.stop_after_sleeps = 3
 
     def ocr(self, threshold):
-        return [SimpleNamespace(name=name) for name in next(self.screens)]
+        return [Box(200 * i, 100, 60, 20, name=name) for i, name in enumerate(next(self.screens))]
 
     def sleep(self, seconds):
         self.sleeps += 1
@@ -54,6 +59,70 @@ class TestOcrClick(unittest.TestCase):
 
     def test_no_match_returns_none(self):
         self.assertIsNone(pick_text(["设置", "返回"], ["开始挑战"]))
+
+    def test_candidates_prefer_exact_text_then_lower_boxes(self):
+        prompt = Box(400, 300, 200, 20, name="确认要退出吗")
+        title = Box(450, 200, 60, 20, name="确认")
+        button = Box(500, 500, 60, 20, name="确 认")
+        self.assertEqual(
+            pick_candidates([prompt, title, button], ["取消", "确认"]),
+            ("确认", [button, title, prompt]),
+        )
+        self.assertIsNone(pick_candidates([prompt], ["取消"]))
+
+    def test_next_candidate_rotates_past_the_box_clicked_last_time(self):
+        first, second = Box(500, 500, 60, 20, name="确认"), Box(450, 200, 60, 20, name="确认")
+        self.assertIs(next_candidate([first, second], None), first)
+        self.assertIs(next_candidate([first, second], (531, 509)), second)
+        self.assertIs(next_candidate([first, second], (480, 210)), first)
+        self.assertIs(next_candidate([first, second], (900, 900)), first)
+
+    def test_unchanged_screen_cycles_to_the_other_match_and_resets_when_gone(self):
+        task = _FakeTask("确认", [["确认", "确认"]] * 3 + [["设置"]] + [["确认", "确认"]])
+        task.stop_after_sleeps = 5
+        clock = itertools.count(step=1.0)
+        with patch("src.lw.ocr_click_ext.time.monotonic", lambda: next(clock)):
+            with self.assertRaises(_Stop):
+                task.ocr_click_run()
+        clicked = [call.args[0].x for call in task.operate_click.call_args_list]
+        # Same two boxes stay: 0 -> 200 -> 0; after they vanish the rotation starts over at 0.
+        self.assertEqual(clicked, [0, 200, 0, 0])
+
+    def test_latin_words_match_ignoring_case(self):
+        self.assertEqual(pick_text(["Esc", "前往"], ["ESC"]), (0, "ESC"))
+
+    def test_esc_word_presses_the_key_instead_of_clicking(self):
+        task = _FakeTask("ESC/开始挑战", [["Esc", "开始挑战"]] * 3)
+        task.send_key = MagicMock(return_value=True)
+        with self.assertRaises(_Stop):
+            task.ocr_click_run()
+        task.send_key.assert_called_with("esc")
+        task.operate_click.assert_not_called()
+        self.assertIn(("状态", "已按键: ESC"), [c.args for c in task.info_set.call_args_list])
+
+    def test_parse_offsets_accepts_mixed_separators_and_skips_bad_lines(self):
+        self.assertEqual(
+            parse_offsets("ESC=0,-2\n开始 挑战: 0.5，1;坏行;返回=1"),
+            {"ESC": (0.0, -2.0), "开始挑战": (0.5, 1.0)},
+        )
+        self.assertEqual(parse_offsets(None), {})
+
+    def test_offset_box_shifts_by_text_height_and_keeps_original_without_offset(self):
+        box = Box(60, 90, 40, 20, name="ESC")
+        shifted = offset_box(box, (0.5, -2))
+        self.assertEqual((shifted.x, shifted.y, shifted.width, shifted.height), (70, 50, 40, 20))
+        self.assertEqual(shifted.name, "ESC")
+        self.assertIs(offset_box(box, None), box)
+        self.assertIs(offset_box(box, (0, 0)), box)
+
+    def test_configured_offset_moves_the_click_target(self):
+        task = _FakeTask("返回/开始挑战", [["返回", "开始挑战"]] * 3)
+        task.config[task.CONF_CLICK_OFFSET] = "返回=0,-2"
+        task.ocr = lambda threshold: [Box(60, 90, 40, 20, name="返回"), Box(500, 500, 80, 20, name="开始挑战")]
+        with self.assertRaises(_Stop):
+            task.ocr_click_run()
+        target = task.operate_click.call_args_list[0].args[0]
+        self.assertEqual((target.x, target.y), (60, 50))
 
     def test_words_added_mid_run_take_effect(self):
         task = _FakeTask("下一关", [["开始挑战"], ["开始挑战"], ["开始挑战"]])

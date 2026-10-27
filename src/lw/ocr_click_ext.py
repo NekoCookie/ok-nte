@@ -4,7 +4,13 @@ import math
 import re
 import time
 
+from ok import Box
+
 WORD_SPLIT_RE = re.compile(r"[/,\uFF0C\u3001;\uFF1B\n]")
+# One offset per line: \u6587\u5B57=\u6A2A\u5411,\u7EB5\u5411 (also accepts ':' and full-width separators).
+OFFSET_LINE_RE = re.compile(
+    r"^(?P<word>[^=:\uFF1A]+)[=:\uFF1A]\s*(?P<dx>[-+]?\d*\.?\d+)\s*[,\uFF0C\u3001/ ]\s*(?P<dy>[-+]?\d*\.?\d+)$"
+)
 
 
 def _normalize(text) -> str:
@@ -19,18 +25,69 @@ def parse_words(text) -> list[str]:
 
 def pick_text(names, words) -> tuple[int, str] | None:
     """Return (box index, matched word); earlier words win, then earlier OCR boxes."""
-    normalized = [_normalize(name) for name in names]
+    normalized = [_normalize(name).casefold() for name in names]
     for word in words:
+        folded = word.casefold()
         for index, name in enumerate(normalized):
-            if word in name:
+            if folded in name:
                 return index, word
     return None
+
+
+def pick_candidates(boxes, words) -> tuple[str, list] | None:
+    """All boxes matching the first word that appears: exact text first, then lowest on screen.
+
+    A dialog usually shows the word twice, in the prompt sentence and on the button below it,
+    so exact matches and lower boxes are the better first guess."""
+    normalized = [_normalize(box.name).casefold() for box in boxes]
+    for word in words:
+        folded = word.casefold()
+        matched = [box for box, name in zip(boxes, normalized) if folded in name]
+        if matched:
+            matched.sort(key=lambda b: (_normalize(b.name).casefold() != folded, -b.y, b.x))
+            return word, matched
+    return None
+
+
+def next_candidate(candidates, last_center):
+    """Rotate past the box clicked last time if it is still there: that click did nothing."""
+    if last_center is not None:
+        for index, box in enumerate(candidates):
+            cx, cy = box.x + box.width / 2, box.y + box.height / 2
+            if abs(cx - last_center[0]) <= box.height and abs(cy - last_center[1]) <= box.height:
+                return candidates[(index + 1) % len(candidates)]
+    return candidates[0]
+
+
+def parse_offsets(text) -> dict[str, tuple[float, float]]:
+    """Per-word click offsets in units of the OCR box height; right/down positive."""
+    offsets = {}
+    for line in re.split(r"[;；\n]", str(text or "")):
+        match = OFFSET_LINE_RE.match(line.strip())
+        if match is None:
+            continue
+        word = _normalize(match.group("word"))
+        if word:
+            offsets[word] = (float(match.group("dx")), float(match.group("dy")))
+    return offsets
+
+
+def offset_box(box, offset):
+    """Shift the click target by multiples of the text height so it scales with resolution."""
+    if not offset or offset == (0, 0):
+        return box
+    dx, dy = offset
+    return Box(
+        box.x + round(dx * box.height), box.y + round(dy * box.height),
+        box.width, box.height, box.confidence, box.name,
+    )
 
 
 class OcrClickTaskMixin:
     """[lw] Loop: OCR the whole screen, click the highest-priority configured word."""
 
     CONF_WORDS = "点击文字"
+    CONF_CLICK_OFFSET = "点击位置偏移"
     CONF_SCAN_INTERVAL = "识别间隔(秒)"
     CONF_CLICK_INTERVAL = "点击间隔(秒)"
     CONF_MAX_MINUTES = "最长运行(分钟)"
@@ -38,12 +95,15 @@ class OcrClickTaskMixin:
     CONF_USE_ULT = "使用终结技"
     CONF_WALK_SECONDS = "未进战斗向前走(秒)"
     OCR_THRESHOLD = 0.8
+    # Words that stand for a key: the on-screen ESC hint is not clickable, so press the key.
+    KEY_WORDS = {"esc": "esc"}
     WALK_POLL_INTERVAL = 0.3
     WALK_TEXT_SCAN_INTERVAL = 1.0
 
     def configure_ocr_click(self):
         self.default_config.update({
             self.CONF_WORDS: "",
+            self.CONF_CLICK_OFFSET: "",
             self.CONF_SCAN_INTERVAL: 0.4,
             self.CONF_CLICK_INTERVAL: 2.0,
             self.CONF_MAX_MINUTES: 0,
@@ -53,7 +113,12 @@ class OcrClickTaskMixin:
         })
         self.config_description.update({
             self.CONF_WORDS: "全屏OCR, 按文字从左到右优先点击, 支持/、逗号和换行; "
-                             "如 无尽挑战/开始挑战; 每项至少2个字, 忽略空格",
+                             "如 无尽挑战/开始挑战; 每项至少2个字, 忽略空格和大小写; "
+                             "同一文字出现多处时先点完全相同的、再点靠下的, 点后画面没变就轮换下一处; "
+                             "ESC 特殊处理: 识别到时按键盘ESC而不是点击",
+            self.CONF_CLICK_OFFSET: "按文字调整点击位置, 每行一项: 文字=横向,纵向; 单位是该文字框的高度, "
+                                    "向右向下为正, 向左向上为负; 如 ESC=0,-2 表示点在ESC文字上方约2个字高的图标上; "
+                                    "未填写的文字点在文字中心",
             self.CONF_SCAN_INTERVAL: "每次OCR识别之间的等待, 默认0.4秒; 范围0.1~10秒",
             self.CONF_CLICK_INTERVAL: "两次点击之间的最短间隔, 默认2秒; 范围0.5~60秒; "
                                       "文字持续出现时按此间隔重复点击",
@@ -82,6 +147,9 @@ class OcrClickTaskMixin:
         clicks = 0
         next_click = 0.0
         last_words = None
+        last_offsets = None
+        # (word, click center) of the previous click; cleared once that word leaves the screen.
+        last_clicked = None
         # One walk per combat/click, so an idle field never turns into endless running.
         walk_spent = False
         while True:
@@ -89,6 +157,12 @@ class OcrClickTaskMixin:
             if words != last_words:
                 self.log_info(f"OCR识别点击优先级: {' > '.join(words) or '(空)'}")
                 last_words = words
+            offsets = parse_offsets(self.config.get(self.CONF_CLICK_OFFSET, ""))
+            if offsets != last_offsets:
+                if offsets:
+                    shown = ", ".join(f"{w}=({dx:g},{dy:g})" for w, (dx, dy) in offsets.items())
+                    self.log_info(f"OCR识别点击位置偏移: {shown}")
+                last_offsets = offsets
             scan_interval = self._ocr_click_float(self.CONF_SCAN_INTERVAL, 0.4, 0.1, 10.0)
             click_interval = self._ocr_click_float(self.CONF_CLICK_INTERVAL, 2.0, 0.5, 60.0)
             max_minutes = self._ocr_click_float(self.CONF_MAX_MINUTES, 0.0, 0.0, 24 * 60.0)
@@ -103,7 +177,9 @@ class OcrClickTaskMixin:
                 walk_spent = False
                 continue
             boxes = (self.ocr(threshold=self.OCR_THRESHOLD) or []) if words else []
-            picked = pick_text([box.name for box in boxes], words)
+            picked = pick_candidates(boxes, words)
+            if picked is None or (last_clicked is not None and picked[0] != last_clicked[0]):
+                last_clicked = None
             walk_seconds = self._ocr_click_float(self.CONF_WALK_SECONDS, 10.0, 0.0, 60.0)
             if picked is None and walk_seconds > 0 and not walk_spent and self.is_in_team():
                 self.info_set("状态", "向前走找战斗")
@@ -114,15 +190,28 @@ class OcrClickTaskMixin:
             if picked is None:
                 self.info_set("状态", "未识别到配置文字" if words else "点击文字为空, 等待配置")
             elif time.monotonic() >= next_click:
-                index, word = picked
-                result = self.operate_click(boxes[index], action_name="ocr_click_word")
+                word, candidates = picked
+                key = self.KEY_WORDS.get(word.casefold())
+                if key is not None:
+                    result = self.send_key(key)
+                    done = f"已按键: {word}"
+                else:
+                    box = next_candidate(
+                        candidates, last_clicked[1] if last_clicked else None
+                    )
+                    last_clicked = (word, (box.x + box.width / 2, box.y + box.height / 2))
+                    target = offset_box(box, offsets.get(word))
+                    result = self.operate_click(target, action_name="ocr_click_word")
+                    done = f"已点击: {word}"
+                    if len(candidates) > 1:
+                        done += f" (第{candidates.index(box) + 1}/{len(candidates)}个)"
                 next_click = time.monotonic() + (click_interval if result is not False else 0.5)
                 if result is not False:
                     walk_spent = False
                     clicks += 1
                     self.info_set("点击次数", clicks)
-                    self.info_set("状态", f"已点击: {word}")
-                    self.log_info(f"OCR识别点击: {word}")
+                    self.info_set("状态", done)
+                    self.log_info(f"OCR识别点击: {done}")
                 else:
                     self.info_set("状态", f"点击被拦截: {word}")
             self.sleep(scan_interval)
