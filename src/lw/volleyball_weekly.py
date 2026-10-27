@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from enum import StrEnum
 
+import cv2
 from ok import Box
 
 from src.Labels import Labels
@@ -34,6 +35,7 @@ class WeeklyAction(StrEnum):
     TEAMMATE = "teammate"
     CLOSE = "close"
     START = "start"
+    TAP = "tap"
 
 
 @dataclass(frozen=True)
@@ -85,8 +87,20 @@ class VolleyballWeeklyMixin:
     WEEKLY_TEAMMATE_ROI = (0.653, 0.165, 0.738, 0.301)
     WEEKLY_SLOT_CLICK_ROIS = ((0.225, 0.558, 0.323, 0.72), (0.33, 0.558, 0.427, 0.72))
     WEEKLY_DISMISS_ROI = (0.46, 0.55, 0.52, 0.61)
+    # The first match after "开始比赛" shows a one-time page that any screen click dismisses;
+    # it is unreadable here, so a slow neutral tap follows start/skip while nothing is recognized.
+    WEEKLY_TAP_ROI = (0.47, 0.42, 0.53, 0.48)
+    WEEKLY_TAP_DELAY_SECONDS = 3.0
+    WEEKLY_TAP_RETRY_SECONDS = 5.0
+    WEEKLY_TAP_AFTER = frozenset({WeeklyAction.START, WeeklyAction.SKIP_INTRO, WeeklyAction.TAP})
     WEEKLY_LEVEL_RE = re.compile(r"^L[vV][.·]?[0-9]+$", re.IGNORECASE)
     WEEKLY_REWARD_ROI = (0.23, 0.28, 0.56, 0.64)
+    # Entry: the Headless Rider hunt point shows the Ideal Hall volleyball icon on the map.
+    WEEKLY_MAP_ICON_PATH = "assets/images/lw_map_volleyball.png"
+    WEEKLY_MAP_ICON_SOURCE_WIDTH = 2000
+    WEEKLY_MAP_ICON_THRESHOLD = 0.75
+    WEEKLY_ENTRY_TEXT = "开始比赛"
+    _lw_weekly_map_icon = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -110,6 +124,61 @@ class VolleyballWeeklyMixin:
 
     def lw_weekly_complete(self) -> bool:
         return self._lw_weekly_completed
+
+    def lw_find_weekly_map_icon(self) -> Box | None:
+        cls = type(self)
+        if cls._lw_weekly_map_icon is None:
+            cls._lw_weekly_map_icon = cv2.imread(self.WEEKLY_MAP_ICON_PATH)
+        template, frame = cls._lw_weekly_map_icon, self.frame
+        if template is None or frame is None:
+            return None
+        scale = frame.shape[1] / self.WEEKLY_MAP_ICON_SOURCE_WIDTH
+        size = max(1, round(template.shape[1] * scale)), max(1, round(template.shape[0] * scale))
+        template = cv2.resize(template, size) if size != template.shape[1::-1] else template
+        result = cv2.matchTemplate(frame[:, :, :3], template, cv2.TM_CCOEFF_NORMED)
+        _, confidence, _, (x, y) = cv2.minMaxLoc(result)
+        if confidence < self.WEEKLY_MAP_ICON_THRESHOLD:
+            return None
+        return Box(x, y, size[0], size[1], confidence=confidence, name="map_volleyball")
+
+    def lw_find_weekly_entry(self) -> bool:
+        if not (interac := self.find_interac()):
+            return False
+        # The prompt text sits on the F icon's row, to its right.
+        box = interac.copy(
+            x_offset=interac.width,
+            y_offset=-interac.height * 0.3,
+            width_offset=self.width_of_screen(0.15),
+            height_offset=interac.height * 0.6,
+            name="weekly_entry",
+        )
+        return any(weekly_text(b) == self.WEEKLY_ENTRY_TEXT for b in self.ocr(box=box))
+
+    def lw_enter_weekly(self) -> bool:
+        """From the open world: hunt teleport, map volleyball icon, then F on the court."""
+        if not self.is_in_team():
+            return False
+        from src.tasks.AnomalyHunter import AnomalyHunter
+
+        self.info_set(self.INFO_LEVEL_STATUS, "周赛: 传送到无首铁驭")
+        hunter = self.get_task_by_class(AnomalyHunter)
+        hunter.open_hunter_page()
+        hunter.travel_to_hunter_target(
+            hunter.get_target_idx(AnomalyHunter.TARGET_HEADLESS_RIDER)
+        )
+        self.info_set(self.INFO_LEVEL_STATUS, "周赛: 地图传送到理想馆排球场")
+        self._execute_map_teleport(find_func=self.lw_find_weekly_map_icon, zoom="mid")
+        self.wait_in_team(time_out=300)
+        self.info_set(self.INFO_LEVEL_STATUS, "周赛: 交互开始比赛")
+        self.wait_until(self.lw_find_weekly_entry, time_out=10, raise_if_not_found=True)
+        self.wait_until(
+            lambda: not self.is_in_team(),
+            pre_action=lambda: self.send_key("f", interval=2),
+            time_out=10,
+            raise_if_not_found=True,
+        )
+        self.lw_reset_weekly_flow()
+        return True
 
     def lw_weekly_ocr(self, roi) -> list[Box]:
         return self.ocr(box=self.box_of_screen(*roi), threshold=0.75)
@@ -213,18 +282,19 @@ class VolleyballWeeklyMixin:
             grid_valid=grid_valid,
         )
 
-    def lw_weekly_click(self, action: WeeklyAction, box: Box, now: float, won=None):
+    def lw_weekly_click(self, action: WeeklyAction, box: Box, now: float, won=None) -> bool:
+        tap = action == WeeklyAction.TAP
+        retry = self.WEEKLY_TAP_RETRY_SECONDS if tap else self.WEEKLY_RETRY_SECONDS
         if self._lw_weekly_last_click_at is not None:
             elapsed = now - self._lw_weekly_last_click_at
-            if elapsed < 0.6 or (
-                action == self._lw_weekly_action and elapsed < self.WEEKLY_RETRY_SECONDS
-            ):
-                return
+            if elapsed < 0.6 or (action == self._lw_weekly_action and elapsed < retry):
+                return False
         if action != self._lw_weekly_action:
             self._lw_weekly_action = action
             self._lw_weekly_attempts = 0
             self._lw_weekly_progress_at = now
-        if self._lw_weekly_attempts >= self.WEEKLY_MAX_ATTEMPTS:
+        # Taps land on loading frames too, so only the page timeout bounds them.
+        if not tap and self._lw_weekly_attempts >= self.WEEKLY_MAX_ATTEMPTS:
             raise RuntimeError("周赛页面点击后未变化, 已停止; 请检查当前页面后重新启动")
         self._lw_weekly_attempts += 1
         # Rejected attempts are also limited when the window cannot accept input.
@@ -233,6 +303,7 @@ class VolleyballWeeklyMixin:
             self.click_match_end_button(box, won)
         else:
             self.operate_click(box, after_sleep=0.2)
+        return True
 
     def lw_handle_weekly_flow(self) -> bool:
         screen = self.lw_read_weekly_screen()
@@ -250,6 +321,14 @@ class VolleyballWeeklyMixin:
                 "未提供的入口及最终结算页面需后续补充"
             )
         if screen.page == WeeklyPage.UNKNOWN:
+            if (
+                self._lw_weekly_action in self.WEEKLY_TAP_AFTER
+                and now - self._lw_weekly_last_click_at >= self.WEEKLY_TAP_DELAY_SECONDS
+                and self.lw_weekly_click(
+                    WeeklyAction.TAP, self.box_of_screen(*self.WEEKLY_TAP_ROI), now
+                )
+            ):
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 点击屏幕继续")
             return not self._lw_weekly_in_match
 
         self._lw_weekly_in_match = False

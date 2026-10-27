@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
+import numpy as np
 from ok import Box
 
 from src.lw.volleyball_weekly import (
@@ -541,6 +543,83 @@ class TestVolleyballWeekly(unittest.TestCase):
                 self.task.handle_service.assert_not_called()
                 self.task.sleep.assert_not_called()
                 self.assertEqual(self.task.match_count, 9)
+
+    def test_map_icon_found_at_scaled_resolution_and_absent_on_blank_map(self):
+        template = cv2.imread(VolleyballWeeklyMixin.WEEKLY_MAP_ICON_PATH)
+        self.task.frame = np.full((1440, 2560, 3), 30, dtype=np.uint8)
+        self.assertIsNone(self.task.lw_find_weekly_map_icon())
+        icon = cv2.resize(template, (26, 26))
+        self.task.frame[640:666, 950:976] = icon
+        found = self.task.lw_find_weekly_map_icon()
+        self.assertIsNotNone(found)
+        self.assertEqual((found.x, found.y, found.width, found.height), (950, 640, 26, 26))
+
+    def test_entry_requires_start_text_next_to_interaction_icon(self):
+        self.task.width_of_screen = lambda ratio: ratio * 1920
+        self.task.find_interac = Mock(return_value=None)
+        self.assertFalse(self.task.lw_find_weekly_entry())
+        self.task.find_interac.return_value = Box(1150, 565, 47, 49)
+        self.task.ocr = Mock(return_value=[Box(1210, 570, 100, 30, name="对话")])
+        self.assertFalse(self.task.lw_find_weekly_entry())
+        self.task.ocr.return_value = [Box(1210, 570, 100, 30, name="开始比赛")]
+        self.assertTrue(self.task.lw_find_weekly_entry())
+
+    def test_entry_is_skipped_outside_open_world(self):
+        self.task.is_in_team = Mock(return_value=None)
+        self.task.get_task_by_class = Mock()
+        self.assertFalse(self.task.lw_enter_weekly())
+        self.task.get_task_by_class.assert_not_called()
+
+    def test_unknown_page_after_start_is_tapped_slowly_until_page_timeout(self):
+        self.task._lw_weekly_roles_verified = True
+        self.tick(self.preparation(("薄荷", "残虹")), 0)
+        self.task.operate_click.reset_mock()
+        self.task.info_set.reset_mock()
+        tap = self.task.box_of_screen(*self.task.WEEKLY_TAP_ROI)
+        for now in (1, 2.9):
+            self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), now))
+        self.task.operate_click.assert_not_called()
+        self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 3)
+        self.task.operate_click.assert_called_once_with(tap, after_sleep=0.2)
+        self.task.info_set.assert_called_once_with(
+            self.task.INFO_LEVEL_STATUS, "周赛: 点击屏幕继续"
+        )
+        # Loading frames between taps must not count as failed attempts.
+        for now in (5, 8, 10, 13, 18, 23):
+            self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), now)
+        self.assertEqual(self.task.operate_click.call_count, 5)
+        self.assertEqual(self.task.info_set.call_count, 5)
+        with self.assertRaises(RuntimeError):
+            self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 48)
+
+    def test_unknown_page_after_skip_intro_is_tapped_and_match_hud_stops_tapping(self):
+        skip = Box(2454, 71, 42, 28)
+        self.tick(WeeklyScreen(WeeklyPage.INTRO, button=skip), 0)
+        self.task.operate_click.reset_mock()
+        self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 3)
+        self.task.operate_click.assert_called_once_with(
+            self.task.box_of_screen(*self.task.WEEKLY_TAP_ROI), after_sleep=0.2
+        )
+        self.task.lw_weekly_match_running()
+        self.assertFalse(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 20))
+        self.assertEqual(self.task.operate_click.call_count, 1)
+
+    def test_unknown_page_is_not_tapped_without_start_or_after_other_actions(self):
+        for now in (3, 10):
+            self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), now))
+        self.task.operate_click.assert_not_called()
+        for screen in (
+            WeeklyScreen(WeeklyPage.RESULT, button=self.button),
+            WeeklyScreen(WeeklyPage.PROGRESSION, button=self.button),
+            WeeklyScreen(WeeklyPage.PROMOTION, button=self.button),
+            self.preparation(),
+        ):
+            with self.subTest(page=screen.page):
+                self.task.lw_reset_weekly_flow()
+                self.tick(screen, 20)
+                self.task.operate_click.reset_mock()
+                self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 30)
+                self.task.operate_click.assert_not_called()
 
 
 if __name__ == "__main__":

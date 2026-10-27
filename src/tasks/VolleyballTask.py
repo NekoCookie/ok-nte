@@ -131,9 +131,10 @@ class VolleyballTask(
         self.config_description.update(
             {
                 # [lw] Weekly navigation starts at the supplied middle-of-event screens.
-                self.CONF_MODE: "自动周赛: 从小组赛准备页、选人页或比赛中启动, "
+                self.CONF_MODE: "自动周赛: 在大世界启动会经无首铁驭和地图自动前往理想馆排球场; "
+                "也可从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
-                "适配图示7人选人布局, 晋级提示自动关闭, 获得冠军结算后完成; 入口待补充",
+                "适配图示7人选人布局, 晋级提示自动关闭, 获得冠军结算后完成",
                 self.CONF_DIAGNOSTICS: "保存发球和扣球前后截图及时间记录到logs/volleyball; "
                 "每50毫秒最多采样一次, 每次运行最多3000组, 不保存底部UID区域; 排查后可关闭",
                 self.CONF_NR_LABEL: "手动标注本次游戏NR设置, 不会自动检测或修改画质; "
@@ -162,9 +163,9 @@ class VolleyballTask(
             }
         )
         self.instructions = (  # [lw]
-            "普通模式进入比赛后启动; 自动周赛可从小组赛准备页或比赛中启动"
+            "自动周赛可在大世界、小组赛准备页或比赛中启动; 其他模式需进入比赛后启动"
             if self.is_chinese()
-            else "Start in a match; weekly mode also supports the group-stage preparation screen"
+            else "Weekly mode starts from the open world, the preparation screen or a match; other modes start in a match"
         )
         self.sleep_check_interval = 0.2
         self.match_count = 0
@@ -227,6 +228,8 @@ class VolleyballTask(
         self.info_set(self.INFO_WIN_COUNT, self.win_count)
         self.info_set(self.INFO_LOSS_COUNT, self.loss_count)
         self.info_set(self.INFO_LEVEL_STATUS, "进行中")
+        if self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY:  # [lw]
+            self.lw_enter_weekly()
         return self.auto_play()
 
     def sleep_check(self):
