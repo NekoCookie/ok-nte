@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 from ok import Box
 
 from src.lw.ocr_click_ext import (
-    OcrClickTaskMixin, next_candidate, offset_box, parse_offsets, parse_words,
-    pick_candidates, pick_text,
+    OcrClickTaskMixin, choose_match, offset_box, parse_offsets, parse_words,
+    pick_text, rank_matches,
 )
 
 
@@ -65,17 +65,29 @@ class TestOcrClick(unittest.TestCase):
         title = Box(450, 200, 60, 20, name="确认")
         button = Box(500, 500, 60, 20, name="确 认")
         self.assertEqual(
-            pick_candidates([prompt, title, button], ["取消", "确认"]),
-            ("确认", [button, title, prompt]),
+            rank_matches([prompt, title, button], ["取消", "确认"]),
+            [("确认", button), ("确认", title), ("确认", prompt)],
         )
-        self.assertIsNone(pick_candidates([prompt], ["取消"]))
+        self.assertEqual(rank_matches([prompt], ["取消"]), [])
 
-    def test_next_candidate_rotates_past_the_box_clicked_last_time(self):
-        first, second = Box(500, 500, 60, 20, name="确认"), Box(450, 200, 60, 20, name="确认")
-        self.assertIs(next_candidate([first, second], None), first)
-        self.assertIs(next_candidate([first, second], (531, 509)), second)
-        self.assertIs(next_candidate([first, second], (480, 210)), first)
-        self.assertIs(next_candidate([first, second], (900, 900)), first)
+    def test_rank_matches_keeps_word_priority_before_position(self):
+        prompt = Box(400, 300, 200, 20, name="是否确认离开对战")
+        button = Box(500, 500, 60, 20, name="确认")
+        self.assertEqual(
+            rank_matches([prompt, button], ["离开", "确认"]),
+            [("离开", prompt), ("确认", button)],
+        )
+
+    def test_choose_match_skips_tried_boxes_and_falls_through_to_later_words(self):
+        prompt = Box(400, 300, 200, 20, name="是否确认离开对战")
+        button = Box(500, 500, 60, 20, name="确认")
+        ranked = rank_matches([prompt, button], ["离开", "确认"])
+        self.assertEqual(choose_match(ranked, []), (0, []))
+        self.assertEqual(choose_match(ranked, [(500, 310)]), (1, [(500, 310)]))
+        # Everything visible was tried: start over.
+        self.assertEqual(choose_match(ranked, [(500, 310), (530, 510)]), (0, []))
+        # A tried center whose box vanished was a real click and is forgotten.
+        self.assertEqual(choose_match(ranked[1:], [(500, 310)]), (0, []))
 
     def test_unchanged_screen_cycles_to_the_other_match_and_resets_when_gone(self):
         task = _FakeTask("确认", [["确认", "确认"]] * 3 + [["设置"]] + [["确认", "确认"]])
@@ -87,6 +99,17 @@ class TestOcrClick(unittest.TestCase):
         clicked = [call.args[0].x for call in task.operate_click.call_args_list]
         # Same two boxes stay: 0 -> 200 -> 0; after they vanish the rotation starts over at 0.
         self.assertEqual(clicked, [0, 200, 0, 0])
+
+    def test_stuck_prompt_word_falls_through_to_lower_priority_button(self):
+        screen = [["是否确认离开对战", "确认"]] * 3
+        task = _FakeTask("前往/离开/确认", screen)
+        task.stop_after_sleeps = 3
+        clock = itertools.count(step=1.0)
+        with patch("src.lw.ocr_click_ext.time.monotonic", lambda: next(clock)):
+            with self.assertRaises(_Stop):
+                task.ocr_click_run()
+        clicked = [call.args[0].name for call in task.operate_click.call_args_list]
+        self.assertEqual(clicked, ["是否确认离开对战", "确认", "是否确认离开对战"])
 
     def test_latin_words_match_ignoring_case(self):
         self.assertEqual(pick_text(["Esc", "前往"], ["ESC"]), (0, "ESC"))

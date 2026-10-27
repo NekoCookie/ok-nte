@@ -34,29 +34,42 @@ def pick_text(names, words) -> tuple[int, str] | None:
     return None
 
 
-def pick_candidates(boxes, words) -> tuple[str, list] | None:
-    """All boxes matching the first word that appears: exact text first, then lowest on screen.
+def rank_matches(boxes, words) -> list[tuple[str, object]]:
+    """Every (word, box) match in click order: word priority, exact text first, then lowest.
 
     A dialog usually shows the word twice, in the prompt sentence and on the button below it,
     so exact matches and lower boxes are the better first guess."""
     normalized = [_normalize(box.name).casefold() for box in boxes]
+    ranked, used = [], set()
     for word in words:
         folded = word.casefold()
-        matched = [box for box, name in zip(boxes, normalized) if folded in name]
-        if matched:
-            matched.sort(key=lambda b: (_normalize(b.name).casefold() != folded, -b.y, b.x))
-            return word, matched
-    return None
+        hits = [i for i, name in enumerate(normalized) if folded in name and i not in used]
+        used.update(hits)
+        matched = [boxes[i] for i in hits]
+        matched.sort(key=lambda b: (_normalize(b.name).casefold() != folded, -b.y, b.x))
+        ranked.extend((word, box) for box in matched)
+    return ranked
 
 
-def next_candidate(candidates, last_center):
-    """Rotate past the box clicked last time if it is still there: that click did nothing."""
-    if last_center is not None:
-        for index, box in enumerate(candidates):
-            cx, cy = box.x + box.width / 2, box.y + box.height / 2
-            if abs(cx - last_center[0]) <= box.height and abs(cy - last_center[1]) <= box.height:
-                return candidates[(index + 1) % len(candidates)]
-    return candidates[0]
+def _box_center(box):
+    return box.x + box.width / 2, box.y + box.height / 2
+
+
+def _near(box, center) -> bool:
+    cx, cy = _box_center(box)
+    return abs(cx - center[0]) <= box.height and abs(cy - center[1]) <= box.height
+
+
+def choose_match(ranked, tried) -> tuple[int, list]:
+    """Pick the first match not clicked yet while the screen stayed put.
+
+    `tried` holds centers clicked so far; a center whose box is gone was a real click and is
+    dropped. Once every visible match has been tried the rotation starts over."""
+    tried = [c for c in tried if any(_near(box, c) for _, box in ranked)]
+    for index, (_, box) in enumerate(ranked):
+        if not any(_near(box, c) for c in tried):
+            return index, tried
+    return 0, []
 
 
 def parse_offsets(text) -> dict[str, tuple[float, float]]:
@@ -148,8 +161,8 @@ class OcrClickTaskMixin:
         next_click = 0.0
         last_words = None
         last_offsets = None
-        # (word, click center) of the previous click; cleared once that word leaves the screen.
-        last_clicked = None
+        # Centers clicked without the screen changing; each one is skipped while it stays put.
+        tried = []
         # One walk per combat/click, so an idle field never turns into endless running.
         walk_spent = False
         while True:
@@ -177,9 +190,10 @@ class OcrClickTaskMixin:
                 walk_spent = False
                 continue
             boxes = (self.ocr(threshold=self.OCR_THRESHOLD) or []) if words else []
-            picked = pick_candidates(boxes, words)
-            if picked is None or (last_clicked is not None and picked[0] != last_clicked[0]):
-                last_clicked = None
+            ranked = rank_matches(boxes, words)
+            picked = ranked or None
+            if picked is None:
+                tried = []
             walk_seconds = self._ocr_click_float(self.CONF_WALK_SECONDS, 10.0, 0.0, 60.0)
             if picked is None and walk_seconds > 0 and not walk_spent and self.is_in_team():
                 self.info_set("状态", "向前走找战斗")
@@ -190,21 +204,19 @@ class OcrClickTaskMixin:
             if picked is None:
                 self.info_set("状态", "未识别到配置文字" if words else "点击文字为空, 等待配置")
             elif time.monotonic() >= next_click:
-                word, candidates = picked
+                index, tried = choose_match(ranked, tried)
+                word, box = ranked[index]
                 key = self.KEY_WORDS.get(word.casefold())
                 if key is not None:
                     result = self.send_key(key)
                     done = f"已按键: {word}"
                 else:
-                    box = next_candidate(
-                        candidates, last_clicked[1] if last_clicked else None
-                    )
-                    last_clicked = (word, (box.x + box.width / 2, box.y + box.height / 2))
+                    tried.append(_box_center(box))
                     target = offset_box(box, offsets.get(word))
                     result = self.operate_click(target, action_name="ocr_click_word")
                     done = f"已点击: {word}"
-                    if len(candidates) > 1:
-                        done += f" (第{candidates.index(box) + 1}/{len(candidates)}个)"
+                    if len(ranked) > 1:
+                        done += f" (第{index + 1}/{len(ranked)}个: {_normalize(box.name)})"
                 next_click = time.monotonic() + (click_interval if result is not False else 0.5)
                 if result is not False:
                     walk_spent = False
