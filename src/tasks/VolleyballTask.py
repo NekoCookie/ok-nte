@@ -12,6 +12,7 @@ from src.lw.volleyball_ext import (  # [lw]
     VolleyballSpikeExtMixin,
     volleyball_hud_visible,
 )
+from src.lw.volleyball_exp import VolleyballExpMixin  # [lw]
 from src.lw.volleyball_weekly import VolleyballWeeklyMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
@@ -35,6 +36,7 @@ class VolleyballMatchState(StrEnum):
 class VolleyballTask(
     VolleyballDiagnosticsMixin,
     VolleyballWeeklyMixin,
+    VolleyballExpMixin,
     VolleyballSpikeExtMixin,
     NTEOneTimeTask,
     BaseNTETask,
@@ -131,7 +133,9 @@ class VolleyballTask(
         self.config_description.update(
             {
                 # [lw] Weekly navigation starts at the supplied middle-of-event screens.
-                self.CONF_MODE: "自动周赛: 在大世界启动会经无首铁驭和地图自动前往理想馆排球场; "
+                self.CONF_MODE: "刷经验: 在大世界启动会传送到房屋, 再经地图前往星沉湾排球场, "
+                "选择热身时间01, 残虹主控、薄荷队友后开始比赛, 结算后重新开始; "
+                "自动周赛: 在大世界启动会经无首铁驭和地图自动前往理想馆排球场; "
                 "也可从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
                 "适配图示7人选人布局, 晋级提示自动关闭, 获得冠军结算后完成",
@@ -163,9 +167,9 @@ class VolleyballTask(
             }
         )
         self.instructions = (  # [lw]
-            "自动周赛可在大世界、小组赛准备页或比赛中启动; 其他模式需进入比赛后启动"
+            "刷经验和自动周赛可在大世界、选关或准备页、比赛中启动; 自动闯关需进入比赛后启动"
             if self.is_chinese()
-            else "Weekly mode starts from the open world, the preparation screen or a match; other modes start in a match"
+            else "Exp and weekly modes start from the open world, the court menus or a match; auto mode starts in a match"
         )
         self.sleep_check_interval = 0.2
         self.match_count = 0
@@ -228,8 +232,11 @@ class VolleyballTask(
         self.info_set(self.INFO_WIN_COUNT, self.win_count)
         self.info_set(self.INFO_LOSS_COUNT, self.loss_count)
         self.info_set(self.INFO_LEVEL_STATUS, "进行中")
-        if self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY:  # [lw]
-            self.lw_enter_weekly()
+        match self.config.get(self.CONF_MODE):  # [lw] Open-world entries for the long-running modes.
+            case VolleyballWeeklyMixin.MODE_WEEKLY:
+                self.lw_enter_weekly()
+            case self.MODE_EXP:
+                self.lw_enter_exp()
         return self.auto_play()
 
     def sleep_check(self):
