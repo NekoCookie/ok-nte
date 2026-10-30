@@ -12,6 +12,7 @@ from ok import Logger, safe_get
 from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
+from src.lw.long_press_diag import LongPressDiagMixin
 from src.lw.team_roster import (
     TeamIdentitySnapshot,
     TeamReloadRequested,
@@ -70,7 +71,7 @@ def _diag_switch_side(char) -> bool:
     return _state_redraws_portrait(char) or isinstance(char, BlackbirdSubDps)
 
 
-class CombatExtMixin(_TaskProxy):
+class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
     UNKNOWN_CD_SECONDS = 20.0
@@ -363,6 +364,7 @@ class CombatExtMixin(_TaskProxy):
         switch_in_started = getattr(switch_to, "lw_switch_in_started", None)
         if callable(switch_in_started):
             switch_in_started()
+        self.lw_long_press_switch_begin(current_char, switch_to)
         return self.lw_switch_diag_start(current_char, switch_to)
 
     # Diagnostic logs 2026-10-17/18: a frame whose health bar changed one frame before the
@@ -444,6 +446,7 @@ class CombatExtMixin(_TaskProxy):
             diag.waiting(frame)
 
     def lw_switch_diag_detected(self, diag, frame, reason) -> None:
+        self.lw_long_press_switch_detected(reason)
         if diag is not None:
             diag.detected(frame, reason)
             self._lw_switch_diag_tail_owner = diag
