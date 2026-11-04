@@ -170,6 +170,7 @@ class OcrClickTaskMixin:
         # One walk per combat/click, so an idle field never turns into endless running.
         walk_spent = False
         abyss_team = ocr_temp_abyss_team.TempAbyss(self)  # [lw-temp] 全站深境选人/选BUFF
+        self._lw_temp_abyss = abyss_team  # [lw-temp] 战死重开
         while True:
             words = parse_words(self.config.get(self.CONF_WORDS, ""))
             if words != last_words:
@@ -195,6 +196,7 @@ class OcrClickTaskMixin:
                 with self.retarget_turn_policy(enable=True):
                     self.lw_combat_run()
                 self.log_info("OCR识别点击: 脱离战斗, 继续识别")
+                abyss_team.death.after_combat()  # [lw-temp] 战死: ESC 重新挑战
                 walk_spent = False
                 continue
             boxes = (self.ocr(threshold=self.OCR_THRESHOLD) or []) if words else []
@@ -238,6 +240,10 @@ class OcrClickTaskMixin:
                     self.info_set("状态", f"点击被拦截: {word}")
             self.sleep(scan_interval)
         self.log_info(f"OCR识别点击到达最长运行时间, 共点击 {clicks} 次", notify=True)
+
+    def lw_combat_abort_reason(self) -> str | None:  # [lw-temp] 全站深境战死重开
+        temp = getattr(self, "_lw_temp_abyss", None)
+        return temp.death.abort_reason() if temp is not None else None
 
     def lw_retarget_interrupt(self) -> bool:
         """Target lost and a configured word (a settlement button) shows: the fight is over."""

@@ -10,6 +10,9 @@
 看正向效果: 属性伤害只要咒和暗(含全属性), 其他属性先跳过, 咒/暗和非属性的效果点"更换";
 看完 5 张还没满, 再从第 1 张起把跳过的补上(每次更换也去掉一个反向效果, 如 boss 抗性);
 底部"正向效果"满了(如 3/3)就点右上角关闭。配置"全站深境选BUFF(临时)"可关。
+
+战斗中确认有角色战死(头像变灰/小羊、复活弹窗或切人超时): 退出战斗循环, 按 ESC, 点"重新挑战";
+之后的确认、开始挑战照常交给 OCR 识别点击。配置"全站深境战死重开(临时)"可关。
 删除时: 删本文件、assets/lw_temp_abyss_team/、tests/test_ocr_temp_abyss_team.py,
 以及 src/lw/ocr_click_ext.py 里标 [lw-temp] 的几行。
 """
@@ -68,6 +71,9 @@ WANTED_ELEMENTS = frozenset("咒暗全")
 POSITIVE_COUNT_RE = re.compile(r"正向效果\s*(\d+)\s*/\s*(\d+)")
 ELEMENT_RE = re.compile(r"(\S)属性")
 
+CONF_DEATH_RESTART = "全站深境战死重开(临时)"
+RESTART_TEXT = "重新挑战"
+
 
 def configure(task) -> None:
     """Register the team option on the OCR click task."""
@@ -81,6 +87,10 @@ def configure(task) -> None:
         "临时功能: 弹出还有BUFF可选为正位效果时点取消, 参战人员改为 黑羽/早雾/安魂曲/残虹 1-4, "
         "进挑战设计依次看正向效果: 属性伤害只要咒和暗, 其余可更换的点更换, 不满再用跳过的补满, "
         "满了点关闭"
+    )
+    task.default_config[CONF_DEATH_RESTART] = True
+    task.config_description[CONF_DEATH_RESTART] = (
+        "临时功能: 战斗中确认有角色战死就按 ESC 点重新挑战, 之后照常 OCR 识别点击"
     )
     config_type = getattr(task, "config_type", None)
     if isinstance(config_type, dict):
@@ -201,6 +211,7 @@ class TempAbyss:
     def __init__(self, task):
         self.buff = TempAbyssBuffSetup(task)
         self.team = TempAbyssTeamSetup(task)
+        self.death = TempAbyssDeathRestart(task)
 
     def maybe_run(self, box_names) -> bool:
         return self.buff.maybe_run(box_names) or self.team.maybe_run(box_names)
@@ -413,6 +424,44 @@ class TempAbyssBuffSetup(_Steps):
             if count is not None or time.monotonic() >= deadline:
                 return count
             task.sleep(STEP_WAIT)
+
+
+class TempAbyssDeathRestart(_Steps):
+    """[lw-temp] A teammate died: leave the fight, ESC, 重新挑战."""
+
+    def __init__(self, task):
+        super().__init__(task)
+        self.restart_pending = False
+
+    def abort_reason(self) -> str | None:
+        """Asked by the combat loop before every turn."""
+        if self.disabled or not self.task.config.get(CONF_DEATH_RESTART, True):
+            return None
+        dead = [
+            char for char in getattr(self.task, "chars", None) or ()
+            if char is not None and getattr(char, "is_dead", False)
+        ]
+        if not dead:
+            return None
+        self.restart_pending = True
+        names = ", ".join(str(getattr(char, "char_name", char)) for char in dead)
+        return f"[临时] {names} 战死, 按 ESC 重新挑战"
+
+    def after_combat(self) -> None:
+        if not self.restart_pending:
+            return
+        self.restart_pending = False
+        self._fail_safely(self._restart, "战死重新挑战")
+
+    def _restart(self):
+        task = self.task
+        task.send_key("esc")
+        task.sleep(STEP_WAIT)
+        caption = self._wait_text(RESTART_TEXT)
+        if caption is None:
+            raise _SetupFailed("按 ESC 后没找到\"重新挑战\"")
+        task.operate_click(caption, action_name="lw_temp_abyss_restart")
+        task.log_info("[临时] 已按 ESC 点重新挑战, 继续OCR识别点击")
 
 
 class _SetupFailed(Exception):

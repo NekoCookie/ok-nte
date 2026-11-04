@@ -1,7 +1,8 @@
 """[lw-temp] 全站深境选人临时功能: synthetic screens built from the avatar templates."""
 
 import unittest
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
@@ -269,6 +270,69 @@ class TestTempAbyssBuff(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(team.buff_wanted(text))
         self.assertEqual(team.positive_count(["正向效果 2 / 3"]), (2, 3))
+
+
+class _FakeDeathGame:
+    def __init__(self, menu_names=("继续", "重新挑战", "退出")):
+        self.config = {}
+        self.chars = [SimpleNamespace(char_name=f"c{i}", is_dead=False) for i in range(4)]
+        self.menu_names = menu_names
+        self.esc_pressed = False
+        self.clicked = []
+        self.log_info, self.log_error = MagicMock(), MagicMock()
+        self.sleep = MagicMock()
+        self.frame = np.zeros((team.REF_HEIGHT, team.REF_WIDTH, 3), np.uint8)
+
+    def next_frame(self):
+        return self.frame
+
+    def send_key(self, key):
+        self.esc_pressed = key == "esc"
+
+    def ocr(self, threshold):
+        if not self.esc_pressed:
+            return []
+        return [Box(1100, 600 + 60 * i, 200, 40, name=n) for i, n in enumerate(self.menu_names)]
+
+    def operate_click(self, target, action_name=None):
+        self.clicked.append(target.name)
+        return True
+
+
+class TestTempAbyssDeathRestart(unittest.TestCase):
+    def test_a_dead_teammate_stops_the_fight_then_esc_and_restart(self):
+        game = _FakeDeathGame()
+        death = team.TempAbyssDeathRestart(game)
+        self.assertIsNone(death.abort_reason())
+        game.chars[2].is_dead = True
+        self.assertIn("c2", death.abort_reason())
+        death.after_combat()
+        self.assertTrue(game.esc_pressed)
+        self.assertEqual(game.clicked, ["重新挑战"])
+        death.after_combat()  # done once per death
+        self.assertEqual(game.clicked, ["重新挑战"])
+
+    def test_a_fight_without_deaths_is_left_alone(self):
+        game = _FakeDeathGame()
+        death = team.TempAbyssDeathRestart(game)
+        death.after_combat()
+        self.assertFalse(game.esc_pressed)
+
+    def test_the_option_can_be_switched_off(self):
+        game = _FakeDeathGame()
+        game.config[team.CONF_DEATH_RESTART] = False
+        game.chars[0].is_dead = True
+        self.assertIsNone(team.TempAbyssDeathRestart(game).abort_reason())
+
+    def test_no_restart_button_after_esc_reports_and_stops_trying(self):
+        game = _FakeDeathGame(menu_names=("继续",))
+        death = team.TempAbyssDeathRestart(game)
+        game.chars[1].is_dead = True
+        death.abort_reason()
+        with patch.object(team, "SCREEN_TIMEOUT", 0):
+            death.after_combat()
+        game.log_error.assert_called_once()
+        self.assertIsNone(death.abort_reason())
 
 
 if __name__ == "__main__":
