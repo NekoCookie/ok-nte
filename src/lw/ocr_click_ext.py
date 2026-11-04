@@ -242,8 +242,8 @@ class OcrClickTaskMixin:
         self.log_info(f"OCR识别点击到达最长运行时间, 共点击 {clicks} 次", notify=True)
 
     def lw_combat_abort_reason(self) -> str | None:  # [lw-temp] 全站深境战死重开
-        temp = getattr(self, "_lw_temp_abyss", None)
-        return temp.death.abort_reason() if temp is not None else None
+        temp = getattr(self, "_lw_temp_abyss", None)  # [lw-temp]
+        return temp.death.abort_reason() if temp is not None else None  # [lw-temp]
 
     def lw_retarget_interrupt(self) -> bool:
         """Target lost and a configured word (a settlement button) shows: the fight is over."""
