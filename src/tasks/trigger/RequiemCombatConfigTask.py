@@ -493,7 +493,8 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_SUPPORT_SKILL_PREEMPTION: "开=允许切人时, 辅助 E 就绪会在环合前抢占; 关=仅按普通评分切人",
                 self.CONF_SUPPORT_ULTIMATE_PREEMPTION: "开=辅助 Q 待铺时在环合前抢占; 关=仅按普通评分参与切人",
                 self.CONF_COAXIS_REQUIEM_ENABLE: (
-                    "与已开启合轴的残虹/黑羽接棒; 关闭且另两人合轴时让出无资源站场, 技能与环合仍正常出场"
+                    "与已开启合轴的残虹/黑羽接棒; 关闭且另两人合轴时让出无资源站场, 技能与环合仍正常出场; "
+                    "队里没有黑羽或黑羽不在魔女形态时, 安魂曲总会顶上与残虹合轴"
                 ),
                 **blackbird_coaxis.DESCRIPTIONS,
                 self.CONF_COAXIS_ZANKOU_ENABLE: (

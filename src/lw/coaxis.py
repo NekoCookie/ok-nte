@@ -124,16 +124,20 @@ def coordinated_axis_team(
     def impl(member):
         return str(getattr(member, "impl_id", ""))
 
-    # Blackbird out of her Witch form (no ultimate to overlap with): Zankou falls back to
-    # overlapping with Requiem, whatever Requiem's own switch says (user rule).
+    # Blackbird out of her Witch form (no ultimate to overlap with) or not in the team at all:
+    # Zankou falls back to overlapping with Requiem, whatever Requiem's own switch says (user
+    # rule). A Blackbird in the team with her own switch off keeps the switches as they are.
+    blackbirds = [mate for mate in living if impl(mate) == BLACKBIRD_SUB_DPS_IMPL_ID]
     requiem_fills_in = any(
         impl(mate) == ZANKOU_MAIN_DPS_IMPL_ID and switched_on(mate) for mate in living
-    ) and any(
-        impl(mate) == BLACKBIRD_SUB_DPS_IMPL_ID
-        and switched_on(mate)
-        and getattr(mate, "witch_axis_stage", None) is None
-        and not getattr(mate, "in_ult", False)
-        for mate in living
+    ) and (
+        not blackbirds
+        or any(
+            switched_on(mate)
+            and getattr(mate, "witch_axis_stage", None) is None
+            and not getattr(mate, "in_ult", False)
+            for mate in blackbirds
+        )
     )
 
     def enabled(member):

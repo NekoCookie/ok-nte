@@ -153,6 +153,23 @@ class TestCoaxisParticipants(unittest.TestCase):
         task, _ = configured_team((False, False, True))  # no Zankou overlap: nothing to fill
         self.assertFalse(coordinated_axis_partners(task.chars[2]))
 
+    def test_requiem_fills_in_for_zankou_without_blackbird_in_the_team(self):
+        task, _ = configured_team((False, True, True))
+        requiem, zankou, blackbird = task.chars
+        task.chars.remove(blackbird)  # Requiem + Zankou team, Requiem's switch off
+        self.assertEqual(coordinated_axis_partners(zankou), (requiem,))
+        self.assertEqual(coordinated_axis_partners(requiem), (zankou,))
+        task.chars.append(blackbird)
+        blackbird.is_dead = True  # a dead Blackbird has no Witch form either
+        self.assertEqual(coordinated_axis_partners(zankou), (requiem,))
+        blackbird.is_dead = False
+        task, _ = configured_team((False, True, False))
+        task.chars[2].witch_axis_stage = None  # her own switch off: switches stay as set
+        self.assertFalse(coordinated_axis_partners(task.chars[1]))
+        task, _ = configured_team((False, False, True))
+        task.chars.pop()  # Zankou's switch off: nothing to fill without Blackbird either
+        self.assertFalse(coordinated_axis_partners(task.chars[0]))
+
     def test_dead_external_and_switch_disabled_roles_cannot_join(self):
         task, _ = configured_team()
         source, other, external = task.chars
