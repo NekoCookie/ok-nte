@@ -2,12 +2,16 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
+
 from src.char.BaseChar import BaseChar
 from src.char.core.CharRegistry import char_registry
 from src.char.Requiem import Requiem
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.combat.planner import ActionSlot, CombatPlanner
 from src.combat.planner.types import ActionIntent
+from src.Labels import Labels
+from src.lw import blackbird_coaxis
 from src.lw.blackbird_sub_dps import (
     MODE,
     MODE_SAKIRI_OPENING,
@@ -1094,6 +1098,71 @@ class TestOpeningFollowsTheMode(unittest.TestCase):
                     (sakiri, zankou, False, "lw opening zankou gold skill"),
                     (zankou, requiem, True, "lw opening zankou gold skill ring"),
                 ])
+
+
+class TestWitchFormFromTheQIcon(unittest.TestCase):
+    """Live 2026-11-04 (abyss floor change): the remembered Witch form went wrong."""
+
+    def setUp(self):
+        _Clock.now = 0.0
+
+    def blackbird(self, icon_shows):
+        char, casts, _state = _make_blackbird()
+        icon = [icon_shows]
+        waits = []
+
+        def wait_until(condition, post_action=None, time_out=0):
+            waits.append(time_out)
+            return condition()
+
+        char.task.frame = np.zeros((4, 4, 3), np.uint8)
+        char.task.find_one = lambda feature: (
+            object() if icon[0] and feature == Labels.blackbird_ult_2 else None
+        )
+        char.task.wait_until = wait_until
+        char.click_with_interval = lambda *_, **__: None
+        return char, casts, waits
+
+    def test_a_remembered_form_missing_on_screen_is_dropped_after_a_second_look(self):
+        char, _casts, waits = self.blackbird(icon_shows=False)
+        char.in_ult, char.witch_axis_stage = True, blackbird_coaxis.STAGE_FIRST
+        char.sync_witch_form_with_screen(coaxis_enabled=True)
+        self.assertFalse(char.in_ult)
+        self.assertIsNone(char.witch_axis_stage)
+        self.assertEqual(waits, [BlackbirdSubDps.WITCH_FORM_CONFIRM_WAIT])
+
+    def test_a_form_on_screen_is_taken_over(self):
+        char, _casts, waits = self.blackbird(icon_shows=True)
+        char.sync_witch_form_with_screen(coaxis_enabled=True)
+        self.assertTrue(char.in_ult)
+        self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        char, _casts, _waits = self.blackbird(icon_shows=True)
+        char.sync_witch_form_with_screen(coaxis_enabled=False)
+        self.assertTrue(char.in_ult)
+        self.assertIsNone(char.witch_axis_stage)
+        self.assertEqual(waits, [])
+
+    def test_an_agreeing_icon_costs_one_frame(self):
+        for shows in (True, False):
+            with self.subTest(shows=shows):
+                char, _casts, waits = self.blackbird(icon_shows=shows)
+                char.in_ult = shows
+                char.sync_witch_form_with_screen(coaxis_enabled=False)
+                self.assertEqual(char.in_ult, shows)
+                self.assertEqual(waits, [])
+
+    def test_without_a_frame_the_memory_stands(self):
+        char, _casts, _waits = self.blackbird(icon_shows=False)
+        char.task.frame = None
+        char.in_ult = True
+        char.sync_witch_form_with_screen(coaxis_enabled=False)
+        self.assertTrue(char.in_ult)
+
+    def test_a_form_left_by_someone_else_is_closed_instead_of_reopened(self):
+        # The Q a misread teammate cast was her Q1: her Q now closes the form.
+        char, casts, _waits = self.blackbird(icon_shows=True)
+        _run_entry(char)
+        self.assertEqual(casts, ["Q2", "E"])
 
 if __name__ == "__main__":
     unittest.main()

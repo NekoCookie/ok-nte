@@ -35,9 +35,12 @@ import time
 from dataclasses import replace
 from enum import Enum
 
+import numpy as np
+
 from src import text_white_color
 from src.char.Blackbird import Blackbird
 from src.combat.planner import FieldClaim, FollowupStep, Planner
+from src.Labels import Labels
 from src.lw import blackbird_coaxis
 from src.lw.coaxis import (
     overlap_stint,
@@ -387,7 +390,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         def quick_turn():
             # Q1 -> Q2 -> E: the Witch form only lingers when Q2 did not come out, which
-            # the turn remembers instead of reading the screen.
+            # the turn remembers; the entry checks the memory against the Q icon.
             if not self.in_ult and (yield ultimate):
                 self.in_ult = True
                 self._wait_for_second_ultimate()
@@ -435,6 +438,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.sleep(0.05)
                 return
             self.stint_opens_dark_star = False
+            self.sync_witch_form_with_screen(coaxis_enabled)
             # She is a main DPS too: a ready Q1 is not held back by the Dark Star window.
             q1_now = coaxis_enabled and self.q1_goes_now()
             in_witch_overlap = coaxis_enabled and self.witch_axis_stage is not None
@@ -621,6 +625,58 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         duration = time.time() - start
         self.task.lw_add_freeze_duration(start, duration, cause="ultimate")
         return duration
+
+    WITCH_FORM_CONFIRM_WAIT = 0.5  # RU's Witch-form detection wait on entry
+
+    def witch_form_on_screen(self, confirm_wait: float = 0.0) -> bool | None:
+        """Whether the Witch-form Q2 icon shows; None without a frame to read.
+
+        Without ``confirm_wait`` one frame decides; with it a missing icon is looked for
+        again for that long, attacking meanwhile as RU did.
+        """
+
+        task = self.task
+        if not isinstance(getattr(task, "frame", None), np.ndarray):
+            return None
+
+        def seen():
+            return task.find_one(Labels.blackbird_ult_2) is not None
+
+        if seen():
+            return True
+        if confirm_wait <= 0:
+            return False
+        return bool(
+            task.wait_until(seen, post_action=self.click_with_interval, time_out=confirm_wait)
+        )
+
+    def sync_witch_form_with_screen(self, coaxis_enabled: bool) -> None:
+        """Correct the remembered Witch form from the Q icon on entry.
+
+        Live 2026-11-04 (abyss floor change): a teammate still taken for the previous team
+        cast her Q1, the new Blackbird took her Q2 for a Q1 and then waited in a Witch form
+        that was gone. The icon read costs one frame when it agrees with the memory.
+        """
+
+        remembered = bool(self.in_ult) or self.witch_axis_stage is not None
+        # A frame from just before the switch can still show the previous HUD, so only a
+        # missing icon gets a second look.
+        on_screen = self.witch_form_on_screen(
+            confirm_wait=self.WITCH_FORM_CONFIRM_WAIT if remembered else 0.0
+        )
+        if on_screen is None or on_screen == remembered:
+            return
+        if not on_screen:
+            self.logger.info("blackbird witch form remembered but not on screen; dropping it")
+            self.end_witch_axis()
+            return
+        self.logger.info("blackbird witch form on screen but not remembered; taking it over")
+        self.in_ult = True
+        if coaxis_enabled:
+            # Overlap stints from A1; Q2 timing counts from now as its start is unknown.
+            self.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+            self.witch_field_used = 0.0
+            self.witch_heavy_rounds = 0
 
     def start_witch_axis(self):
         self.witch_axis_stage = blackbird_coaxis.STAGE_OPENED
