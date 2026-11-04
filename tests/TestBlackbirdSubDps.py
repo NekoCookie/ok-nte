@@ -287,6 +287,54 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertIs(self.blackbird.dark_star_step(), Step.WINDOW)
         self.assertFalse(dark_star_setup_pending(self.team.requiem))
 
+    def test_ultimates_ready_inside_the_window_go_once_it_ran_out(self):
+        # Live 2026-11-04 23:45: Zankou's Q, ready since the window, came in 0.5s after
+        # its 10s, was held for the next round and only went out 42s later.
+        self.team.zankou.lw_stored_flame = True
+        self.blackbird.opening_turn_complete = True
+        self.blackbird.left_field_time = _Clock.now
+        self.assertIs(self.blackbird.dark_star_step(), Step.WINDOW)
+        _Clock.now += DEFAULTS[DARK_STAR_HOLD] + 0.5
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+        self.assertFalse(dark_star_setup_pending(self.team.zankou))
+
+    def test_ultimates_ready_only_after_the_window_still_wait_for_the_next(self):
+        self.team.zankou.lw_stored_flame = True
+        self.blackbird.opening_turn_complete = True
+        self.blackbird.left_field_time = _Clock.now
+        self.team.state["main_ult"] = False
+        self.assertIs(self.blackbird.dark_star_step(), Step.WINDOW)
+        _Clock.now += DEFAULTS[DARK_STAR_HOLD] + 0.5
+        self.team.state["main_ult"] = True
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+        self.assertTrue(dark_star_setup_pending(self.team.zankou))
+
+    def test_one_misread_frame_does_not_restart_the_round(self):
+        # Live 2026-11-04: a ready Q read 0.70 for one frame; the 12s cap restarted.
+        self.team.zankou.lw_stored_flame = True
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+        started = self.blackbird.round_start
+        _Clock.now += 5.0
+        self.team.state["main_ult"] = False
+        self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)  # routes nothing meanwhile
+        self.team.state["main_ult"] = True
+        _Clock.now += 0.1
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+        self.assertEqual(self.blackbird.round_start, started)
+        _Clock.now += DEFAULTS[ROUND_SETUP] - 5.0
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+
+    def test_a_round_ends_once_its_ultimates_stay_gone(self):
+        self.team.zankou.lw_stored_flame = True
+        self.blackbird.opening_turn_complete = True
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+        self.team.state["main_ult"] = False
+        self.blackbird.dark_star_step()
+        self.assertGreaterEqual(self.blackbird.round_start, 0)
+        _Clock.now += BlackbirdSubDps.MAIN_ULT_GONE_CONFIRM
+        self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)
+        self.assertLess(self.blackbird.round_start, 0)
+
     def test_expired_sakiri_buff_calls_sakiri_before_the_ultimates(self):
         self.team.zankou.lw_stored_flame = True
         _Clock.now += SAKIRI_BUFF_DURATION - SAKIRI_BUFF_MARGIN + 0.1

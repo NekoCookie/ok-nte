@@ -293,6 +293,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     SECOND_ULTIMATE_POLL_INTERVAL = 0.1
     DARK_STAR_REACTION_WAIT = 3.0
     WITCH_Q1_FREEZE = 2.6  # RU Blackbird's Q1 unfreeze wait, still recorded as the freeze
+    MAIN_ULT_GONE_CONFIRM = 1.0  # a round ends once its ultimates read gone this long
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -917,14 +918,21 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         ):
             return Step.IDLE
         # Both main DPS ultimates need cooldown and energy; the icon covers both.
-        if not self._main_dps_ultimate_ready() and not opening_buff_pending:
-            self.round_start = -1.0
-            self.sakiri_wait_start = -1.0
+        if self._main_dps_ultimate_ready() or opening_buff_pending:
+            self.main_ult_missing_since = -1.0
+        else:
+            if self.round_start < 0 or self._main_ult_gone():
+                self.round_start = -1.0
+                self.sakiri_wait_start = -1.0
+                self.main_ult_missing_since = -1.0
+            # Not yet confirmed gone: the round keeps its timer but routes nothing meanwhile.
             return Step.WINDOW if in_window and self.opening_turn_complete else Step.IDLE
         if self.round_start < 0:
             self.round_start = self._stamp()
             self.logger.info("dark star round start")
         if self._elapsed(self.round_start) >= config_seconds(config, ROUND_SETUP):
+            return Step.LATE
+        if self._round_missed_its_window(config):
             return Step.LATE
         if config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
             return Step.FLAME
@@ -938,6 +946,33 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if in_window and self.opening_turn_complete:
             return Step.WINDOW
         return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
+
+    def _round_missed_its_window(self, config) -> bool:
+        """The round's ultimates were ready inside a Dark Star window whose time ran out.
+
+        Live 2026-11-04 23:45: Zankou's Q, ready since the window, came in 0.5s after its
+        10s and waited 42s for the next round's setup. Only ultimates that turn ready after
+        a window wait for the next Dark Star.
+        """
+
+        if self.left_field_time < 0 or self.round_start < self.left_field_time:
+            return False
+        hold = config_seconds(config, DARK_STAR_HOLD)
+        if self._elapsed(self.left_field_time) < hold:
+            return False
+        round_began_after = self._elapsed(self.left_field_time) - self._elapsed(self.round_start)
+        return round_began_after < hold
+
+    def _main_ult_gone(self) -> bool:
+        """A main DPS ultimate read as not ready for a while, not just one frame.
+
+        Live 2026-11-04: single misread frames (0.70, 0.69 for a ready ultimate) ended
+        the round twice, so its ROUND_SETUP cap restarted and never came.
+        """
+
+        if self.main_ult_missing_since < 0:
+            self.main_ult_missing_since = self._stamp()
+        return self._stamp() - self.main_ult_missing_since >= self.MAIN_ULT_GONE_CONFIRM
 
     def start_sakiri_charge(self, sakiri) -> None:
         """Start the charge budget only when Sakiri actually starts charging on field."""
@@ -1151,6 +1186,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.left_field_time = -1.0
         self.round_start = -1.0
         self.sakiri_wait_start = -1.0
+        self.main_ult_missing_since = -1.0
         self.stint_opens_dark_star = False
         self.dark_star_opened = False
         self.first_dark_star_tried = False
