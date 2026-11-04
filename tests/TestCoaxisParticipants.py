@@ -1304,7 +1304,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
             self.assertFalse(blackbird.lw_can_switch_in())
 
-    def first_dark_star_opening(self, ring_full):
+    def first_dark_star_opening(self, ring_full, e_cools_after_cast=False):
         """Requiem-field opening: Q1 ready, no Dark Star yet; run it through the planner."""
 
         team, casts = self.witch_team(stage=None)
@@ -1320,6 +1320,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
             return True
 
         blackbird.click_skill = lambda **_: skill()
+        if e_cools_after_cast:
+            blackbird.skill_available = lambda: "E" not in casts
+            team.task.cds = {}  # Sakiri's resource claims are scored once Blackbird leaves
         sakiri.index, sakiri.last_perform, sakiri.last_switch_time = 3, 0, -1
         sakiri.team_has_main_dps = lambda: True
         sakiri.lw_skills_disabled_for_test = lambda: False
@@ -1362,6 +1365,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(entry_casts, ["E"])
         self.assertIsNone(requiem_turn)
         self.assertEqual(casts[-1], "Q1")
+        self.assertIsNotNone(blackbird.witch_axis_stage)
+
+    def test_back_from_the_first_dark_star_with_e_cooling_q1_goes_at_once(self):
+        # Live 2026-11-04: back from Requiem her E was cooling; the refused E ended the
+        # entry while the return request was still active and she left without Q1.
+        entry_casts, _requiem_turn, casts, blackbird = self.first_dark_star_opening(
+            False, e_cools_after_cast=True
+        )
+        self.assertEqual(entry_casts, ["E"])
+        self.assertEqual(casts, ["E", "Q1"])
         self.assertIsNotNone(blackbird.witch_axis_stage)
 
     def test_q1_without_effect_gives_up_after_five_presses_and_waits(self):

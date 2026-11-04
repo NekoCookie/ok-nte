@@ -400,9 +400,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if self.in_ult and (yield ultimate):
                 self.end_witch_axis()  # Q2 closes the Witch form kept from last time
             cycle_full = self.is_cycle_full()
+            # A refused E is not yielded: while a request blocks the entry flow (the return
+            # from the first Dark Star) a failed action would end the entry before Q1.
+            skill_allowed = context is None or context.is_action_allowed(self, skill)
             if cycle_full and not coaxis_enabled:
                 self.stint_opens_dark_star = True  # E would only refill a full cycle
-            elif (yield skill) or cycle_full:
+            elif (skill_allowed and (yield skill)) or cycle_full:
                 # Overlap keeps the Witch form long: E is back long before Q2, so a full
                 # cycle does not hold it (user rule).
                 self.stint_opens_dark_star = True
