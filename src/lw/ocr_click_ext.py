@@ -6,7 +6,7 @@ import time
 
 from ok import Box
 
-from src.lw.ocr_temp_abyss_team import TempAbyssTeamSetup  # [lw-temp]
+from src.lw import ocr_temp_abyss_team  # [lw-temp]
 
 WORD_SPLIT_RE = re.compile(r"[/,\uFF0C\u3001;\uFF1B\n]")
 # One offset per line: \u6587\u5B57=\u6A2A\u5411,\u7EB5\u5411 (also accepts ':' and full-width separators).
@@ -126,6 +126,7 @@ class OcrClickTaskMixin:
             self.CONF_USE_ULT: True,
             self.CONF_WALK_SECONDS: 10.0,
         })
+        ocr_temp_abyss_team.configure(self)  # [lw-temp]
         self.config_description.update({
             self.CONF_WORDS: "全屏OCR, 按文字从左到右优先点击, 支持/、逗号和换行; "
                              "如 无尽挑战/开始挑战; 每项至少2个字, 忽略空格和大小写; "
@@ -168,7 +169,7 @@ class OcrClickTaskMixin:
         tried = []
         # One walk per combat/click, so an idle field never turns into endless running.
         walk_spent = False
-        abyss_team = TempAbyssTeamSetup(self)  # [lw-temp] 全站深境空队伍先选人
+        abyss_team = ocr_temp_abyss_team.TempAbyssTeamSetup(self)  # [lw-temp] 全站深境空队伍先选人
         while True:
             words = parse_words(self.config.get(self.CONF_WORDS, ""))
             if words != last_words:

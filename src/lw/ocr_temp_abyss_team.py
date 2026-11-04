@@ -1,8 +1,9 @@
 """[lw-temp] 全站深境选人: OCR识别点击里的临时功能, 用户 2026-11-04 要求, 后期删除.
 
-参战人员一个没选时(左边第一格是空位): 点"设置", 在右边列表按固定顺序点 12 个头像
-(模板 assets/lw_temp_abyss_team/01-12.png, 从用户截图裁出), 点"关闭", 再在左边按顺序点
-第一行 4 个头像排出上场顺序; 做完交还 OCR 识别点击(随后照常点"开始挑战")。
+参战人员一个没选时(左边第一格是空位): 点"设置", 在右边列表按所选队伍的顺序点 12 个头像
+(模板 assets/lw_temp_abyss_team/01-12.png, 从用户截图裁出, 编号是"队伍伊洛伊"的顺序),
+点"关闭", 再在左边按顺序点第一行 4 个头像排出上场顺序; 做完交还 OCR 识别点击
+(随后照常点"开始挑战")。配置"全站深境选人(临时)"选队伍或关闭。
 删除时: 删本文件、assets/lw_temp_abyss_team/、tests/test_ocr_temp_abyss_team.py,
 以及 src/lw/ocr_click_ext.py 里标 [lw-temp] 的几行。
 """
@@ -31,6 +32,27 @@ CHECK_MIN_GREEN = 0.15  # selected 0.34, unselected 0.0
 MATCH_THRESHOLD = 0.8  # own avatar 1.0, best other avatar 0.63
 STEP_WAIT = 0.5
 SCREEN_TIMEOUT = 5.0
+
+CONF_TEAM = "全站深境选人(临时)"
+TEAM_OFF = "关闭"
+# Template numbers in pick order. 01 伊洛伊, 02 早雾, 03 安魂曲, 04 残虹, 05 黑羽.
+TEAMS = {
+    "队伍伊洛伊": tuple(range(1, TEMPLATE_COUNT + 1)),
+    "队伍黑羽": (5, 2, 3, 4, 1, 6, 7, 8, 9, 10, 11, 12),  # 黑羽 and 伊洛伊 swapped
+}
+DEFAULT_TEAM = "队伍伊洛伊"
+
+
+def configure(task) -> None:
+    """Register the team option on the OCR click task."""
+    task.default_config[CONF_TEAM] = DEFAULT_TEAM
+    task.config_description[CONF_TEAM] = (
+        "临时功能: 全站深境参战人员为空时, 点设置按所选队伍顺序选 12 人, 关闭后点左边前 4 人排顺序; "
+        "队伍黑羽 = 队伍伊洛伊里黑羽和伊洛伊换位置"
+    )
+    config_type = getattr(task, "config_type", None)
+    if isinstance(config_type, dict):
+        config_type[CONF_TEAM] = {"type": "drop_down", "options": [*TEAMS, TEAM_OFF]}
 
 
 def _scale(frame) -> tuple[float, float]:
@@ -103,6 +125,9 @@ class TempAbyssTeamSetup:
         """Called with this scan's OCR texts; True when it took over the scan."""
         if self.disabled:
             return False
+        order = TEAMS.get(self.task.config.get(CONF_TEAM, DEFAULT_TEAM))
+        if order is None:  # 关闭
+            return False
         if not any("参战人员" in name for name in box_names):
             return False
         if not any(name.strip() == "设置" for name in box_names):
@@ -111,20 +136,20 @@ class TempAbyssTeamSetup:
         if frame is None or not slot_empty(frame, 0):
             return False
         try:
-            self._run()
+            self._run(order)
         except _SetupFailed as error:
             self.disabled = True
             self.task.log_error(f"[临时] 全站深境选人失败, 本次运行不再尝试: {error}", notify=True)
         return True
 
-    def _run(self):
+    def _run(self, order):
         task = self.task
         if self._templates is None:
             self._templates = load_templates()
-        task.log_info("[临时] 全站深境参战人员为空, 开始选人")
+        task.log_info(f"[临时] 全站深境参战人员为空, 开始选人: {task.config.get(CONF_TEAM)}")
         self._click_text("设置", then_wait_for="关闭")
-        for number, template in enumerate(self._templates, 1):
-            self._pick(number, template)
+        for number, template_number in enumerate(order, 1):
+            self._pick(number, self._templates[template_number - 1])
         self._click_text("关闭", then_wait_for="设置")
         for index, (x, y) in enumerate(LEFT_ROW_ONE, 1):
             self._click_point(x, y, f"lw_temp_abyss_order_{index}")

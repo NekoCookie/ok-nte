@@ -17,6 +17,7 @@ PLACEMENT = [5, 7, 6, 0, 1, 3, 2, 4, 8, 9, 10, 11]  # template i sits at LIST_SL
 class _FakeGame:
     def __init__(self):
         self.templates = team.load_templates()
+        self.config = {}
         self.screen = "main"
         self.selected = set()  # template indexes
         self.picked = []
@@ -78,6 +79,26 @@ class TestTempAbyssTeam(unittest.TestCase):
         game.log_error.assert_not_called()
         # The roster is filled now: the next scan is left to the OCR clicks.
         self.assertFalse(setup.maybe_run(["参战人员", "设置", "开始挑战"]))
+
+    def test_the_blackbird_team_swaps_blackbird_and_iroi(self):
+        game = _FakeGame()
+        game.config[team.CONF_TEAM] = "队伍黑羽"
+        team.TempAbyssTeamSetup(game).maybe_run(["参战人员", "设置"])
+        self.assertEqual(game.picked, [4, 1, 2, 3, 0, 5, 6, 7, 8, 9, 10, 11])
+
+    def test_the_off_option_leaves_the_screen_to_the_ocr_clicks(self):
+        game = _FakeGame()
+        game.config[team.CONF_TEAM] = team.TEAM_OFF
+        self.assertFalse(team.TempAbyssTeamSetup(game).maybe_run(["参战人员", "设置"]))
+        self.assertEqual(game.picked, [])
+
+    def test_the_option_is_a_drop_down_defaulting_to_the_iroi_team(self):
+        task = MagicMock(default_config={}, config_description={}, config_type={})
+        team.configure(task)
+        self.assertEqual(task.default_config[team.CONF_TEAM], "队伍伊洛伊")
+        self.assertEqual(
+            task.config_type[team.CONF_TEAM]["options"], ["队伍伊洛伊", "队伍黑羽", "关闭"]
+        )
 
     def test_already_selected_avatars_are_not_clicked_off(self):
         game = _FakeGame()
