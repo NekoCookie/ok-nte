@@ -1080,6 +1080,57 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (time.time() - tick)))
             self.click(action_name="switch_landed_click")
 
+    def lw_refresh_dead_from_portraits(self) -> None:
+        """Mark teammates whose portrait shows them dead; unmark them once it shows them alive.
+
+        A change needs ``CONFIRM_FRAMES`` frames in a row. Only a dead look seen on the
+        portrait is undone this way: a switch-timeout mark the portrait never confirmed
+        stays, so a missed reading cannot bring back the 10s switch attempts.
+        """
+        from src.lw import dead_portrait
+
+        chars = [
+            char for char in getattr(self, "chars", None) or ()
+            if char is not None
+            and not getattr(char, "is_current_char", False)
+            and not _state_redraws_portrait(char)
+        ]
+        if not chars or not self.is_in_team():
+            return
+        changed = self._lw_dead_portrait_changes(chars)
+        for _ in range(dead_portrait.CONFIRM_FRAMES - 1):
+            if not changed:
+                return
+            self.next_frame()
+            if not self.is_in_team():
+                return
+            changed = self._lw_dead_portrait_changes(changed)
+        for char in changed:
+            if char.is_dead:
+                char.clear_dead()
+                char.lw_dead_portrait_seen = None
+                self.log_info(f"{char.char_name} 头像恢复正常, 解除战死标记")
+            else:
+                char.mark_dead("portrait shows dead (grey or lamb)")
+                char.lw_dead_portrait_seen = self.combat_session
+                self.log_info(f"{char.char_name} 头像变灰或变小羊, 标记战死")
+
+    def _lw_dead_portrait_changes(self, chars) -> list:
+        from src.lw import dead_portrait
+
+        frame = self.frame
+        session = self.combat_session
+        changed = []
+        for char in chars:
+            looks_dead = dead_portrait.portrait_dead(frame, self.get_char_box(char.index))
+            # The dead look counts for this combat only: marks are cleared between combats.
+            seen = session is not None and getattr(char, "lw_dead_portrait_seen", None) is session
+            if looks_dead and char.is_dead:
+                char.lw_dead_portrait_seen = session  # a timeout mark the portrait now confirms
+            elif looks_dead or (char.is_dead and seen):
+                changed.append(char)
+        return changed
+
     def lw_enemy_in_sight(self) -> bool:
         """The combat signals entering combat looks for first: a boss, a Lv or a health bar.
 

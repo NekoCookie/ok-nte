@@ -688,6 +688,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         if not self.combat_session.switch_enabled or self.team_size <= 1:
             self.click(after_sleep=0.1)
             return
+        self.lw_refresh_dead_from_portraits()  # [lw] 头像变灰/变小羊即战死, 不再硬切 10 秒
 
         decision = self.combat_planner.decide_switch(
             current_char,
