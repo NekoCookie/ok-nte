@@ -169,7 +169,7 @@ class OcrClickTaskMixin:
         tried = []
         # One walk per combat/click, so an idle field never turns into endless running.
         walk_spent = False
-        abyss_team = ocr_temp_abyss_team.TempAbyssTeamSetup(self)  # [lw-temp] 全站深境空队伍先选人
+        abyss_team = ocr_temp_abyss_team.TempAbyss(self)  # [lw-temp] 全站深境选人/选BUFF
         while True:
             words = parse_words(self.config.get(self.CONF_WORDS, ""))
             if words != last_words:

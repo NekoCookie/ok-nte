@@ -134,5 +134,133 @@ class TestTempAbyssTeam(unittest.TestCase):
         self.assertFalse(setup.maybe_run(["参战人员", "设置"]))
 
 
+
+PROMPT = "还有3个BUFF可选择为正位效果，是否继续挑战？"
+
+
+class _FakeBuffGame:
+    """Prompt -> stage (roster with order numbers) -> 挑战设计 (five cards)."""
+
+    def __init__(self, effects, numbered=(0, 1, 2, 3)):
+        self.templates = team.load_templates()
+        self.config = {}
+        self.screen = "prompt"
+        self.numbered = list(numbered)  # slot indexes in number order
+        self.effects = list(effects)
+        self.card = 0
+        self.chosen = set()
+        self.swaps = []
+        self.log_info, self.log_error = MagicMock(), MagicMock()
+        self.sleep = MagicMock()
+        self.frame = None
+        self.next_frame()
+
+    def next_frame(self):
+        frame = np.full((team.REF_HEIGHT, team.REF_WIDTH, 3), 30, np.uint8)
+        if self.screen == "stage":
+            for slot, (x, y) in enumerate(team.ALL_SLOTS):
+                template = self.templates[slot]  # 伊洛伊 layout: template i at slot i
+                ox, oy = team.TEMPLATE_CENTER
+                h, w = template.shape[:2]
+                frame[y - oy: y - oy + h, x - ox: x - ox + w] = template
+                if slot in self.numbered:
+                    bx, by = x + team.BADGE_OFFSET[0], y + team.BADGE_OFFSET[1]
+                    cv2.circle(frame, (bx, by), 20, (150, 60, 240), -1)  # pink number
+        self.frame = frame
+        return frame
+
+    def ocr(self, threshold):
+        if self.screen == "prompt":
+            return [Box(800, 700, 950, 50, name=PROMPT), Box(900, 930, 200, 40, name="取消"),
+                    Box(1450, 930, 200, 40, name="确认")]
+        if self.screen == "stage":
+            return [Box(110, 230, 180, 40, name="参战人员"),
+                    Box(2160, 1340, 150, 40, name="开始挑战")]
+        boxes = [Box(150, 50, 200, 50, name="挑战设计"),
+                 Box(1160, 1290, 190, 40, name=f"正向效果{len(self.chosen)}/3"),
+                 Box(1360, 770, 390, 40, name=self.effects[self.card])]
+        if self.card not in self.chosen:
+            boxes.append(Box(1550, 1135, 80, 40, name="更换"))
+        return boxes
+
+    def operate_click(self, target, action_name=None):
+        name = getattr(target, "name", None)
+        x, y = target.x + target.width // 2, target.y + target.height // 2
+        if self.screen == "prompt" and name == "取消":
+            self.screen = "stage"
+        elif self.screen == "stage":
+            for slot, (sx, sy) in enumerate(team.ALL_SLOTS):
+                if abs(sx - x) < 20 and abs(sy - y) < 20:
+                    if slot in self.numbered:
+                        self.numbered.remove(slot)
+                    else:
+                        self.numbered.append(slot)
+            if abs(x - team.GOLD_CARD[0]) < 20 and abs(y - team.GOLD_CARD[1]) < 20:
+                self.screen = "design"
+        elif self.screen == "design":
+            for index, (cx, cy) in enumerate(team.DESIGN_CARDS):
+                if abs(cx - x) < 20 and abs(cy - y) < 20:
+                    self.card = index
+            if name == "更换":
+                self.chosen.add(self.card)
+                self.swaps.append(self.card)
+            if abs(x - team.DESIGN_CLOSE[0]) < 20 and abs(y - team.DESIGN_CLOSE[1]) < 20:
+                self.screen = "stage"
+        return True
+
+
+class TestTempAbyssBuff(unittest.TestCase):
+    EFFECTS = [
+        "全队的光属性伤害增加10%",
+        "全队的咒属性伤害增加10%",
+        "全队攻击力增加10%",
+        "全队的灵属性伤害增加10%",
+        "全队的暗属性伤害增加10%",
+    ]
+
+    def run_prompt(self, game):
+        setup = team.TempAbyssBuffSetup(game)
+        self.assertTrue(setup.maybe_run([PROMPT, "取消", "确认"]))
+        return setup
+
+    def test_prompt_cancels_reorders_blackbird_first_and_takes_curse_dark_and_plain_buffs(self):
+        game = _FakeBuffGame(self.EFFECTS)
+        setup = self.run_prompt(game)
+        game.log_error.assert_not_called()
+        # Template 5 (黑羽) sits in slot 4 of the 伊洛伊 layout; 早雾, 安魂曲, 残虹 in 1-3.
+        self.assertEqual(game.numbered, [4, 1, 2, 3])
+        self.assertEqual(game.swaps, [1, 2, 4])  # 光 and 灵 skipped
+        self.assertEqual(game.screen, "stage")
+        self.assertFalse(setup.let_next_prompt_through)
+
+    def test_stops_at_the_limit_without_looking_at_later_cards(self):
+        effects = ["全队攻击力增加10%"] * 5
+        game = _FakeBuffGame(effects)
+        self.run_prompt(game)
+        self.assertEqual(game.swaps, [0, 1, 2])
+
+    def test_short_of_the_limit_the_next_prompt_goes_to_the_ocr_clicks(self):
+        effects = ["全队的光属性伤害增加10%"] * 4 + ["全队的暗属性伤害增加10%"]
+        game = _FakeBuffGame(effects)
+        setup = self.run_prompt(game)
+        self.assertEqual(game.swaps, [4])
+        self.assertTrue(setup.let_next_prompt_through)
+        self.assertFalse(setup.maybe_run([PROMPT, "取消", "确认"]))
+
+    def test_the_buff_option_can_be_switched_off(self):
+        game = _FakeBuffGame(self.EFFECTS)
+        game.config[team.CONF_BUFF] = False
+        self.assertFalse(team.TempAbyssBuffSetup(game).maybe_run([PROMPT, "取消"]))
+        self.assertEqual(game.screen, "prompt")
+
+    def test_element_rule(self):
+        self.assertFalse(team.buff_wanted("全队的光属性伤害增加10%"))
+        for text in ("全队的咒属性伤害增加10%", "全队的暗属性伤害增加10%",
+                     "全队的全属性伤害增加5%", "全队攻击力增加10%", "环合效率提升"):
+            with self.subTest(text=text):
+                self.assertTrue(team.buff_wanted(text))
+        self.assertEqual(team.positive_count(["正向效果 2 / 3"]), (2, 3))
+
+
 if __name__ == "__main__":
     unittest.main()
