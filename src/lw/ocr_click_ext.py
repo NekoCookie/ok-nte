@@ -261,6 +261,11 @@ class OcrClickTaskMixin:
         try:
             while time.monotonic() < deadline:
                 self.next_frame()
+                # In sight, W goes up before in_combat() locks on (up to 3s) and reads the team:
+                # a held W sprinted into the pack meanwhile. A failed lock-on walks on.
+                if held and self.lw_enemy_in_sight():
+                    self.send_key_up("w")
+                    held = False
                 if self.in_combat():
                     return "combat"
                 if not self.is_in_team():

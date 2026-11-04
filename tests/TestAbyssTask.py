@@ -408,6 +408,7 @@ class WalkTask(ax.AbyssTaskMixin):
         self.send_key = Mock()
         self.sleep = Mock()
         self.abyss_failure_visible = Mock(return_value=False)
+        self.lw_enemy_in_sight = Mock(return_value=False)
 
     def in_combat(self):
         self.polls += 1
@@ -430,6 +431,24 @@ class TestAbyssWalk(unittest.TestCase):
         self.assertTrue(task.abyss_walk_until_combat(8))
         self.assertEqual(task.send_key_down.call_count, 2)
         self.assertEqual(task.send_key_up.call_count, 2)
+
+    def test_w_is_up_while_an_enemy_in_sight_is_locked_on(self):
+        # Live 2026-11-04: in_combat() locked on for 2s with W held and sprinted into the pack.
+        task = WalkTask(popups=[], combat_after=2)
+        task.lw_enemy_in_sight.side_effect = lambda: task.polls >= 1
+        w_down_at_lock_on = []
+        original = task.in_combat
+
+        def in_combat():
+            w_down_at_lock_on.append(
+                task.send_key_down.call_count > task.send_key_up.call_count
+            )
+            return original()
+
+        task.in_combat = in_combat
+        self.assertTrue(task.abyss_walk_until_combat(8))
+        self.assertEqual(w_down_at_lock_on, [False, False, False])
+        self.assertEqual(task.send_key_down.call_count, task.send_key_up.call_count)
 
     def test_timeout_without_combat_releases_w(self):
         task = WalkTask(popups=[], combat_after=10**9)

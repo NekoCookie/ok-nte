@@ -1080,6 +1080,14 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (time.time() - tick)))
             self.click(action_name="switch_landed_click")
 
+    def lw_enemy_in_sight(self) -> bool:
+        """The combat signals entering combat looks for first: a boss, a Lv or a health bar.
+
+        Walk loops release the forward key on these: ``in_combat()`` then locks on (up to 3s)
+        and reads the team before it returns, and a held W sprinted into the pack meanwhile.
+        """
+        return bool(self.is_boss() or self.find_lv() or self.has_health_bar())
+
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""
         return self.lw_restart_dialog_seen()

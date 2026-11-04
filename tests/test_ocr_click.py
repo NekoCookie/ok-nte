@@ -34,6 +34,7 @@ class _FakeTask(OcrClickTaskMixin):
         self.lw_combat_run = MagicMock(side_effect=lambda: self.turn_policy.append(self.turning))
         self.turning = False
         self.is_in_team = MagicMock(return_value=False)
+        self.lw_enemy_in_sight = MagicMock(return_value=False)
         self.middle_click = self.send_key = MagicMock()
         self.send_key_down, self.send_key_up = MagicMock(), MagicMock()
         self.stop_after_sleeps = 3
@@ -204,6 +205,26 @@ class TestOcrClick(unittest.TestCase):
         self.assertEqual(task.ocr_click_walk(10, ["开始挑战"]), "combat")
         task.send_key_down.assert_called_once_with("w")
         task.send_key_up.assert_called_once_with("w")
+
+    def test_walk_releases_w_before_locking_on_and_walks_on_after_a_failed_lock(self):
+        task = _FakeTask("开始挑战", [])
+        task.is_in_team.return_value = True
+        task.stop_after_sleeps = 100
+        task.lw_enemy_in_sight.side_effect = [True, False]  # poll 2: a far enemy, lock fails
+        w_down_at_lock_on = []
+
+        def in_combat():
+            w_down_at_lock_on.append(
+                task.send_key_down.call_count > task.send_key_up.call_count
+            )
+            return len(w_down_at_lock_on) >= 3
+
+        task.in_combat.side_effect = in_combat
+        self.assertEqual(task.ocr_click_walk(10, ["开始挑战"]), "combat")
+        # Poll 1: not walking yet. Poll 2: enemy in sight, W up. Poll 3: walking again.
+        self.assertEqual(w_down_at_lock_on, [False, False, True])
+        self.assertEqual(task.send_key_down.call_count, 2)
+        self.assertEqual(task.send_key_up.call_count, 2)
 
     def test_walk_stops_when_configured_text_appears(self):
         task = _FakeTask("下一关", [["下一关"]])
