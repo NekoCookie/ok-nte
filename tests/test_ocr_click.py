@@ -2,6 +2,7 @@
 
 import itertools
 import unittest
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 from ok import Box
@@ -29,11 +30,21 @@ class _FakeTask(OcrClickTaskMixin):
         self.log_info = self.log_error = self.info_set = MagicMock()
         self.next_frame = MagicMock()
         self.in_combat = MagicMock(return_value=False)
-        self.lw_combat_run = MagicMock()
+        self.turn_policy = []
+        self.lw_combat_run = MagicMock(side_effect=lambda: self.turn_policy.append(self.turning))
+        self.turning = False
         self.is_in_team = MagicMock(return_value=False)
         self.middle_click = self.send_key = MagicMock()
         self.send_key_down, self.send_key_up = MagicMock(), MagicMock()
         self.stop_after_sleeps = 3
+
+    @contextmanager
+    def retarget_turn_policy(self, enable=True):
+        old, self.turning = self.turning, enable
+        try:
+            yield
+        finally:
+            self.turning = old
 
     def ocr(self, threshold):
         return [Box(200 * i, 100, 60, 20, name=name) for i, name in enumerate(next(self.screens))]
@@ -162,6 +173,21 @@ class TestOcrClick(unittest.TestCase):
             task.ocr_click_run()
         task.lw_combat_run.assert_called_once()
         self.assertEqual(task.operate_click.call_count, 1)
+
+    def test_lost_target_turns_around_before_the_combat_ends(self):
+        # Live 2026-11-04: a monster out of view ended the fight after a middle click only,
+        # and the task walked forward away from it.
+        task = _FakeTask("开始挑战", [["开始挑战"]] * 3)
+        task.in_combat.side_effect = [True] + [False] * 3
+        with self.assertRaises(_Stop):
+            task.ocr_click_run()
+        self.assertEqual(task.turn_policy, [True])
+        self.assertFalse(task.turning)
+
+    def test_a_settlement_word_skips_the_turning_retarget(self):
+        task = _FakeTask("下一关", [["下一关"], ["设置"]])
+        self.assertTrue(task.lw_retarget_interrupt())
+        self.assertFalse(task.lw_retarget_interrupt())
 
     def test_auto_combat_can_be_disabled(self):
         task = _FakeTask("开始挑战", [["开始挑战"]] * 3)

@@ -137,6 +137,7 @@ class OcrClickTaskMixin:
                                       "文字持续出现时按此间隔重复点击",
             self.CONF_MAX_MINUTES: "到时自动停止, 0为不限, 手动停止任务即可结束",
             self.CONF_AUTO_COMBAT: "本任务运行时框架不调度自动战斗, 开启后识别到战斗由本任务接管战斗, "
+                                   "战斗中丢失目标先转身索敌(已出现点击文字则直接结束), "
                                    "脱战后继续OCR点击",
             self.CONF_WALK_SECONDS: "在队伍画面且没有可点文字时, 同自动深渊按住W加冲刺向前走找战斗; "
                                     "走满该秒数仍未进战斗就停下, 直到下次战斗或点击后再走; "
@@ -185,7 +186,10 @@ class OcrClickTaskMixin:
             if self.config.get(self.CONF_AUTO_COMBAT, True) and self.in_combat():
                 self.info_set("状态", "战斗中")
                 self.log_info("OCR识别点击: 进入战斗, 开始自动战斗")
-                self.lw_combat_run()
+                # A lost target mid-fight is usually a monster out of view: turn around while
+                # retargeting like the abyss task before giving up and walking forward.
+                with self.retarget_turn_policy(enable=True):
+                    self.lw_combat_run()
                 self.log_info("OCR识别点击: 脱离战斗, 继续识别")
                 walk_spent = False
                 continue
@@ -228,6 +232,20 @@ class OcrClickTaskMixin:
                     self.info_set("状态", f"点击被拦截: {word}")
             self.sleep(scan_interval)
         self.log_info(f"OCR识别点击到达最长运行时间, 共点击 {clicks} 次", notify=True)
+
+    def lw_retarget_interrupt(self) -> bool:
+        """Target lost and a configured word (a settlement button) shows: the fight is over."""
+        inherited = getattr(super(), "lw_retarget_interrupt", None)
+        if callable(inherited) and inherited():
+            return True
+        words = parse_words(self.config.get(self.CONF_WORDS, ""))
+        if not words:
+            return False
+        boxes = self.ocr(threshold=self.OCR_THRESHOLD) or []
+        if pick_text([box.name for box in boxes], words) is None:
+            return False
+        self.log_info("OCR识别点击: 锁敌时已出现点击文字, 战斗结束, 跳过转身索敌")
+        return True
 
     def ocr_click_walk(self, time_out: float, words) -> str:
         """Sprint forward like the abyss task; stop on combat, a clickable word or timeout."""
