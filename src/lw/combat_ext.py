@@ -1412,6 +1412,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                         if watch and not self._reload_if_team_size_changed():
                             time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
                             continue
+                        if abort_reason := self.lw_combat_abort_reason():
+                            self.log_info(f"战斗中止: {abort_reason}")
+                            break
                         current_char = self.get_current_char()
                         if current_char is None:
                             self.log_info("current char missing during combat, reload chars")
@@ -1435,6 +1438,10 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         finally:
             if ret:
                 self.combat_end()
+
+    def lw_combat_abort_reason(self) -> str | None:
+        """A task's reason to leave the combat loop before the fight ends; None goes on."""
+        return None
 
     def _reload_combat_team(self, change: TeamRosterChange | None = None) -> bool:
         if change is not None and self._commit_signature_roster_change(change):

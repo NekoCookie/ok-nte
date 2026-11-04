@@ -42,6 +42,25 @@ class TestCombatSession(unittest.TestCase):
                 self.assertFalse(task._in_combat)
                 self.assertIsNone(task._combat_session)
 
+    def test_a_task_abort_reason_leaves_the_combat_loop_and_cleans_up(self):
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.scene = Mock()
+        task.scene.is_in_team.return_value = True
+        task.in_combat = Mock(return_value=True)
+        task.config = {}
+        task.combat_session = Mock(combat_start=0)
+        task.begin_combat_session = Mock()
+        task.CONF_USE_ULT = "使用终结技"
+        task.LW_TEAM_RELOAD_DURING_COMBAT = False
+        char = Mock()
+        task.get_current_char = Mock(return_value=char)
+        task.combat_end = Mock()
+        task.log_info = Mock()
+        task.lw_combat_abort_reason = Mock(side_effect=[None, "teammate dead"])
+        task.lw_combat_run()
+        char.perform.assert_called_once()
+        task.combat_end.assert_called_once()
+
     def _task(self):
         task = BaseCombatTask.__new__(BaseCombatTask)
         task.combat_session = None
