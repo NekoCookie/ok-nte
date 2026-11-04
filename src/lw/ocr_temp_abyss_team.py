@@ -7,8 +7,9 @@
 
 弹出"还有N个BUFF可选择为正位效果, 是否继续挑战?"时: 点"取消"; 把参战人员已编号的头像都点掉,
 再按 黑羽、早雾、安魂曲、残虹 重新编 1-4; 点开始挑战上方的金色问号卡进"挑战设计", 从第 1 张卡起
-看正向效果: 属性伤害只要咒和暗(含全属性), 其他属性跳过, 咒/暗和非属性的效果点"更换";
-底部"正向效果"满了(如 3/3)或 5 张看完就点右上角关闭。配置"全站深境选BUFF(临时)"可关。
+看正向效果: 属性伤害只要咒和暗(含全属性), 其他属性先跳过, 咒/暗和非属性的效果点"更换";
+看完 5 张还没满, 再从第 1 张起把跳过的补上(每次更换也去掉一个反向效果, 如 boss 抗性);
+底部"正向效果"满了(如 3/3)就点右上角关闭。配置"全站深境选BUFF(临时)"可关。
 删除时: 删本文件、assets/lw_temp_abyss_team/、tests/test_ocr_temp_abyss_team.py,
 以及 src/lw/ocr_click_ext.py 里标 [lw-temp] 的几行。
 """
@@ -78,7 +79,8 @@ def configure(task) -> None:
     task.default_config[CONF_BUFF] = True
     task.config_description[CONF_BUFF] = (
         "临时功能: 弹出还有BUFF可选为正位效果时点取消, 参战人员改为 黑羽/早雾/安魂曲/残虹 1-4, "
-        "进挑战设计依次看正向效果: 属性伤害只要咒和暗, 其余可更换的点更换, 满了点关闭"
+        "进挑战设计依次看正向效果: 属性伤害只要咒和暗, 其余可更换的点更换, 不满再用跳过的补满, "
+        "满了点关闭"
     )
     config_type = getattr(task, "config_type", None)
     if isinstance(config_type, dict):
@@ -361,6 +363,14 @@ class TempAbyssBuffSetup(_Steps):
         if count is None:
             raise _SetupFailed("挑战设计里没读到\"正向效果N/M\"")
         chosen, limit = count
+        # 咒/暗 and plain effects first; still short, the skipped ones fill up the rest:
+        # each swap also drops a negative effect such as the boss's resistance (user).
+        for picky in (True, False):
+            chosen = self._choose_pass(chosen, limit, picky)
+        return chosen, limit
+
+    def _choose_pass(self, chosen: int, limit: int, picky: bool) -> int:
+        task = self.task
         for index, card in enumerate(DESIGN_CARDS, 1):
             if chosen >= limit:
                 break
@@ -377,20 +387,22 @@ class TempAbyssBuffSetup(_Steps):
                 None,
             )
             if swap is None:
-                task.log_info(f"[临时] 第{index}张卡正向效果没有更换按钮(已生效?): {text}")
+                if picky:
+                    task.log_info(f"[临时] 第{index}张卡正向效果没有更换按钮(已生效?): {text}")
                 continue
-            if not buff_wanted(text):
-                task.log_info(f"[临时] 第{index}张卡跳过(不是咒/暗属性): {text}")
+            if picky and not buff_wanted(text):
+                task.log_info(f"[临时] 第{index}张卡先跳过(不是咒/暗属性): {text}")
                 continue
             task.operate_click(swap, action_name=f"lw_temp_abyss_swap_{index}")
             task.sleep(STEP_WAIT)
             count = self._read_count()
             if count is not None and count[0] > chosen:
                 chosen = count[0]
-                task.log_info(f"[临时] 第{index}张卡更换为正向: {text} ({chosen}/{limit})")
+                how = "更换为正向" if picky else "补满, 更换为正向"
+                task.log_info(f"[临时] 第{index}张卡{how}: {text} ({chosen}/{limit})")
             else:
                 task.log_info(f"[临时] 第{index}张卡点了更换但正向效果计数没变: {text}")
-        return chosen, limit
+        return chosen
 
     def _read_count(self):
         task = self.task

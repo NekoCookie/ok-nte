@@ -141,7 +141,7 @@ PROMPT = "还有3个BUFF可选择为正位效果，是否继续挑战？"
 class _FakeBuffGame:
     """Prompt -> stage (roster with order numbers) -> 挑战设计 (five cards)."""
 
-    def __init__(self, effects, numbered=(0, 1, 2, 3)):
+    def __init__(self, effects, numbered=(0, 1, 2, 3), locked=()):
         self.templates = team.load_templates()
         self.config = {}
         self.screen = "prompt"
@@ -149,6 +149,7 @@ class _FakeBuffGame:
         self.effects = list(effects)
         self.card = 0
         self.chosen = set()
+        self.locked = set(locked)  # cards without a 更换 button
         self.swaps = []
         self.log_info, self.log_error = MagicMock(), MagicMock()
         self.sleep = MagicMock()
@@ -179,7 +180,7 @@ class _FakeBuffGame:
         boxes = [Box(150, 50, 200, 50, name="挑战设计"),
                  Box(1160, 1290, 190, 40, name=f"正向效果{len(self.chosen)}/3"),
                  Box(1360, 770, 390, 40, name=self.effects[self.card])]
-        if self.card not in self.chosen:
+        if self.card not in self.chosen and self.card not in self.locked:
             boxes.append(Box(1550, 1135, 80, 40, name="更换"))
         return boxes
 
@@ -239,9 +240,17 @@ class TestTempAbyssBuff(unittest.TestCase):
         self.run_prompt(game)
         self.assertEqual(game.swaps, [0, 1, 2])
 
-    def test_short_of_the_limit_the_next_prompt_goes_to_the_ocr_clicks(self):
+    def test_short_of_the_limit_the_skipped_effects_fill_it_up(self):
+        # User: every swap also drops a negative effect such as the boss's resistance.
         effects = ["全队的光属性伤害增加10%"] * 4 + ["全队的暗属性伤害增加10%"]
         game = _FakeBuffGame(effects)
+        setup = self.run_prompt(game)
+        self.assertEqual(game.swaps, [4, 0, 1])
+        self.assertEqual(len(game.chosen), 3)
+        self.assertFalse(setup.let_next_prompt_through)
+
+    def test_still_short_the_next_prompt_goes_to_the_ocr_clicks(self):
+        game = _FakeBuffGame(self.EFFECTS, locked={0, 1, 2, 3})  # one card can swap
         setup = self.run_prompt(game)
         self.assertEqual(game.swaps, [4])
         self.assertTrue(setup.let_next_prompt_through)
