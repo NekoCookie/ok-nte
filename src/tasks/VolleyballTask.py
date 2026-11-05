@@ -13,6 +13,7 @@ from src.lw.volleyball_ext import (  # [lw]
     volleyball_hud_visible,
 )
 from src.lw.volleyball_exp import VolleyballExpMixin  # [lw]
+from src.lw.volleyball_service import lw_check_service_toss  # [lw]
 from src.lw.volleyball_weekly import VolleyballWeeklyMixin, volleyball_mode  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
@@ -374,6 +375,7 @@ class VolleyballTask(
         self._service_rally_frame_count = 0
         if self._service_phase_active:
             self.check_service_phase_timeout(now)
+            lw_check_service_toss(self, now)  # [lw] The game sometimes drops the first J.
             return self.advance_service_phase(now)
 
         self._service_phase_active = True
