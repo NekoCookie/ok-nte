@@ -75,7 +75,7 @@ class DailyClaimTask(DailyClaimExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
     def open_activity_panel(self):
         def action():
             self.openF1panel()
-            self.operate_click(*self.pos.panels.f1.activity)
+            self.lw_click_f1_sidebar("activity")  # [lw] 识别侧栏图标点击, 不依赖固定坐标
             self.sleep(0.5)
             return self.wait_panel(Labels.f1_activity_panel)
 

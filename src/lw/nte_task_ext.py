@@ -5,12 +5,15 @@
 #   (接线: DailyRoutineTask.run 一行调用)
 # - lw_click_phone_menu: ESC 手机菜单按图标下方文字定位入口, 游戏调整图标排列后仍能点准
 #   (接线: GiftTask._enter_gift_page_from_main 一行调用)
+# - lw_click_f1_sidebar: F1 探索指南侧栏按图标识别点击, 以目标页面特征确认, 游戏调整侧栏后仍能点准
+#   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
 import re
 from typing import TYPE_CHECKING
 
 from ok import Box, Logger
 
 from src.Labels import Labels
+from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page
 
 if TYPE_CHECKING:
     from src.tasks.BaseNTETask import BaseNTETask
@@ -146,6 +149,10 @@ class NTETaskExtMixin(_TaskProxy):
             return ""
         nearest = min(texts, key=lambda t: t.center_distance(btn))
         return nearest.name or ""
+
+    def lw_click_f1_sidebar(self, page: str) -> bool:
+        """Open the F1 sidebar page ``activity`` or ``domain`` by recognizing its icon."""
+        return click_sidebar_page(self, {"activity": ACTIVITY, "domain": DOMAIN}[page])
 
     def lw_click_phone_menu(self, label: str) -> bool:
         """Click the ESC phone-menu icon whose caption matches ``label``.
