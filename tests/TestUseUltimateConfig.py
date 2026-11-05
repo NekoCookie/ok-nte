@@ -26,6 +26,7 @@ def make_run_task(use_ult_config):
     t._reload_if_team_size_changed = mock.MagicMock(return_value=True)
     t.get_current_char = mock.MagicMock(return_value=mock.MagicMock())
     t.combat_end = mock.MagicMock()
+    t._executor = mock.MagicMock(onetime_tasks=[])
     return t
 
 
@@ -35,6 +36,17 @@ class TestUseUltimateConfig(unittest.TestCase):
         t.run()
         self.assertFalse(t.combat_session.use_ultimate)
         t.begin_combat_session.assert_called_once_with()
+
+    def test_waiting_onetime_task_makes_auto_combat_leave_the_loop(self):
+        t = make_run_task(True)
+        t.in_combat = mock.MagicMock(return_value=True)
+        waiting = mock.MagicMock(enabled=True, running=False)
+        waiting.name = "999"
+        t._executor.onetime_tasks = [waiting]
+        t.log_info = mock.MagicMock()
+        t.run()
+        t.get_current_char.return_value.perform.assert_not_called()
+        t.combat_end.assert_called_once_with()
 
     def test_use_ultimate_enabled_by_config(self):
         t = make_run_task(True)
