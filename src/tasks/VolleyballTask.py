@@ -13,6 +13,12 @@ from src.lw.volleyball_ext import (  # [lw]
     volleyball_hud_visible,
 )
 from src.lw.volleyball_exp import VolleyballExpMixin  # [lw]
+from src.lw.volleyball_landing import (  # [lw]
+    LANDING_CONFIG_DEFAULTS,
+    LANDING_CONFIG_DESCRIPTIONS,
+    lw_rally_keys_allowed,
+    validate_landing_config,
+)
 from src.lw.volleyball_service import lw_check_service_toss  # [lw]
 from src.lw.volleyball_weekly import VolleyballWeeklyMixin, volleyball_mode  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
@@ -48,6 +54,7 @@ class VolleyballTask(
     CONF_RALLY_KEY_MODE = "接球按键"
     CONF_POSITION_ADJUST = "每4次按键调整位置"
     CONF_POSITION_ADJUST_INTERVAL = "位置调整按键间隔"
+    CONF_LANDING_YIELD = "落点靠近队友时不接球"  # [lw]
     MODE_EXP = "刷经验"
     MODE_AUTO = "自动闯关"
     MODE_SUP = "辅助扣发球"
@@ -130,6 +137,8 @@ class VolleyballTask(
                 self.CONF_DIAGNOSTICS: True,  # [lw] Bounded evidence for serve/spike failures.
                 self.CONF_NR_LABEL: "未标注",  # [lw]
                 self.CONF_WEEKLY_THEN_EXP: True,  # [lw]
+                self.CONF_LANDING_YIELD: True,  # [lw]
+                **LANDING_CONFIG_DEFAULTS,  # [lw]
             }
         )
         self.config_description.update(
@@ -141,6 +150,12 @@ class VolleyballTask(
                 "也可从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
                 "适配图示7人选人布局, 晋级提示自动关闭, 冠军或淘汰后点离开回到大世界",
+                self.CONF_LANDING_YIELD: "接球阶段识别脚下绿环、蓝色落点和队友薄荷(青色头发+棕色鞋)的脚; "  # [lw]
+                "落点在薄荷接球范围内且离她比离自己更近时暂停 J/K, 避免和队友抢球; "
+                "离双方都远, 或看不到落点、找不到薄荷、两人贴在一起等无法判断时都由自己接; "
+                "已让给薄荷的球被她挡住落点时最多继续让1秒, 落点出现在自己脚边则立即恢复. "
+                "不影响发球、扣球和 A/S",
+                **LANDING_CONFIG_DESCRIPTIONS,  # [lw]
                 self.CONF_WEEKLY_THEN_EXP: "自动周赛获得冠军或被淘汰、离开回到大世界后, "  # [lw]
                 "自动转入刷经验并一直循环; 关闭则回到大世界后结束",
                 self.CONF_DIAGNOSTICS: "保存发球和扣球前后截图及时间记录到logs/volleyball; "
@@ -184,6 +199,8 @@ class VolleyballTask(
         self.reset_match_state()
 
     def validate_config(self, key, value):
+        if error := validate_landing_config(key, value):  # [lw]
+            return error
         if key == self.CONF_SERVE_DELAY:
             try:
                 delay = float(value)
@@ -530,7 +547,7 @@ class VolleyballTask(
                     self.DEFAULT_POSITION_ADJUST,
                 )
                 rally_key = self.get_rally_key(key)
-                if self.send_key(
+                if lw_rally_keys_allowed(self) and self.send_key(  # [lw] Yield far landings.
                     rally_key,
                     interval=self.get_play_interval(),
                     action_name="volleyball_rally",
