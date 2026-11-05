@@ -621,6 +621,32 @@ class TestVolleyballWeekly(unittest.TestCase):
                 self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 30)
                 self.task.operate_click.assert_not_called()
 
+    def test_ocr_schedule_overview_is_recognized_without_round_title(self):
+        self.task.texts[self.task.WEEKLY_SCHEDULE_ROI] = [Box(0, 0, 80, 30, name="賽程進度")]
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual(screen.page, WeeklyPage.SCHEDULE)
+        self.assertEqual(screen.button, self.task.box_of_screen(*self.task.WEEKLY_TAP_ROI))
+        self.task.texts[self.task.WEEKLY_TITLE_ROI] = [Box(0, 0, 50, 20, name="小组赛排名")]
+        self.assertNotEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.SCHEDULE
+        )
+
+    def test_schedule_overview_after_entry_is_tapped_slowly_without_attempt_limit(self):
+        # Entry from the open world resets the flow, so the generic unknown-page tap is off.
+        self.task.lw_reset_weekly_flow()
+        tap = self.task.box_of_screen(*self.task.WEEKLY_TAP_ROI)
+        schedule = WeeklyScreen(WeeklyPage.SCHEDULE, button=tap)
+        self.assertTrue(self.tick(schedule, 0))
+        self.task.operate_click.assert_called_once_with(tap, after_sleep=0.2)
+        self.task.info_set.assert_called_with(self.task.INFO_LEVEL_STATUS, "周赛: 关闭赛程进度")
+        for now in (1, 4.9):
+            self.tick(schedule, now)
+        self.assertEqual(self.task.operate_click.call_count, 1)
+        for now in (5, 10, 15, 20):
+            self.tick(schedule, now)
+        self.assertEqual(self.task.operate_click.call_count, 5)
+        self.task.reset_match_state.assert_called()
+
 
 if __name__ == "__main__":
     unittest.main()

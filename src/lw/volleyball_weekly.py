@@ -19,6 +19,7 @@ class WeeklyPage(StrEnum):
     RESULT = "result"
     PROGRESSION = "progression"
     PROMOTION = "promotion"
+    SCHEDULE = "schedule"
     CHAMPIONSHIP = "championship"
     PREPARATION = "preparation"
     PICKER = "picker"
@@ -52,7 +53,7 @@ class WeeklyScreen:
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎", "残选择赛员队继续组晋级军决总获积奖")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎進", "残选择赛员队继续组晋级军决总获积奖进")
     )
 
 
@@ -77,6 +78,8 @@ class VolleyballWeeklyMixin:
     WEEKLY_CHAMPIONSHIP_ROI = (0.045, 0.055, 0.195, 0.16)
     WEEKLY_CHAMPIONSHIP_ACTION_ROI = (0.44, 0.885, 0.565, 0.95)
     WEEKLY_PROMOTION_ROI = (0.35, 0.30, 0.575, 0.425)
+    # Entering from the court shows a "赛程进度" bracket overview; any screen click dismisses it.
+    WEEKLY_SCHEDULE_ROI = (0.11, 0.28, 0.28, 0.39)
     WEEKLY_CLOSE_ROI = (0.94, 0.03, 0.972, 0.087)
     WEEKLY_INTRO_SKIP_ROI = (0.94, 0.02, 1.0, 0.11)
     WEEKLY_START_ROI = (0.44, 0.855, 0.565, 0.95)
@@ -200,6 +203,11 @@ class VolleyballWeeklyMixin:
 
         titles = self.lw_weekly_ocr(self.WEEKLY_TITLE_ROI)
         if not any(weekly_text(b) in self.WEEKLY_PREPARATION_TITLES for b in titles):
+            schedule = self.lw_weekly_ocr(self.WEEKLY_SCHEDULE_ROI)
+            if any(weekly_text(b) == "赛程进度" for b in schedule):
+                return WeeklyScreen(
+                    WeeklyPage.SCHEDULE, button=self.box_of_screen(*self.WEEKLY_TAP_ROI)
+                )
             promotion = self.lw_weekly_ocr(self.WEEKLY_PROMOTION_ROI)
             if any(weekly_text(b) == "晋级冠军赛" for b in promotion):
                 # This banner is dismissed with its top-right X, not a background click.
@@ -349,6 +357,12 @@ class VolleyballWeeklyMixin:
             self._lw_weekly_roles_verified = False
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 推进赛程")
             self.lw_weekly_click(WeeklyAction.ADVANCE, screen.button, now)
+            return True
+
+        if screen.page == WeeklyPage.SCHEDULE:
+            self._lw_weekly_roles_verified = False
+            if self.lw_weekly_click(WeeklyAction.TAP, screen.button, now):
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 关闭赛程进度")
             return True
 
         if screen.page == WeeklyPage.PROMOTION:
