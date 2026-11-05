@@ -15,8 +15,7 @@
 之后的确认、开始挑战照常交给 OCR 识别点击。配置"全站深境战死重开(临时)"可关。
 删除时: 删本文件、assets/lw_temp_abyss_team/、tests/test_ocr_temp_abyss_team.py,
 以及 src/lw/ocr_click_ext.py 里标 [lw-temp] 的行(grep "lw-temp" 可列全)。
-只为本功能加的通用接口 combat_ext.lw_combat_abort_reason() 默认不中止, 可留可删; 删时连同
-tests/TestCombatSession.py 的 test_a_task_abort_reason_leaves_the_combat_loop_and_cleans_up。
+通用接口 combat_ext.lw_combat_abort_reason() 已被 task_preempt(自动战斗给新任务让位)使用, 必须保留。
 模块名里的 abyss 指"全站深境", 与深渊任务(abyss_ext.py / AbyssTask)无关, 未改动它。
 """
 

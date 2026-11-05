@@ -28,6 +28,9 @@ def install_startup_patches(config):
     from src.patches.i18n_patch import install_i18n_patch
 
     install_i18n_patch()
+    from src.lw.task_preempt import install_task_preempt_patch  # [lw] 新任务启动时停掉旧任务
+
+    install_task_preempt_patch()  # [lw]
     if ui_mode == "qt":
         from src.patches.task_tab_patch import install_task_tab_patch
 

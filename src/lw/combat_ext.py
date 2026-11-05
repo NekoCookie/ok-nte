@@ -13,6 +13,7 @@ from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
 from src.lw.long_press_diag import LongPressDiagMixin
+from src.lw.task_preempt import trigger_yield_reason
 from src.lw.team_roster import (
     TeamIdentitySnapshot,
     TeamReloadRequested,
@@ -1441,7 +1442,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
 
     def lw_combat_abort_reason(self) -> str | None:
         """A task's reason to leave the combat loop before the fight ends; None goes on."""
-        return None
+        return trigger_yield_reason(self)
 
     def _reload_combat_team(self, change: TeamRosterChange | None = None) -> bool:
         if change is not None and self._commit_signature_roster_change(change):
