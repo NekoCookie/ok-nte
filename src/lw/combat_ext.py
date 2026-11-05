@@ -301,6 +301,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
     # Buttons row of the "确认退出 / 是否退出异象空间?" dialog (2000x1125 shot: y 0.65).
     RESTART_DIALOG_BOX = (0.30, 0.60, 0.70, 0.70)
     RESTART_DIALOG_TEXTS = ("重新挑战", "退出挑战")
+    # Banner shown when a dungeon fight is won; measured on 2560x1440 (2026-11 build).
+    CHALLENGE_SUCCESS_BOX = (0.38, 0.17, 0.62, 0.28)
+    CHALLENGE_SUCCESS_TEXT = "挑战成功"
 
     def _requiem_config_value(self, attr: str, default=None):
         get_task_by_class = getattr(self, "get_task_by_class", None)
@@ -1142,7 +1145,18 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
 
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""
-        return self.lw_restart_dialog_seen()
+        return self.lw_restart_dialog_seen() or self.lw_challenge_success_seen()
+
+    def lw_challenge_success_seen(self) -> bool:
+        """The won-fight banner is up: no enemy is left to turn around for."""
+        with self.skip_sleep_checks() as skip:
+            skip.all = True
+            texts = self.ocr(*self.CHALLENGE_SUCCESS_BOX) or []
+        names = "".join(str(getattr(text, "name", "")) for text in texts)
+        if self.CHALLENGE_SUCCESS_TEXT not in names:
+            return False
+        self.log_info("检测到挑战成功, 结束本场战斗")
+        return True
 
     # ---------- 队伍快照 / 队伍变更检测 ----------
 

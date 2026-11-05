@@ -7,6 +7,8 @@
 #   (接线: GiftTask._enter_gift_page_from_main 一行调用)
 # - lw_click_f1_sidebar: F1 探索指南侧栏按图标识别点击, 以目标页面特征确认, 游戏调整侧栏后仍能点准
 #   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
+# - lw_click_settlement_button: 副本结算页按按钮文字点击, 点到按钮消失为止, 防点击丢失后卡在结算页
+#   (接线: AnomalyTask 再次挑战/退出 各一行)
 import re
 from typing import TYPE_CHECKING
 
@@ -33,6 +35,9 @@ cancel_text_re = re.compile("取消")
 # ESC 手机菜单图标网格区域, 以及图标中心相对文字中心的上移量(均为画面比例)
 PHONE_MENU_ROI = (0.70, 0.40, 0.97, 0.84)
 PHONE_MENU_ICON_DY = 0.062
+# 副本结算页底部按钮行(退出 / 再次挑战), 2026-11 版本 2560x1440 实测
+SETTLEMENT_BUTTON_ROI = (0.25, 0.80, 0.80, 0.92)
+SETTLEMENT_BUTTON_TRIES = 5
 
 # 取自 confirm_btn_2 模板(assets/images/0.png)的粉色实测范围
 confirm_pink_color = {
@@ -153,6 +158,32 @@ class NTETaskExtMixin(_TaskProxy):
     def lw_click_f1_sidebar(self, page: str) -> bool:
         """Open the F1 sidebar page ``activity`` or ``domain`` by recognizing its icon."""
         return click_sidebar_page(self, {"activity": ACTIVITY, "domain": DOMAIN}[page])
+
+    def lw_click_settlement_button(self, label: str, fallback: tuple[float, float]) -> bool:
+        """Click the settlement-page button captioned ``label`` until the button is gone.
+
+        A single blind click got lost (the page was still animating or the window lost
+        focus) and the task then waited in front of the page; this retries until it leaves.
+        """
+        pattern = re.compile(label)
+
+        def find():
+            return self.ocr(box=self.box_of_screen(*SETTLEMENT_BUTTON_ROI), match=pattern)
+
+        texts = self.wait_until(find, time_out=5)
+        if not texts:
+            logger.warning(f"settlement button not found: {label}, click the old position")
+            self.operate_click(*fallback)
+            return False
+        for _ in range(SETTLEMENT_BUTTON_TRIES):
+            self.operate_click(texts[0])
+            if self.wait_until(lambda: not find(), time_out=2, settle_time=0.3):
+                return True
+            texts = find()
+            if not texts:
+                return True
+        logger.warning(f"settlement button {label} still shown after retries")
+        return False
 
     def lw_click_phone_menu(self, label: str) -> bool:
         """Click the ESC phone-menu icon whose caption matches ``label``.

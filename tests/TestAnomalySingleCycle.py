@@ -29,6 +29,7 @@ class TestAnomalySingleCycle(unittest.TestCase):
             "info_set", "log_info", "log_warning", "ensure_main", "open_f1_domain_page",
             "sleep", "operate_click", "click_traval_button", "wait_in_team",
             "enter_anomaly_from_interac", "exit_anomaly", "sync_config",
+            "lw_click_settlement_button",
         ):
             setattr(task, name, Mock())
         task.find_exit = Mock(return_value=True)

@@ -273,8 +273,8 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
             completed_count += 1
             self.sleep(2)
             if completed_count < total_count:
-                self.operate_click(0.621, 0.864)
-        self.operate_click(0.381, 0.861)
+                self.lw_click_settlement_button("再次挑战", (0.621, 0.864))  # [lw] 认字点击直到页面切走
+        self.lw_click_settlement_button("退出", (0.381, 0.861))  # [lw] 认字点击直到页面切走
         self.log_info("任务执行完毕")
         return True
 
