@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from src.lw.volleyball_diagnostics import record_volleyball_frame
+from src.lw.volleyball_spike_result import lw_start_spike_result, lw_watch_spike_result
 
 if TYPE_CHECKING:
     from src.tasks.VolleyballTask import VolleyballTask
@@ -221,6 +222,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
 
     def lw_observe_spike_phase(self, rally_active: bool, now: float | None = None) -> str | None:
         now = time.monotonic() if now is None else now
+        lw_watch_spike_result(self, now)
         if self._lw_spike_recovery_active:
             return self.lw_observe_spike_recovery(rally_active, now)
         if self._spike_phase_active:
@@ -320,6 +322,10 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         )
         if sent:
             self.log_info(f"volleyball input: spike K; {total_elapsed:.3f}s after spike lock")
+            lw_start_spike_result(
+                self, self._lw_spike_k_sent_at, lock_to_clear=first_clear_at - started_at,
+                clear_to_k=self._lw_spike_k_sent_at - first_clear_at,
+            )
         else:
             self.log_warning("volleyball input rejected: spike K")
 
