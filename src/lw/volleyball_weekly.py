@@ -24,6 +24,7 @@ class WeeklyPage(StrEnum):
     PREPARATION = "preparation"
     PICKER = "picker"
     COMPLETE = "complete"
+    LEAVE = "leave"
 
 
 class WeeklyAction(StrEnum):
@@ -37,6 +38,7 @@ class WeeklyAction(StrEnum):
     CLOSE = "close"
     START = "start"
     TAP = "tap"
+    LEAVE = "leave"
 
 
 @dataclass(frozen=True)
@@ -53,8 +55,13 @@ class WeeklyScreen:
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎進", "残选择赛员队继续组晋级军决总获积奖进")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎進離開", "残选择赛员队继续组晋级军决总获积奖进离开")
     )
+
+
+def volleyball_mode(task) -> str | None:
+    """The configured mode, unless the weekly run has handed over to exp farming."""
+    return getattr(task, "_lw_mode_override", None) or task.config.get(task.CONF_MODE)
 
 
 def weekly_slot(texts: list[Box]) -> str | None:
@@ -67,6 +74,10 @@ def weekly_slot(texts: list[Box]) -> str | None:
 
 class VolleyballWeeklyMixin:
     MODE_WEEKLY = "自动周赛"
+    CONF_WEEKLY_THEN_EXP = "周赛结束后刷经验"
+    # Mid-event results show "继续比赛"; a lone "离开" must persist before it ends the event.
+    WEEKLY_LEAVE_CONFIRM_SECONDS = 1.0
+    WEEKLY_LEAVE_TEXT = "离开"
     WEEKLY_MAIN = "残虹"
     WEEKLY_TEAMMATE = "薄荷"
     WEEKLY_RETRY_SECONDS = 2.0
@@ -117,6 +128,8 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_progress_at = time.monotonic()
         self._lw_weekly_in_match = False
         self._lw_weekly_completed = False
+        self._lw_weekly_champion = False
+        self._lw_weekly_leave_seen_at = None
 
     def lw_weekly_match_running(self):
         self.lw_reset_weekly_flow()
@@ -127,6 +140,16 @@ class VolleyballWeeklyMixin:
 
     def lw_weekly_complete(self) -> bool:
         return self._lw_weekly_completed
+
+    def lw_weekly_continue_exp(self) -> bool:
+        """After the event is left in the open world, optionally keep farming exp."""
+        if not self.config.get(self.CONF_WEEKLY_THEN_EXP, True):
+            return False
+        self._lw_mode_override = self.MODE_EXP
+        self.lw_reset_weekly_flow()
+        self.info_set(self.INFO_LEVEL_STATUS, "周赛结束, 转去刷经验")
+        self.lw_enter_exp()
+        return True
 
     def lw_find_weekly_map_icon(self) -> Box | None:
         cls = type(self)
@@ -196,10 +219,17 @@ class VolleyballWeeklyMixin:
         # Both texts are on the final reward page, never on the bracket's champion badge.
         reward = [weekly_text(b) for b in self.lw_weekly_ocr(self.WEEKLY_REWARD_ROI)]
         if "获得冠军" in reward and any("世界积分" in text for text in reward):
-            return WeeklyScreen(WeeklyPage.COMPLETE)
+            # Any click moves on to the court result page that offers "离开".
+            return WeeklyScreen(
+                WeeklyPage.COMPLETE, button=self.box_of_screen(*self.WEEKLY_TAP_ROI)
+            )
         actions = self.lw_weekly_ocr(self.WEEKLY_ACTIONS_ROI)
         if button := next((b for b in actions if weekly_text(b) == "继续比赛"), None):
             return WeeklyScreen(WeeklyPage.RESULT, button=button)
+        if button := next(
+            (b for b in actions if weekly_text(b) == self.WEEKLY_LEAVE_TEXT), None
+        ):
+            return WeeklyScreen(WeeklyPage.LEAVE, button=button)
 
         titles = self.lw_weekly_ocr(self.WEEKLY_TITLE_ROI)
         if not any(weekly_text(b) in self.WEEKLY_PREPARATION_TITLES for b in titles):
@@ -307,7 +337,7 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_attempts += 1
         # Rejected attempts are also limited when the window cannot accept input.
         self._lw_weekly_last_click_at = now
-        if action == WeeklyAction.CONTINUE:
+        if action in (WeeklyAction.CONTINUE, WeeklyAction.LEAVE):
             self.click_match_end_button(box, won)
         else:
             self.operate_click(box, after_sleep=0.2)
@@ -316,13 +346,17 @@ class VolleyballWeeklyMixin:
     def lw_handle_weekly_flow(self) -> bool:
         screen = self.lw_read_weekly_screen()
         now = time.monotonic()
-        if screen.page == WeeklyPage.COMPLETE:
-            self._lw_weekly_completed = True
-            self._lw_weekly_in_match = False
-            self._lw_weekly_roles_verified = False
-            self.reset_match_state()
-            self.info_set(self.INFO_LEVEL_STATUS, "周赛: 已获得冠军, 完成")
-            return True
+        if screen.page != WeeklyPage.LEAVE:
+            self._lw_weekly_leave_seen_at = None
+        if screen.page == WeeklyPage.UNKNOWN and self._lw_weekly_action == WeeklyAction.LEAVE:
+            if self.is_in_team():
+                self._lw_weekly_completed = True
+                self._lw_weekly_in_match = False
+                self._lw_weekly_roles_verified = False
+                self.reset_match_state()
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 已离开, 完成")
+                return True
+            # Loading into the open world is bounded by the page timeout below.
         if now - self._lw_weekly_progress_at >= self.WEEKLY_TIMEOUT_SECONDS:
             raise RuntimeError(
                 "周赛页面或选人结果识别超时, 已停止; 请从小组赛准备页或比赛中启动, "
@@ -357,6 +391,31 @@ class VolleyballWeeklyMixin:
             self._lw_weekly_roles_verified = False
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 推进赛程")
             self.lw_weekly_click(WeeklyAction.ADVANCE, screen.button, now)
+            return True
+
+        if screen.page == WeeklyPage.COMPLETE:
+            self._lw_weekly_champion = True
+            self._lw_weekly_roles_verified = False
+            if self.lw_weekly_click(WeeklyAction.TAP, screen.button, now):
+                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 已获得冠军, 点击继续")
+            return True
+
+        if screen.page == WeeklyPage.LEAVE:
+            self._lw_weekly_roles_verified = False
+            if self._lw_weekly_leave_seen_at is None:
+                self._lw_weekly_leave_seen_at = now
+            if (
+                not self._lw_weekly_champion
+                and now - self._lw_weekly_leave_seen_at < self.WEEKLY_LEAVE_CONFIRM_SECONDS
+            ):
+                return True
+            self.info_set(
+                self.INFO_LEVEL_STATUS,
+                "周赛: 已获得冠军, 离开" if self._lw_weekly_champion else "周赛: 已结束, 离开",
+            )
+            self.lw_weekly_click(
+                WeeklyAction.LEAVE, screen.button, now, self.get_match_outcome()
+            )
             return True
 
         if screen.page == WeeklyPage.SCHEDULE:

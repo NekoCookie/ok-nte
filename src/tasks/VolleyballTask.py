@@ -13,7 +13,7 @@ from src.lw.volleyball_ext import (  # [lw]
     volleyball_hud_visible,
 )
 from src.lw.volleyball_exp import VolleyballExpMixin  # [lw]
-from src.lw.volleyball_weekly import VolleyballWeeklyMixin  # [lw]
+from src.lw.volleyball_weekly import VolleyballWeeklyMixin, volleyball_mode  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.trigger.SkipDialogTask import SkipDialogTask
@@ -128,6 +128,7 @@ class VolleyballTask(
                 self.CONF_POSITION_ADJUST_INTERVAL: self.DEFAULT_POSITION_ADJUST_INTERVAL,
                 self.CONF_DIAGNOSTICS: True,  # [lw] Bounded evidence for serve/spike failures.
                 self.CONF_NR_LABEL: "未标注",  # [lw]
+                self.CONF_WEEKLY_THEN_EXP: True,  # [lw]
             }
         )
         self.config_description.update(
@@ -138,7 +139,9 @@ class VolleyballTask(
                 "自动周赛: 在大世界启动会经无首铁驭和地图自动前往理想馆排球场; "
                 "也可从小组赛准备页、选人页或比赛中启动, "
                 "先选残虹主控、再选薄荷队友, 结算后继续比赛; "
-                "适配图示7人选人布局, 晋级提示自动关闭, 获得冠军结算后完成",
+                "适配图示7人选人布局, 晋级提示自动关闭, 冠军或淘汰后点离开回到大世界",
+                self.CONF_WEEKLY_THEN_EXP: "自动周赛获得冠军或被淘汰、离开回到大世界后, "  # [lw]
+                "自动转入刷经验并一直循环; 关闭则回到大世界后结束",
                 self.CONF_DIAGNOSTICS: "保存发球和扣球前后截图及时间记录到logs/volleyball; "
                 "每50毫秒最多采样一次, 每次运行最多3000组, 不保存底部UID区域; 排查后可关闭",
                 self.CONF_NR_LABEL: "手动标注本次游戏NR设置, 不会自动检测或修改画质; "
@@ -222,6 +225,7 @@ class VolleyballTask(
 
     def do_run(self):
         self.lw_reset_weekly_flow()  # [lw]
+        self._lw_mode_override = None  # [lw] Set when weekly hands over to exp farming.
         self.match_count = 0
         self.win_count = 0
         self.loss_count = 0
@@ -257,8 +261,9 @@ class VolleyballTask(
             if match_state is None:
                 if self.should_handle_match_end(now) and self.handle_match_end():
                     if (  # [lw] Weekly completion returns through the normal task lifecycle.
-                        self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY
+                        volleyball_mode(self) == VolleyballWeeklyMixin.MODE_WEEKLY
                         and self.lw_weekly_complete()
+                        and not self.lw_weekly_continue_exp()
                     ):
                         return
                     match_started = False
@@ -270,7 +275,7 @@ class VolleyballTask(
 
                 # [lw] Weekly menus/loading must not consume generic skip or pending serve input.
                 if (
-                    self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY
+                    volleyball_mode(self) == VolleyballWeeklyMixin.MODE_WEEKLY  # [lw]
                     and self.lw_weekly_menu_active()
                 ):
                     self.sleep(self.MATCH_RECOGNITION_INTERVAL)
@@ -285,7 +290,7 @@ class VolleyballTask(
                 self.begin_match()
                 match_started = True
             # [lw] A confirmed match HUD completes weekly start/loading and resets menu retries.
-            if self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY:
+            if volleyball_mode(self) == VolleyballWeeklyMixin.MODE_WEEKLY:
                 self.lw_weekly_match_running()
             self.mark_match_state(match_state)
 
@@ -516,7 +521,7 @@ class VolleyballTask(
         self._last_match_end_check_at = 0.0
 
     def play_once(self, key, switch_key):
-        match self.config.get(self.CONF_MODE):
+        match volleyball_mode(self):  # [lw]
             case self.MODE_EXP | self.MODE_AUTO | VolleyballWeeklyMixin.MODE_WEEKLY:  # [lw]
                 position_adjust_enabled = self.config.get(
                     self.CONF_POSITION_ADJUST,
@@ -561,9 +566,9 @@ class VolleyballTask(
 
     def handle_match_end(self):
         # [lw] Weekly pages share the existing throttled non-match recognition path.
-        if self.config.get(self.CONF_MODE) == VolleyballWeeklyMixin.MODE_WEEKLY:
+        if volleyball_mode(self) == VolleyballWeeklyMixin.MODE_WEEKLY:
             return self.lw_handle_weekly_flow()
-        match self.config.get(self.CONF_MODE):
+        match volleyball_mode(self):
             case self.MODE_EXP:
                 if not (restart_box := self.get_match_end_button(next_level=False)):
                     return False

@@ -9,6 +9,7 @@ from src.lw.volleyball_weekly import (
     VolleyballWeeklyMixin,
     WeeklyPage,
     WeeklyScreen,
+    volleyball_mode,
     weekly_slot,
 )
 from src.tasks.VolleyballTask import VolleyballTask
@@ -20,6 +21,7 @@ class WeeklyHarness(VolleyballWeeklyMixin):
     INFO_MATCH_COUNT = VolleyballTask.INFO_MATCH_COUNT
     INFO_WIN_COUNT = VolleyballTask.INFO_WIN_COUNT
     INFO_LOSS_COUNT = VolleyballTask.INFO_LOSS_COUNT
+    MODE_EXP = VolleyballTask.MODE_EXP
     click_match_end_button = VolleyballTask.click_match_end_button
 
     def __init__(self):
@@ -518,31 +520,93 @@ class TestVolleyballWeekly(unittest.TestCase):
             VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
         )
 
-    def test_final_reward_returns_normally_without_clicking_or_counting_again(self):
+    def test_final_reward_page_is_tapped_without_counting_or_finishing(self):
         for title in ("获得冠军", "獲得冠軍"):
             with self.subTest(title=title):
                 self.task.lw_reset_weekly_flow()
+                self.task.operate_click.reset_mock()
                 self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
                     Box(700, 500, 160, 30, name=title),
                     Box(700, 700, 200, 30, name="世界積分: +120 周賽獎勵"),
                 ]
-                self.task.screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
-                self.assertEqual(self.task.screen.page, WeeklyPage.COMPLETE)
+                screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+                self.assertEqual(screen.page, WeeklyPage.COMPLETE)
                 self.task.match_count = 9
-                self.task.reset_match_state.reset_mock()
-                self.task.get_task_by_class = Mock(return_value=Mock())
-                self.task.get_match_state = Mock(return_value=None)
-                self.task.should_handle_match_end = Mock(return_value=True)
-                self.task.handle_match_end = VolleyballTask.handle_match_end.__get__(self.task)
-                self.task.handle_service = Mock()
-                self.task.sleep = Mock()
-                VolleyballTask.auto_play(self.task)
-                self.assertTrue(self.task.lw_weekly_complete())
-                self.task.reset_match_state.assert_called_once()
-                self.task.operate_click.assert_not_called()
-                self.task.handle_service.assert_not_called()
-                self.task.sleep.assert_not_called()
+                self.assertTrue(self.tick(screen, 0))
+                self.task.operate_click.assert_called_once_with(
+                    self.task.box_of_screen(*self.task.WEEKLY_TAP_ROI), after_sleep=0.2
+                )
+                self.assertFalse(self.task.lw_weekly_complete())
                 self.assertEqual(self.task.match_count, 9)
+
+    def test_ocr_leave_needs_no_continue_button(self):
+        leave = Box(150, 1000, 70, 40, name="離開")
+        self.task.texts[self.task.WEEKLY_ACTIONS_ROI] = [leave]
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual((screen.page, screen.button), (WeeklyPage.LEAVE, leave))
+        self.task.texts[self.task.WEEKLY_ACTIONS_ROI] = [leave, self.button.copy(name="继续比赛")]
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.RESULT
+        )
+
+    def test_champion_leaves_at_once_and_finishes_in_open_world(self):
+        leave = Box(150, 1000, 70, 40, name="离开")
+        self.task.is_in_team = Mock(return_value=None)
+        self.tick(WeeklyScreen(WeeklyPage.COMPLETE, button=self.button), 0)
+        self.task.operate_click.reset_mock()
+        self.tick(WeeklyScreen(WeeklyPage.LEAVE, button=leave), 1)
+        self.task.operate_click.assert_called_once_with(leave, after_sleep=0.5)
+        self.assertEqual(self.task.match_count, 1)
+        # Loading frames keep waiting without input until the open world appears.
+        self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 10))
+        self.assertFalse(self.task.lw_weekly_complete())
+        self.task.is_in_team.return_value = Box(0, 0, 10, 10)
+        self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 12))
+        self.assertTrue(self.task.lw_weekly_complete())
+        self.assertEqual(self.task.operate_click.call_count, 1)
+        self.assertEqual(self.task.match_count, 1)
+
+    def test_elimination_leave_must_persist_before_clicking(self):
+        leave = WeeklyScreen(WeeklyPage.LEAVE, button=Box(150, 1000, 70, 40, name="离开"))
+        self.task.get_match_outcome.return_value = False
+        self.tick(leave, 0)
+        self.tick(leave, 0.9)
+        self.task.operate_click.assert_not_called()
+        # Another page in between restarts the confirmation.
+        self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 1.0)
+        self.tick(leave, 1.1)
+        self.tick(leave, 2.0)
+        self.task.operate_click.assert_not_called()
+        self.tick(leave, 2.1)
+        self.task.operate_click.assert_called_once()
+        self.assertEqual((self.task.match_count, self.task.loss_count), (1, 1))
+        self.task.info_set.assert_any_call(self.task.INFO_LEVEL_STATUS, "周赛: 已结束, 离开")
+
+    def test_finished_weekly_hands_over_to_exp_or_stops_by_option(self):
+        self.task.lw_enter_exp = Mock()
+        self.task.config[self.task.CONF_WEEKLY_THEN_EXP] = False
+        self.assertFalse(self.task.lw_weekly_continue_exp())
+        self.task.lw_enter_exp.assert_not_called()
+        self.assertEqual(volleyball_mode(self.task), self.task.MODE_WEEKLY)
+        self.task._lw_weekly_completed = True
+        self.task.config[self.task.CONF_WEEKLY_THEN_EXP] = True
+        self.assertTrue(self.task.lw_weekly_continue_exp())
+        self.task.lw_enter_exp.assert_called_once()
+        self.assertEqual(volleyball_mode(self.task), self.task.MODE_EXP)
+        self.assertFalse(self.task.lw_weekly_complete())
+        self.assertEqual(self.task.config[self.task.CONF_MODE], self.task.MODE_WEEKLY)
+
+    def test_auto_play_returns_after_weekly_when_exp_handover_is_off(self):
+        self.task.config[self.task.CONF_WEEKLY_THEN_EXP] = False
+        self.task._lw_weekly_completed = True
+        self.task.get_task_by_class = Mock(return_value=Mock())
+        self.task.get_match_state = Mock(return_value=None)
+        self.task.should_handle_match_end = Mock(return_value=True)
+        self.task.handle_match_end = Mock(return_value=True)
+        self.task.sleep = Mock()
+        VolleyballTask.auto_play(self.task)
+        self.task.handle_match_end.assert_called_once()
+        self.task.sleep.assert_not_called()
 
     def test_map_icon_found_at_scaled_resolution_and_absent_on_blank_map(self):
         template = cv2.imread(VolleyballWeeklyMixin.WEEKLY_MAP_ICON_PATH)
