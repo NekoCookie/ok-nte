@@ -4,13 +4,14 @@ import time
 from ok import TaskDisabledException
 
 from src.Labels import Labels
+from src.lw.fountain_ext import FountainTaskExtMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask, interac_pink_color
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.trigger.SkipDialogTask import SkipDialogTask
 from src.utils import image_utils as iu
 
 
-class FountainTask(NTEOneTimeTask, BaseNTETask):
+class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] FountainTaskExtMixin
     CONF_SIGN_MODE = "签到方式"
     SIGN_MODE_SIGN = "签到"
     SIGN_MODE_COIN = "捞币"
@@ -254,7 +255,8 @@ class FountainTask(NTEOneTimeTask, BaseNTETask):
             raise_if_not_found=True,
         )
         self.click_sign_action(sign_btn, sign_mode)
-        if not self.wait_skip_dialog_until_world(self.SIGN_SKIP_TIMEOUT):
+        # [lw] 原为 wait_skip_dialog_until_world: 点击丢失时补点许愿
+        if not self.lw_wait_wish_until_world(sign_btn, sign_mode, self.SIGN_SKIP_TIMEOUT):
             self.log_warning("对话异常，无法返回大世界")
             return False
         signed_count, _ = self.read_fountain_sign_count()

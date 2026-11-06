@@ -689,6 +689,8 @@ class BaseNTETask(
             return True
         if self.wait_login():
             return True
+        if esc and self.lw_leave_dialog():  # [lw] ESC 关不掉 NPC 对话, 点离开/按空格
+            return False
         if esc:
             self.send_key("esc", action_name="is_main", interval=2)
 

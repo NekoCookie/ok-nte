@@ -9,6 +9,8 @@
 #   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
 # - lw_click_settlement_button: 副本结算页按按钮文字点击, 点到按钮消失为止, 防点击丢失后卡在结算页
 #   (接线: AnomalyTask 再次挑战/退出 各一行)
+# - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
+#   防一个任务卡在对话里拖垮后面整串日常 (接线: BaseNTETask.is_main 一行)
 import re
 from typing import TYPE_CHECKING
 
@@ -38,6 +40,8 @@ PHONE_MENU_ICON_DY = 0.062
 # 副本结算页底部按钮行(退出 / 再次挑战), 2026-11 版本 2560x1440 实测
 SETTLEMENT_BUTTON_ROI = (0.25, 0.80, 0.80, 0.92)
 SETTLEMENT_BUTTON_TRIES = 5
+# NPC 选项对话的选项图标列(同 SkipDialogTask.check_options)
+DIALOG_OPTION_ICON_ROI = (0.6887, 0.5160, 0.7121, 0.7764)
 
 # 取自 confirm_btn_2 模板(assets/images/0.png)的粉色实测范围
 confirm_pink_color = {
@@ -48,6 +52,40 @@ confirm_pink_color = {
 
 
 class NTETaskExtMixin(_TaskProxy):
+    def lw_find_dialog_leave_option(self):
+        """NPC 选项对话里最下面那一项(通常是"离开")的气泡图标, 没有选项对话时返回 None。
+        识别方式同 SkipDialogTask.check_options: 选项列图标匹配 dialog_history。"""
+        boxes = self.find_feature(
+            Labels.dialog_history,
+            box=self.box_of_screen(*DIALOG_OPTION_ICON_ROI),
+            threshold=0.6,
+        )
+        if not boxes:
+            return None
+        return max(boxes, key=lambda b: b.y)
+
+    def lw_leave_dialog(self) -> bool:
+        """ESC 关不掉 NPC 对话: 有选项点最下面的"离开", 点完的收尾台词(底部 ▼)按空格往下走。
+        在对话里时返回 True。"""
+        if self.is_in_team():
+            return False
+        leave = self.lw_find_dialog_leave_option()
+        if leave is not None:
+            if self.operate_click(leave, action_name="lw_leave_dialog", interval=2):
+                logger.info(f"选项对话 ESC 关不掉, 点离开 {leave}")
+            return True
+        # 先认选项再认 ▼: 选项菜单下方也有 ▼, 那时按空格会选中当前高亮项
+        in_dialog = self.find_one(
+            Labels.dialog_history,
+            threshold=0.8,
+            box=self.pos.screen.dialog_icon.to_box(),
+        )
+        if in_dialog and self.find_one(Labels.dialog_click, threshold=0.8, vertical_variance=0.02):
+            if self.send_key("space", action_name="lw_leave_dialog", interval=1):
+                logger.info("对话台词 ESC 关不掉, 按空格继续")
+            return True
+        return False
+
     def lw_confirm_ready_color(self, button, default_color):
         """确认按钮"完全显示"该等的颜色: 白色款等白(default), 粉色款(confirm_btn_2)等粉。
         游戏更新后按钮有两种款式, 等错颜色会一直等到超时才点。"""
