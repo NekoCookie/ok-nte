@@ -7,6 +7,8 @@
 #   连续异常超限才停; 未进入战斗的轮次记为失败而不是成功, 避免空跑被当作正常
 # - lw_decline_npc_dialog: 篝火旁路过的 NPC(如不丢绵)选项对话按 esc 关不掉,
 #   OCR 到拒绝选项后点击 (接线: DSDFarmTask.is_main 与 run_round 按 F 之后)
+# - lw_enter_dsd_from_world: 从大世界启动时自动进入 999 并回到配置篝火, 见 dsd_world_entry.py
+#   (接线: DSDFarmTask.do_run 一行)
 import re
 import time
 from typing import TYPE_CHECKING
@@ -14,6 +16,7 @@ from typing import TYPE_CHECKING
 from ok import Box, TaskDisabledException, WaitFailedException
 
 from src.Labels import Labels
+from src.lw.dsd_world_entry import DSDWorldEntryMixin
 
 if TYPE_CHECKING:
     from src.tasks.DSDFarmTask import DSDFarmTask
@@ -29,7 +32,7 @@ class LwNpcDialogInterrupted(Exception):
     """按 F 交互到了路边 NPC 的选项对话, 篝火菜单没有打开。"""
 
 
-class DSDFarmExtMixin(_TaskProxy):
+class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
     # 长挂机时地图状态可能短暂异常: 所有等待/重试都有界, 不无限等待也不无限走位
     LW_MAX_TELEPORT_ATTEMPTS = 4
     LW_INTERAC_RECOVER_WAIT = 30

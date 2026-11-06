@@ -551,6 +551,7 @@ class TestRunRoundReportsCombat(unittest.TestCase):
     def test_do_run_hands_each_round_to_lw_wrapper(self):
         task = object.__new__(DSDFarmTask)
         task.do_teleport_on_spot = True
+        task.lw_enter_dsd_from_world = mock.Mock(return_value=False)
         task.deside_map_zoom = mock.Mock()
         task.start_rounds = mock.Mock()
         task.begin_round = mock.Mock(side_effect=[True, True, False])

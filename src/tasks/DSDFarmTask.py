@@ -96,6 +96,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
 
     def do_run(self):
         self.do_teleport_on_spot = False
+        self.lw_enter_dsd_from_world()  # [lw] 从大世界启动时先进入 999 并传送回配置篝火
         self.deside_map_zoom()
         self.start_rounds()
         while self.begin_round():
