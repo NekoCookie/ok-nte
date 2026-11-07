@@ -30,6 +30,11 @@ GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
 OPENING_HEAVY_MAX_RESTARTS = 2  # program guard for the heavy opening's dodge restarts
+# Daffodill's ring read before the switch back to Zankou: her Q/E/R effects make a single
+# frame unreliable (live 00:57:24: read as not full, the ring entry ate Zankou's heavy).
+OPENING_RING_READS = 4
+OPENING_SWITCH_GAP = 1.0  # the game refuses a switch this soon after the last one (BaseChar)
+OPENING_RING_READ_INTERVAL = 0.05
 GOLD_SKILL_AFTER_SAKIRI_ULTIMATE = 2  # user 2026-11-07: after Sakiri's second ultimate
 
 
@@ -536,6 +541,7 @@ def run_zankou_opening_gold_skill(task) -> bool:
     log_info = getattr(logger, "info", None)
     if callable(log_info):
         log_info("combat opening inserts zankou gold skill before ordinary opening target")
+    zankou_switched_at = None
     if current_char is not zankou:
         zankou_has_intro = _opening_switch_has_intro(planner, current_char, zankou)
         switch_to_char(
@@ -545,6 +551,7 @@ def run_zankou_opening_gold_skill(task) -> bool:
             log_prefix="lw opening zankou gold skill",
             send_switch_attack=False,
         )
+        zankou_switched_at = zankou.now()
     if get_current_char(raise_exception=False) is not zankou:
         return False
 
@@ -553,9 +560,11 @@ def run_zankou_opening_gold_skill(task) -> bool:
     if dark_star_team and not settings.opening_zankou_heavy_only:
         daffodill = _team_daffodill(zankou)
     if daffodill is not None:
-        # User 2026-11-07: with Daffodill the gold E opening is one overlap turn, a ring
-        # switch to her for Q, E and R, then back to Zankou for the usual heavy -> gold E.
-        _run_opening_heavy_axis(zankou, settings)
+        # User 2026-11-07: with Daffodill the gold E opening rings straight into her for Q,
+        # E and R (no overlap turn first, for speed), then back to Zankou for the usual
+        # heavy -> gold E.
+        if zankou_switched_at is not None:
+            _attack_until(zankou, zankou_switched_at + OPENING_SWITCH_GAP)
         if _opening_ring_target(task, planner, zankou) is daffodill:
             return _opening_daffodill_turn(
                 task, planner, zankou, daffodill, switch_to_char, get_current_char
@@ -646,21 +655,31 @@ def _team_daffodill(zankou: "BaseChar") -> "BaseChar | None":
     return purple if isinstance(purple, DaffodillSubDps) else None
 
 
-def _opening_heavy_then_gold_skill(zankou: "BaseChar", settings: CoordinatedAxisSettings):
-    """The gold E opening: a heavy brings the gold E, which is cast once it lights.
+def _opening_heavy_then_gold_skill(
+    zankou: "BaseChar", settings: CoordinatedAxisSettings, heavies: int = 1
+):
+    """The gold E opening: a heavy brings the gold E, which is cast once it lights; with
+    ``heavies`` > 1 a heavy that brought none is tried again.
 
     A sound dodge in the heavy recovers as in the overlap and casts the counter, itself a
     gold E (user 2026-11-07).
     """
 
     log_info = getattr(getattr(zankou, "logger", None), "info", None)
-    dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
-        zankou, settings.zankou_hold_duration, last_sound_dodge_time(zankou)
-    )
-    if dodged:
-        _opening_dodge_counter(zankou, settings, dodge_at, outcome, keep_first_for_dark_star=False)
-        return
-    find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+    for heavy in range(1, heavies + 1):
+        dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
+            zankou, settings.zankou_hold_duration, last_sound_dodge_time(zankou)
+        )
+        if dodged:
+            _opening_dodge_counter(
+                zankou, settings, dodge_at, outcome, keep_first_for_dark_star=False
+            )
+            return
+        find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+        if find_one is not None:
+            break
+        if heavy < heavies and callable(log_info):
+            log_info("combat opening zankou gold skill not lit after the heavy; one more heavy")
     if find_one is None:
         if callable(log_info):
             log_info(
@@ -694,18 +713,46 @@ def _opening_daffodill_turn(
         return False
     _consume_opening_intro(daffodill)
     daffodill.perform_opening_turn()
+    ring_full = _ring_full_in_a_few_frames(daffodill)
+    target_has_intro = getattr(planner, "lw_switch_target_has_intro", None)
+    has_intro = bool(callable(target_has_intro) and target_has_intro(daffodill, zankou, ring_full))
+    if callable(log_info):
+        log_info(f"combat opening daffodill ring full {ring_full}; back to zankou")
     switch_to_char(
         zankou,
         current_char=daffodill,
-        has_intro=_opening_switch_has_intro(planner, daffodill, zankou),
+        has_intro=has_intro,
         log_prefix="lw opening daffodill back to zankou",
         send_switch_attack=False,
     )
     if get_current_char(raise_exception=False) is not zankou:
         return False
     _consume_opening_intro(zankou)
-    _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou))
+    # This gold E is the one that breaks the boss (user 2026-11-07): a heavy lost to an
+    # unnoticed entry gets one more try.
+    _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou), heavies=2)
     return True
+
+
+def _attack_until(char: "BaseChar", until: float) -> None:
+    """Normal attacks until ``until`` (a wait in combat attacks, user rule)."""
+
+    while char.now() < until:
+        tick = char.now()
+        char.normal_attack()
+        sleep_to_beat(char, tick, deadline=until)
+
+
+def _ring_full_in_a_few_frames(char: "BaseChar") -> bool:
+    next_frame = getattr(getattr(char, "task", None), "next_frame", None)
+    for read in range(OPENING_RING_READS):
+        if read:
+            char.sleep(OPENING_RING_READ_INTERVAL)
+        if callable(next_frame):
+            next_frame()
+        if char.is_cycle_full():
+            return True
+    return False
 
 
 def _run_opening_heavy_axis(zankou: "BaseChar", settings: CoordinatedAxisSettings) -> None:
