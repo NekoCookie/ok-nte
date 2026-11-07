@@ -11,15 +11,16 @@ Dark Star and Sakiri's 20s ATK buff; once one of them is ready:
 1. FLAME: when Zankou will cast his ultimate without stored flame (awakening 2/4, +150%),
    Zankou joins a Scorch with Requiem first. The first round always takes it from
    Zankou's combat-entry cycle.
-2. SAKIRI: when Sakiri's buff is over (or about to be), Sakiri comes in and casts Q; if Q
-   is not ready yet she normal-attacks and casts E on field until it is.
-3. Inside a Dark Star window the ultimates go right away. Otherwise OPEN: Blackbird's next
-   E swaps into Requiem and opens Dark Star; while that E is still cooling down
-   (OPEN_WAIT) Requiem and Zankou keep their normal axis with the ultimates held.
+2. SAKIRI: when Sakiri's buff is off (read as it is now, no lead time), Sakiri comes in
+   and casts Q; if Q is not ready yet she normal-attacks and casts E on field until it is.
+3. Dark Star last, and only if it can open right away (user 2026-11-07: flame > Sakiri's
+   buff > Dark Star): inside a window the ultimates go; OPEN when Blackbird's E can fill
+   her ring or Requiem/Blackbird stands on field with a full ring; OPEN_WAIT only while her
+   full ring waits for the heavy after a queued A4. Otherwise LATE: the ultimates go.
 
 Requiem's skills and Zankou's gold E wait only for the first Dark Star of a combat
-(Zankou's awakening 5 fires once). Only the wait for Dark Star is capped (LATE): the flame
-and Sakiri's Q come first even then (user: flame > Sakiri's buff > Dark Star).
+(Zankou's awakening 5 fires once). Opening Dark Star is capped by ROUND_SETUP; the flame
+and Sakiri's Q only by a program guard (SETUP_GUARD).
 
 The "黑羽副C打法" setting picks the opening (Sakiri first, or Zankou's gold E first) and
 Blackbird's turn; the routing above is the same in every mode:
@@ -67,10 +68,9 @@ WITCH_MODES = frozenset({MODE_SAKIRI_OPENING_WITCH, MODE_ZANKOU_OPENING_WITCH})
 ZANKOU_OPENING_MODES = frozenset({MODE_ZANKOU_OPENING, MODE_ZANKOU_OPENING_WITCH})
 DARK_STAR_HOLD = "黯星期间不回黑羽(s)"
 ROUND_SETUP = "黯星轮准备最长(s)"
-SAKIRI_CHARGE = "早雾攒大招最长(s)"
 ZANKOU_FLAME = "残虹大招前先拿蓄焰(2觉)"
 WITCH_FIELD_LIMIT = "黑羽魔女形态站场上限(s)"
-KEYS = [MODE, DARK_STAR_HOLD, ROUND_SETUP, SAKIRI_CHARGE, ZANKOU_FLAME, WITCH_FIELD_LIMIT]
+KEYS = [MODE, DARK_STAR_HOLD, ROUND_SETUP, ZANKOU_FLAME, WITCH_FIELD_LIMIT]
 GROUP = "黑羽副C与黯星协作"
 # 黑羽副C配置的唯一默认值来源: 界面默认值和读不到配置时的兜底都读这里。
 DEFAULTS = {
@@ -78,13 +78,10 @@ DEFAULTS = {
     MODE: MODE_ZANKOU_OPENING_WITCH,
     DARK_STAR_HOLD: 10.0,
     ROUND_SETUP: 12.0,
-    SAKIRI_CHARGE: 3.0,
     ZANKOU_FLAME: True,
     WITCH_FIELD_LIMIT: 5.0,
 }
 SAKIRI_BUFF_DURATION = 20.0  # Sakiri Q: team ATK buff for 20s, paused by ultimate time stops
-# Switching and Blackbird's E still take a few seconds before the ultimates go out.
-SAKIRI_BUFF_MARGIN = 4.0
 
 
 def configure_blackbird_sub_dps(task):
@@ -92,7 +89,7 @@ def configure_blackbird_sub_dps(task):
     task.config_type[GROUP] = config_group(KEYS)
     task.config_type[MODE] = {"type": "drop_down", "options": MODES}
     task.config_description.update({
-        GROUP: "黑羽副C打法, 黯星保护/准备时长, 早雾攒大招, 残虹蓄焰, 魔女形态站场上限",
+        GROUP: "黑羽副C打法, 黯星保护/准备时长, 残虹蓄焰, 魔女形态站场上限",
         MODE: (
             "切人路线相同, 只有黑羽上场放什么不同: Q1Q2E=Q1->Q2->E; "
             "E+魔女强化E=残留魔女先Q2, 自己环合没满先放普通E, 再Q1+魔女平A+1发强化E, "
@@ -105,12 +102,9 @@ def configure_blackbird_sub_dps(task):
             "合轴关闭时不回黑羽, 开启时可回场普攻/重击但不重放Q/E; 首轮Q/E仍在早雾Q后执行"
         ),
         ROUND_SETUP: (
-            "安魂曲/残虹大招就绪后, 等黑羽下一个E开黯星最多这么久(扣除大招时停), "
-            "超时只放弃等黯星; 蓄焰和早雾Q照样先做(蓄焰>早雾>黯星), 做完再放主C大招"
-        ),
-        SAKIRI_CHARGE: (
-            "早雾buff不足时先上场放Q; Q没好才从实际开始攒能计时, 最多这么久; "
-            "环合、中转和G等待不消耗攒能时长, 黯星准备超时不放弃早雾Q, 只有30秒程序保护上限会放行"
+            "主C大招就绪后按 蓄焰>早雾>黯星 准备: 先拿蓄焰, 早雾buff不在就让早雾放Q(没好就攒), "
+            "最后黯星能马上开(黑羽E可用/黑羽或安魂曲在场环合满)才开, 开不了不等; "
+            "此值是等黯星最多这么久(扣除大招时停), 蓄焰和早雾Q只受30秒程序保护上限"
         ),
         ZANKOU_FLAME: (
             "开=残虹大招前先让残虹环合安魂曲(浊燃)拿蓄焰(2觉/4觉增伤); 没有2觉就关"
@@ -198,6 +192,16 @@ def dark_star_relay(char) -> bool:
     return step is not Step.FLAME or bool(char.is_cycle_full())
 
 
+def step_is_open_by_requiem_ring(blackbird) -> bool:
+    requiem = blackbird.team_requiem()
+    return (
+        requiem is not None
+        and getattr(requiem, "is_current_char", False)
+        and blackbird.dark_star_step() is Step.OPEN
+        and bool(requiem.is_cycle_full())
+    )
+
+
 def perform_dark_star_relay(char) -> bool:
     """Leave right away: the switch cooldown only blocks returning to the char just left."""
 
@@ -233,10 +237,14 @@ def preferred_reaction_target(source):
     if step is Step.SAKIRI:
         # Requiem's full cycle belongs to Blackbird (Dark Star) before Sakiri's Q.
         return blackbird
+    if step is Step.OPEN:
+        # The ultimates wait for Dark Star (flame and Sakiri done): a full Requiem ring
+        # opens it with Blackbird.
+        return blackbird
     # First round: Zankou's combat-entry cycle gives the flame, Requiem's goes to Blackbird.
     if not blackbird.dark_star_opened:
         return None
-    if step in (Step.INACTIVE, Step.OPEN):
+    if step is Step.INACTIVE:
         return None
     if not config_enabled(blackbird._lw_config(), ZANKOU_FLAME):
         return None
@@ -591,6 +599,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if coordinated_axis_partners(self) and self.q1_goes_now():
             # Overlap: her Q1 is not held back by the Dark Star window or any round step.
             return True
+        if step_is_open_by_requiem_ring(self):
+            # The ultimates wait for Dark Star and a full Requiem on field opens it with her.
+            return True
         if coordinated_axis_partners(self) and blackbird_coaxis.a5_stint_pending(self):
             # A4 is queued: her return comes before any round step (live: the Flame step
             # refused her while she had to come back).
@@ -934,7 +945,6 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         else:
             if self.round_start < 0 or self._main_ult_gone():
                 self.round_start = -1.0
-                self.sakiri_wait_start = -1.0
                 self.main_ult_missing_since = -1.0
             # Not yet confirmed gone: the round keeps its timer but routes nothing meanwhile.
             return Step.WINDOW if in_window and self.opening_turn_complete else Step.IDLE
@@ -942,27 +952,47 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.round_start = self._stamp()
             self.logger.info("dark star round start")
         # User 2026-11-07: stored flame is the core, Sakiri's buff comes next, Dark Star is
-        # extra. The round's cap and a missed window only give up on Dark Star; the flame
-        # and Sakiri's Q are still waited for, up to a program guard (Sakiri's Q also by
-        # her own charge cap).
+        # extra. The flame and Sakiri's Q are waited for, up to a program guard; the buff is
+        # read as it is now, so the read right before the cast decides.
         elapsed = self._elapsed(self.round_start)
         guarded = elapsed < self.SETUP_GUARD
-        if guarded and config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
-            return Step.FLAME
-        if guarded and self._sakiri_buff_short():
-            if self.sakiri_wait_start < 0 or self._elapsed(
-                self.sakiri_wait_start
-            ) < config_seconds(config, SAKIRI_CHARGE):
+        if config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
+            if guarded:
+                return Step.FLAME
+            self._log_guard_once("stored flame")
+        if self._sakiri_buff_short():
+            if guarded:
                 return Step.SAKIRI
-        else:
-            self.sakiri_wait_start = -1.0
-        if elapsed >= config_seconds(config, ROUND_SETUP):
-            return Step.LATE
-        if self._round_missed_its_window(config):
-            return Step.LATE
+            self._log_guard_once("sakiri ultimate")
         if in_window and self.opening_turn_complete:
             return Step.WINDOW
-        return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
+        if elapsed >= config_seconds(config, ROUND_SETUP) or self._round_missed_its_window(config):
+            return Step.LATE
+        # Dark Star last, and only when it can open right away: Blackbird's E fills her
+        # ring, or a ring already known full (on field, or hers kept for after the heavy).
+        if self.skill_available() or self._dark_star_ring_on_field():
+            return Step.OPEN
+        if getattr(self, "dark_star_after_heavy", False):
+            return Step.OPEN_WAIT  # her full ring opens it right after the heavy
+        return Step.LATE
+
+    def _dark_star_ring_on_field(self) -> bool:
+        """Requiem or Blackbird on field with a full ring: the next switch opens Dark Star."""
+
+        requiem = self.team_requiem()
+        for char in (requiem, self):
+            if char is not None and getattr(char, "is_current_char", False):
+                return bool(char.is_cycle_full())
+        return False
+
+    def _log_guard_once(self, what: str) -> None:
+        if getattr(self, "guard_logged_round", None) == self.round_start:
+            return
+        self.guard_logged_round = self.round_start
+        self.logger.info(
+            f"dark star round: still no {what} after {self.SETUP_GUARD:.0f}s (program guard); "
+            "the ultimates go without it"
+        )
 
     def _round_missed_its_window(self, config) -> bool:
         """The round's ultimates were ready inside a Dark Star window whose time ran out.
@@ -991,17 +1021,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.main_ult_missing_since = self._stamp()
         return self._stamp() - self.main_ult_missing_since >= self.MAIN_ULT_GONE_CONFIRM
 
-    def start_sakiri_charge(self, sakiri) -> None:
-        """Start the charge budget only when Sakiri actually starts charging on field."""
-        if (
-            sakiri is self.team_sakiri()
-            and sakiri.is_current_char
-            and self.sakiri_wait_start < 0
-        ):
-            self.sakiri_wait_start = self._stamp()
-
     def _sakiri_buff_short(self) -> bool:
-        """Whether Sakiri's ATK buff would be gone before the ultimates go out."""
+        """Whether Sakiri's ATK buff is off now (user 2026-11-07: it is there or not at the
+        cast; no lead time is guessed)."""
 
         sakiri = self.team_sakiri()
         if sakiri is None:
@@ -1009,7 +1031,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         remaining = SAKIRI_BUFF_DURATION - self._elapsed(
             getattr(sakiri, "last_ultimate_time", -1.0)
         )
-        return remaining < SAKIRI_BUFF_MARGIN
+        return remaining <= 0
 
     def _flame_needed(self) -> bool:
         """Whether this round stops for Zankou's stored flame.
@@ -1161,7 +1183,6 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     _COMBAT_STATE_FIELDS = (
         "left_field_time",
         "round_start",
-        "sakiri_wait_start",
         "dark_star_opened",
         "first_dark_star_tried",
         "a3_left_at",
@@ -1202,7 +1223,6 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.in_ult = False
         self.left_field_time = -1.0
         self.round_start = -1.0
-        self.sakiri_wait_start = -1.0
         self.main_ult_missing_since = -1.0
         self.stint_opens_dark_star = False
         self.dark_star_opened = False

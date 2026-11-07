@@ -20,7 +20,6 @@ from src.lw.blackbird_sub_dps import (
     MODE,
     MODE_ZANKOU_OPENING,
     MODE_ZANKOU_OPENING_WITCH,
-    SAKIRI_CHARGE,
     Step,
     dark_star_relay,
     round_allows_switch_in,
@@ -397,7 +396,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
             with self.subTest(coaxis=enabled, main_ult=main_ult, mode=mode):
                 _Clock.now = 100.0
                 team = blackbird_team(enabled=enabled)
-                team.blackbird._lw_config().update({SAKIRI_CHARGE: 3.0, MODE: mode})
+                team.blackbird._lw_config().update({MODE: mode})
                 team.state["main_ult"] = main_ult
                 team.zankou.lw_stored_flame = True
                 team.sakiri.last_ultimate_time = -1
@@ -481,7 +480,6 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_delayed_ring_keeps_requiem_ultimate_blocked_before_sakiri_q(self):
         _Clock.now = 100.0
         team = blackbird_team()
-        team.blackbird._lw_config()[SAKIRI_CHARGE] = 3.0
         team.zankou.lw_stored_flame = True
         team.sakiri.last_ultimate_time = -1
         requiem = make_requiem(FakeClock(), skill_available=False)

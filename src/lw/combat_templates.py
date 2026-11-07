@@ -332,11 +332,6 @@ class SakiriBuffSupport(BuffSupport):
         )
 
     def _charge_ultimate(self):
-        from src.lw.blackbird_sub_dps import team_blackbird
-
-        blackbird = team_blackbird(self)
-        if blackbird is not None:
-            blackbird.start_sakiri_charge(self)
         self.logger.info("sakiri stays on field to charge ultimate for the main dps ultimates")
         self.continues_normal_attack(self.CHARGE_ATTACK_DURATION)
         return True

@@ -24,8 +24,6 @@ from src.lw.blackbird_sub_dps import (
     DEFAULTS,
     ROUND_SETUP,
     SAKIRI_BUFF_DURATION,
-    SAKIRI_BUFF_MARGIN,
-    SAKIRI_CHARGE,
     ZANKOU_FLAME,
     BlackbirdSubDps,
     Step,
@@ -272,12 +270,13 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.team.zankou.lw_stored_flame = True
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
 
-    def test_open_waits_for_blackbird_skill_cooldown(self):
+    def test_a_cooling_blackbird_skill_does_not_hold_the_ultimates(self):
+        # User 2026-11-07: Dark Star is extra; it is not waited for when it cannot open now.
         self.team.zankou.lw_stored_flame = True
         self.team.state["skill"] = False
 
-        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN_WAIT)
-        self.assertTrue(dark_star_setup_pending(self.team.requiem))
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+        self.assertFalse(dark_star_setup_pending(self.team.requiem))
 
     def test_ultimates_go_inside_a_running_dark_star(self):
         self.team.zankou.lw_stored_flame = True
@@ -336,8 +335,11 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertLess(self.blackbird.round_start, 0)
 
     def test_expired_sakiri_buff_calls_sakiri_before_the_ultimates(self):
+        # User 2026-11-07: the buff is there or not when read; no lead time is guessed.
         self.team.zankou.lw_stored_flame = True
-        _Clock.now += SAKIRI_BUFF_DURATION - SAKIRI_BUFF_MARGIN + 0.1
+        _Clock.now += SAKIRI_BUFF_DURATION - 0.1
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+        _Clock.now += 0.2
 
         self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
         self.team.sakiri.last_ultimate_time = _Clock.now
@@ -350,37 +352,34 @@ class TestDarkStarRoundSteps(unittest.TestCase):
 
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
 
-    def test_sakiri_charge_is_capped(self):
+    def test_sakiri_charges_until_her_q_up_to_the_program_guard(self):
         self.team.zankou.lw_stored_flame = True
         _Clock.now += 30.0
-
         self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
-        self.team.sakiri.continues_normal_attack = mock.Mock()
-        self.team.sakiri._charge_ultimate()
-        _Clock.now += DEFAULTS[SAKIRI_CHARGE] + 0.1
-        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
-
-    def test_sakiri_only_spends_the_charge_budget_after_charge_input(self):
-        self.blackbird._lw_config = lambda: {SAKIRI_CHARGE: 3.0}
-        self.team.zankou.lw_stored_flame = True
-        self.team.sakiri.last_ultimate_time = -1
-        self.team.put_on_field(self.team.requiem)
+        _Clock.now += BlackbirdSubDps.SETUP_GUARD - 0.1
         self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
-        _Clock.now += 5.0
-        self.blackbird.lw_on_element_reaction(self.team.requiem)
-        self.team.put_on_field(self.blackbird)
-        self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
-        self.team.put_on_field(self.team.sakiri)
-        self.team.sakiri.continues_normal_attack = mock.Mock()
-        self.team.sakiri._charge_ultimate()
-        _Clock.now += 2.9
-        self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
-        self.team.sakiri._charge_ultimate()
-        state = self.blackbird.lw_export_combat_state()
-        self.blackbird.reset_state()
-        self.blackbird.lw_import_combat_state(state)
         _Clock.now += 0.2
+        self.assertIsNot(self.blackbird.dark_star_step(), Step.SAKIRI)
+
+    def test_dark_star_is_not_waited_for_when_it_cannot_open_now(self):
+        # User 2026-11-07: flame > Sakiri's buff > Dark Star; without a way to open it right
+        # away the ultimates go.
+        self.team.zankou.lw_stored_flame = True
+        self.team.sakiri.last_ultimate_time = _Clock.now
+        self.blackbird.skill_available = lambda: False
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+        self.blackbird.dark_star_after_heavy = True  # her full ring waits for the heavy
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN_WAIT)
+
+    def test_a_full_requiem_ring_on_field_opens_dark_star_with_blackbird(self):
+        self.team.zankou.lw_stored_flame = True
+        self.team.sakiri.last_ultimate_time = _Clock.now
+        self.blackbird.skill_available = lambda: False
+        self.team.put_on_field(self.team.requiem)
+        self.team.requiem.is_cycle_full = lambda: True
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+        self.assertIs(preferred_reaction_target(self.team.requiem), self.blackbird)
+        self.assertTrue(self.blackbird.lw_can_switch_in())
 
     def test_flame_comes_before_sakiri(self):
         _Clock.now += 30.0
@@ -574,6 +573,7 @@ class TestDarkStarRoundRouting(unittest.TestCase):
         self.team.zankou.lw_stored_flame = True
         self.team.state["skill"] = False
         self.team.put_on_field(self.team.requiem)
+        self.team.requiem.is_cycle_full = lambda: False
 
         self.assertEqual(
             self.allowed(), {"sakiri": True, "blackbird": False, "zankou": True}
@@ -955,11 +955,11 @@ class TestRequiemBanksZankouFlame(unittest.TestCase):
         team.zankou.lw_stored_flame = True
         self.assertIsNone(preferred_reaction_target(team.requiem))
 
-    def test_opening_step_keeps_the_default_target(self):
+    def test_opening_step_sends_a_full_requiem_ring_to_blackbird(self):
         team = self.team
         team.zankou.lw_stored_flame = True
         self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
-        self.assertIsNone(preferred_reaction_target(team.requiem))
+        self.assertIs(preferred_reaction_target(team.requiem), team.blackbird)
 
     def test_flame_config_off_and_other_sources_have_no_preference(self):
         team = self.team
