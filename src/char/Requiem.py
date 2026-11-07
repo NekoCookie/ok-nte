@@ -11,8 +11,8 @@ from src.combat.planner import ActionSlot, ActionTag, FollowupStep
 from src.Labels import Labels
 from src.lw.blackbird_sub_dps import (
     dark_star_relay,
-    dark_star_setup_pending,
     opening_burst_held,
+    requiem_ultimate_held,
     perform_dark_star_relay,
     round_allows_switch_in,
 )
@@ -650,13 +650,13 @@ class Requiem(RequiemActionsMixin, MainDps):
             RequiemCombatConfigTask.CONF_COMBO_BREAK_FOR_SKILL, task=task)
 
     def _burst_ultimate_ready(self):
-        """[lw] 大招就绪且不用留给黑羽即将触发的黯星。"""
-        return self.ultimate_available() and not dark_star_setup_pending(self)
+        """[lw] 大招就绪且不在等早雾 buff(安魂曲大招只等早雾, 不等蓄焰, 黯星随缘)。"""
+        return self.ultimate_available() and not requiem_ultimate_held(self)
 
     def _skill_or_ult_ready(self):
         """combo 中途: 大招或技能是否已就绪(值得中断 combo 让路去开)。读缓存CD/就绪判定, 不贵。"""
         try:
-            if self.ultimate_available() and not dark_star_setup_pending(self):
+            if self.ultimate_available() and not requiem_ultimate_held(self):
                 return True
             return self.skill_available() and not opening_burst_held(self)
         except Exception:

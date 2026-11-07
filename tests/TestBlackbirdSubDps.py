@@ -33,6 +33,7 @@ from src.lw.blackbird_sub_dps import (
     opening_burst_held,
     perform_dark_star_relay,
     preferred_reaction_target,
+    requiem_ultimate_held,
     round_allows_switch_in,
 )
 from src.lw.combat_templates import SakiriBuffSupport
@@ -108,7 +109,7 @@ def _make_blackbird(task=None, ult_ready=True, second_ult_ready=True, skill_read
         state["skill"] = False
         return True
 
-    char._main_dps_ultimate_ready = lambda: state["main_ult"]
+    char._round_ultimates_ready = lambda: (state["main_ult"], state.get("requiem_ult", False))
     char.ultimate_available = lambda check_color=True: state["ult"]
     char.skill_available = lambda: state["skill"]
     char.click_ultimate = click_ultimate
@@ -380,6 +381,25 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
         self.assertIs(preferred_reaction_target(self.team.requiem), self.blackbird)
         self.assertTrue(self.blackbird.lw_can_switch_in())
+
+    def test_requiem_alone_only_waits_for_sakiri(self):
+        # User 2026-11-07: Zankou's ultimate (8x Requiem's) leads; Requiem's own needs
+        # Sakiri's buff only, no flame, and Dark Star is whatever happens to be on.
+        self.team.state["main_ult"] = False
+        self.team.state["requiem_ult"] = True
+        self.blackbird.dark_star_opened = True
+        self.blackbird.opening_turn_complete = True
+        self.team.sakiri.last_ultimate_time = _Clock.now
+        self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)
+        self.assertFalse(requiem_ultimate_held(self.team.requiem))
+        _Clock.now += SAKIRI_BUFF_DURATION + 0.1
+        self.assertIs(self.blackbird.dark_star_step(), Step.SAKIRI)
+        self.assertTrue(requiem_ultimate_held(self.team.requiem))
+
+    def test_requiem_ultimate_does_not_wait_for_the_flame_or_dark_star(self):
+        self.assertIs(self.blackbird.dark_star_step(), Step.FLAME)
+        self.assertTrue(dark_star_setup_pending(self.team.zankou))
+        self.assertFalse(requiem_ultimate_held(self.team.requiem))
 
     def test_flame_comes_before_sakiri(self):
         _Clock.now += 30.0
@@ -800,7 +820,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
             [claim.reason for claim in plan.claims], ["dark star round stored flame"]
         )
 
-    def test_requiem_ultimate_waits_every_round_but_skills_only_at_opening(self):
+    def test_requiem_ultimate_waits_for_sakiri_but_skills_only_at_opening(self):
         requiem, _zankou, context = make_combat_pair(combat_enabled=True)
         requiem._skills_disabled_for_test = lambda *args: False
         requiem.ultimate_available = lambda check_color=True: True
@@ -810,12 +830,12 @@ class TestMainDpsHoldWiring(unittest.TestCase):
             requiem.is_real_skill_now = lambda: real_skill_now
             return {a.name: a for a in requiem.combat_plan(context).actions}
 
-        pending = mock.patch("src.char.Requiem.dark_star_setup_pending", return_value=True)
+        pending = mock.patch("src.char.Requiem.requiem_ultimate_held", return_value=True)
         with pending, mock.patch("src.char.Requiem.opening_burst_held", return_value=False):
             self.assertFalse(actions(True)["Requiem_ultimate"].is_allowed(context))
             self.assertTrue(actions(True)["Requiem_real_skill"].is_allowed(context))
             self.assertTrue(actions(False)["Requiem_free_skill"].is_allowed(context))
-        pending = mock.patch("src.char.Requiem.dark_star_setup_pending", return_value=True)
+        pending = mock.patch("src.char.Requiem.requiem_ultimate_held", return_value=True)
         with pending, mock.patch("src.char.Requiem.opening_burst_held", return_value=True):
             self.assertFalse(actions(True)["Requiem_real_skill"].is_allowed(context))
             self.assertFalse(actions(False)["Requiem_free_skill"].is_allowed(context))

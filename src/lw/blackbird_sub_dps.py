@@ -5,8 +5,9 @@ the element ring: Zankou/Sakiri -> Requiem trigger Scorch, Requiem <-> Blackbird
 Dark Star. Dark Star pays 20% of the damage recorded in its window.
 
 Blackbird casts E whenever it is ready (Q1 -> Q2 -> E when her ultimate is up), and Sakiri
-casts her Q as soon as it is ready. Only the main DPS ultimates wait, so they land inside
-Dark Star and Sakiri's 20s ATK buff; once one of them is ready:
+casts her Q as soon as it is ready. Only the main DPS ultimates wait. Zankou's (8x
+Requiem's, user 2026-11-07) leads the round; Requiem's alone only waits for Sakiri's buff
+(no flame, Dark Star is whatever happens to be on). Once Zankou's is ready:
 
 1. FLAME: when Zankou will cast his ultimate without stored flame (awakening 2/4, +150%),
    Zankou joins a Scorch with Requiem first. The first round always takes it from
@@ -102,7 +103,8 @@ def configure_blackbird_sub_dps(task):
             "合轴关闭时不回黑羽, 开启时可回场普攻/重击但不重放Q/E; 首轮Q/E仍在早雾Q后执行"
         ),
         ROUND_SETUP: (
-            "主C大招就绪后按 蓄焰>早雾>黯星 准备: 先拿蓄焰, 早雾buff不在就让早雾放Q(没好就攒), "
+            "残虹大招就绪后按 蓄焰>早雾>黯星 准备(安魂曲大招只等早雾buff, 黯星随缘): "
+            "先拿蓄焰, 早雾buff不在就让早雾放Q(没好就攒), "
             "最后黯星能马上开(黑羽E可用/黑羽或安魂曲在场环合满)才开, 开不了不等; "
             "此值是等黯星最多这么久(扣除大招时停), 蓄焰和早雾Q只受30秒程序保护上限"
         ),
@@ -170,6 +172,13 @@ def dark_star_setup_pending(char) -> bool:
     """Whether a main DPS ultimate should wait for stored flame and Dark Star."""
 
     return round_step(char) in SETUP_STEPS
+
+
+def requiem_ultimate_held(char) -> bool:
+    """Requiem's ultimate only waits for Sakiri's buff (user 2026-11-07): no stored flame,
+    and Dark Star is whatever happens to be on."""
+
+    return round_step(char) is Step.SAKIRI
 
 
 def dark_star_relay(char) -> bool:
@@ -939,8 +948,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             and not opening_buff_pending
         ):
             return Step.IDLE
-        # Both main DPS ultimates need cooldown and energy; the icon covers both.
-        if self._main_dps_ultimate_ready() or opening_buff_pending:
+        # User 2026-11-07: Zankou's ultimate (8x Requiem's) leads the round. Requiem's own
+        # only needs Sakiri's buff: no flame, and Dark Star is whatever happens to be on.
+        lead_ready, requiem_ready = self._round_ultimates_ready()
+        requiem_waits_for_sakiri = (
+            not lead_ready and requiem_ready and self._sakiri_buff_short()
+        )
+        if lead_ready or opening_buff_pending or requiem_waits_for_sakiri:
             self.main_ult_missing_since = -1.0
         else:
             if self.round_start < 0 or self._main_ult_gone():
@@ -956,6 +970,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         # read as it is now, so the read right before the cast decides.
         elapsed = self._elapsed(self.round_start)
         guarded = elapsed < self.SETUP_GUARD
+        if requiem_waits_for_sakiri and not opening_buff_pending:
+            if guarded:
+                return Step.SAKIRI
+            self._log_guard_once("sakiri ultimate")
+            return Step.LATE
         if config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
             if guarded:
                 return Step.FLAME
@@ -1046,18 +1065,27 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return False
         return not self.dark_star_opened or bool(zankou.ultimate_available())
 
-    def _main_dps_ultimate_ready(self) -> bool:
-        # The round is evaluated many times per planner pass; read the portraits once a frame.
+    def _round_ultimates_ready(self) -> tuple[bool, bool]:
+        """(the leading ultimate, Requiem's): Zankou's leads; without Zankou, Requiem's.
+
+        The round is evaluated many times per planner pass; read the portraits once a frame.
+        """
+
         frame = getattr(self.task, "frame", None)
         if frame is not None and frame is self._main_ult_frame:
             return self._main_ult_ready
-        ready = any(
-            not getattr(char, "is_dead", False) and char.ultimate_available()
-            for char in self.get_teammates_by_role(Planner.Role.MAIN_DPS)
-        )
+
+        def ready(char):
+            return char is not None and not getattr(char, "is_dead", False) and bool(
+                char.ultimate_available()
+            )
+
+        zankou, requiem = self.team_zankou(), self.team_requiem()
+        requiem_ready = ready(requiem)
+        lead_ready = ready(zankou) if zankou is not None else requiem_ready
         self._main_ult_frame = frame
-        self._main_ult_ready = ready
-        return ready
+        self._main_ult_ready = (lead_ready, requiem_ready)
+        return self._main_ult_ready
 
     def _alive_mate(self, cls):
         for char in getattr(self.task, "chars", None) or ():
@@ -1243,7 +1271,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_q1_casting = False
         self.sakiri_ult_seen = None
         self._main_ult_frame = None
-        self._main_ult_ready = False
+        self._main_ult_ready = (False, False)
 
     def _lw_config(self):
         get_task_by_class = getattr(getattr(self, "task", None), "get_task_by_class", None)
