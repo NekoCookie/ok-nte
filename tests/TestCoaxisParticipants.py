@@ -223,6 +223,47 @@ class TestCoaxisParticipants(unittest.TestCase):
                     visited.append(current.index)
                 self.assertEqual(visited, expected)
 
+    def a3_window_team(self, left_ago=0.0):
+        """Requiem on field, Blackbird left with A3 queued ``left_ago`` seconds ago."""
+
+        task, _ = configured_team()
+        blackbird, _, state = _make_blackbird(task, ult_ready=False, skill_ready=False)
+        blackbird.index, blackbird.impl_id = 2, IDS[2]
+        blackbird.last_perform, blackbird.last_switch_time = 0, -1
+        blackbird._lw_config = lambda: task.get_task_by_class(None).config
+        blackbird.is_cycle_full = lambda: False
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
+        blackbird.a3_left_at = blackbird._stamp() - left_ago
+        state["main_ult"] = False
+        task.chars[2] = blackbird
+        requiem, zankou = task.chars[0], task.chars[1]
+        zankou.last_perform, blackbird.last_perform, requiem.last_perform = 1, 2, 3
+        for char in task.chars:
+            char.is_current_char = char is requiem
+        finish_axis_turn(requiem, reason="test overlap tail")
+        planner = CombatPlanner(task)
+        planner.reset(task.chars)
+        return task, planner, requiem, zankou, blackbird
+
+    def test_inside_the_a3_window_one_stand_in_hands_back_to_blackbird(self):
+        # User 2026-11-07: with nobody holding resources her queued A3 is kept; Zankou
+        # (longest off field) would win the plain tie-break.
+        _, planner, requiem, _, blackbird = self.a3_window_team()
+        self.assertIs(planner.decide_switch(requiem).target, blackbird)
+
+    def test_after_the_a3_window_the_plain_tie_break_comes_back(self):
+        window = blackbird_coaxis.a3_return_window(self.a3_window_team()[4])
+        _, planner, requiem, zankou, _ = self.a3_window_team(left_ago=window + 0.1)
+        self.assertIs(planner.decide_switch(requiem).target, zankou)
+
+    def test_a_resource_still_outranks_the_a3_window(self):
+        task, planner, requiem, zankou, _ = self.a3_window_team()
+        task.chars[1] = FakeChar(1, "zankou", field_preference=FieldPreference.MAIN_DPS,
+                                 tags={ActionTag.SKILL_ACTION, ActionTag.DAMAGE})
+        task.chars[1].task, task.chars[1].impl_id = task, IDS[1]
+        planner.reset(task.chars)
+        self.assertIs(planner.decide_switch(requiem).target, task.chars[1])
+
     def test_resource_and_reaction_choices_still_outrank_overlap(self):
         task, _ = configured_team()
         source = task.chars[0]

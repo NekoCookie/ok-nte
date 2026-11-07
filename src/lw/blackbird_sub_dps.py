@@ -378,8 +378,15 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             claims.append(FieldClaim.high(reason="blackbird Q1 ready"))
         elif self.skill_available() and resource_turn_allowed(context):
             claims.append(FieldClaim.normal(reason="sub dps dark star cycle"))
+        coaxis_tags = {Planner.ActionTag.DAMAGE, Planner.ActionTag.FIELD_TIME}
+        if coaxis_enabled and not self.is_current_char and blackbird_coaxis.a3_continues(self):
+            # User 2026-11-07: with nobody holding resources, her queued A3 string is kept
+            # (one plain stand-in, then her). +10 wins the tie with a partner's plain overlap
+            # (195 each) and stays below every resource action (Requiem's real skill 230, an
+            # ultimate, a claimed support turn, a strict route such as Dark Star).
+            coaxis_tags.add(Planner.ActionTag.DEFAULT_ACTION)
         coaxis = self.planner_action(
-            tags={Planner.ActionTag.DAMAGE, Planner.ActionTag.FIELD_TIME},
+            tags=coaxis_tags,
             slot=Planner.ActionSlot.LEGACY_COMBO,
             execute=lambda ctx: blackbird_coaxis.perform_blackbird_axis(self, ctx),
             name=f"{self}_coordinated_axis",

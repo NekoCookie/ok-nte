@@ -27,8 +27,10 @@ pending, so the planner orders the partners freely.
 User 2026-10-18: a normal 0.1s after the heavy queues A3, which plays out off field. If
 whoever stood in left no later than Zankou's configured overlap stint would (an overlap,
 a support E), she goes on with A4 -> A5 -> enhanced E -> heavy; a longer stand-in
-(ultimates, ring entries) restarts her string at A1. Nothing is held for this: it only
-pays off when the free rotation brings her back in time.
+(ultimates, ring entries) restarts her string at A1. Who stands in does not matter, only
+a ring entry or the time breaks it (user 2026-11-07). With nobody holding resources her
+overlap scores just above a partner's plain overlap inside that window, so one stand-in
+brings her back; resources (Dark Star, real skill, ultimates) still come first.
 """
 
 import math
