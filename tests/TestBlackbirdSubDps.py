@@ -398,11 +398,21 @@ class TestDarkStarRoundSteps(unittest.TestCase):
 
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
 
-    def test_round_setup_is_capped(self):
+    def test_round_setup_cap_gives_up_dark_star_but_not_the_flame(self):
+        # User 2026-11-07: flame > Sakiri's buff > Dark Star; the cap only drops Dark Star.
         self.assertIs(self.blackbird.dark_star_step(), Step.FLAME)
         _Clock.now += DEFAULTS[ROUND_SETUP] + 0.1
+        self.assertIs(self.blackbird.dark_star_step(), Step.FLAME)
+        self.assertTrue(dark_star_setup_pending(self.team.requiem))
+        self.team.zankou.lw_stored_flame = True
         self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
         self.assertFalse(dark_star_setup_pending(self.team.requiem))
+
+    def test_the_flame_wait_has_a_program_guard(self):
+        _Clock.now += self.blackbird.SETUP_GUARD + 0.1
+        self.blackbird.dark_star_step()  # the round starts at the first read
+        _Clock.now += self.blackbird.SETUP_GUARD + 0.1
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
 
     def test_flame_step_can_be_disabled(self):
         self.blackbird._lw_config = lambda: {ZANKOU_FLAME: False}

@@ -18,7 +18,8 @@ Dark Star and Sakiri's 20s ATK buff; once one of them is ready:
    (OPEN_WAIT) Requiem and Zankou keep their normal axis with the ultimates held.
 
 Requiem's skills and Zankou's gold E wait only for the first Dark Star of a combat
-(Zankou's awakening 5 fires once). The whole setup is capped.
+(Zankou's awakening 5 fires once). Only the wait for Dark Star is capped (LATE): the flame
+and Sakiri's Q come first even then (user: flame > Sakiri's buff > Dark Star).
 
 The "黑羽副C打法" setting picks the opening (Sakiri first, or Zankou's gold E first) and
 Blackbird's turn; the routing above is the same in every mode:
@@ -104,12 +105,12 @@ def configure_blackbird_sub_dps(task):
             "合轴关闭时不回黑羽, 开启时可回场普攻/重击但不重放Q/E; 首轮Q/E仍在早雾Q后执行"
         ),
         ROUND_SETUP: (
-            "安魂曲/残虹大招就绪后, 拿蓄焰/补早雾Q/等黑羽下一个E开黯星最多这么久(扣除大招时停), "
-            "超时放开主C大招和切人限制, 按普通逻辑打"
+            "安魂曲/残虹大招就绪后, 等黑羽下一个E开黯星最多这么久(扣除大招时停), "
+            "超时只放弃等黯星; 蓄焰和早雾Q照样先做(蓄焰>早雾>黯星), 做完再放主C大招"
         ),
         SAKIRI_CHARGE: (
             "早雾buff不足时先上场放Q; Q没好才从实际开始攒能计时, 最多这么久; "
-            "环合、中转和G等待不消耗攒能时长, 总准备超时仍放行"
+            "环合、中转和G等待不消耗攒能时长, 黯星准备超时不放弃早雾Q, 只有30秒程序保护上限会放行"
         ),
         ZANKOU_FLAME: (
             "开=残虹大招前先让残虹环合安魂曲(浊燃)拿蓄焰(2觉/4觉增伤); 没有2觉就关"
@@ -294,6 +295,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     DARK_STAR_REACTION_WAIT = 3.0
     WITCH_Q1_FREEZE = 2.6  # RU Blackbird's Q1 unfreeze wait, still recorded as the freeze
     MAIN_ULT_GONE_CONFIRM = 1.0  # a round ends once its ultimates read gone this long
+    # A program guard, not a game value: a Scorch never recognised or a Sakiri who cannot
+    # come in must not hold the ultimates for good.
+    SETUP_GUARD = 30.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -937,19 +941,25 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if self.round_start < 0:
             self.round_start = self._stamp()
             self.logger.info("dark star round start")
-        if self._elapsed(self.round_start) >= config_seconds(config, ROUND_SETUP):
-            return Step.LATE
-        if self._round_missed_its_window(config):
-            return Step.LATE
-        if config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
+        # User 2026-11-07: stored flame is the core, Sakiri's buff comes next, Dark Star is
+        # extra. The round's cap and a missed window only give up on Dark Star; the flame
+        # and Sakiri's Q are still waited for, up to a program guard (Sakiri's Q also by
+        # her own charge cap).
+        elapsed = self._elapsed(self.round_start)
+        guarded = elapsed < self.SETUP_GUARD
+        if guarded and config_enabled(config, ZANKOU_FLAME) and self._flame_needed():
             return Step.FLAME
-        if self._sakiri_buff_short():
+        if guarded and self._sakiri_buff_short():
             if self.sakiri_wait_start < 0 or self._elapsed(
                 self.sakiri_wait_start
             ) < config_seconds(config, SAKIRI_CHARGE):
                 return Step.SAKIRI
         else:
             self.sakiri_wait_start = -1.0
+        if elapsed >= config_seconds(config, ROUND_SETUP):
+            return Step.LATE
+        if self._round_missed_its_window(config):
+            return Step.LATE
         if in_window and self.opening_turn_complete:
             return Step.WINDOW
         return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
