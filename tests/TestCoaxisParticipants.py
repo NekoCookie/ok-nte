@@ -1380,14 +1380,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
             self.assertFalse(blackbird.lw_can_switch_in())
 
-    def first_dark_star_opening(self, ring_full, e_cools_after_cast=False, q1_ready=True):
+    def first_dark_star_opening(
+        self, ring_full, e_cools_after_cast=False, q1_ready=True, dark_star_opened=False
+    ):
         """Requiem-field opening: Q1 ready, no Dark Star yet; run it through the planner."""
 
         team, casts = self.witch_team(stage=None)
         blackbird, requiem, sakiri = team.blackbird, team.requiem, team.sakiri
         if not q1_ready:
             blackbird.ultimate_available = lambda check_color=True: False
-        blackbird.dark_star_opened = False
+        blackbird.dark_star_opened = dark_star_opened
         blackbird.opening_turn_complete = False
         ring = [ring_full]
         blackbird.is_cycle_full = lambda: ring[0]
@@ -1447,6 +1449,31 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIsNone(requiem_turn)
         self.assertEqual(casts, ["E"])
         self.assertTrue(blackbird.dark_star_opened)
+
+    def test_full_ring_at_the_first_q1_goes_to_purple_even_after_a_dark_star(self):
+        # Live 22:42:47: a full purple ring opened Dark Star before Sakiri's Q; back after
+        # her Q, Blackbird's full ring was overfilled by E before Q1.
+        entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(
+            True, dark_star_opened=True
+        )
+        self.assertEqual(entry_casts, [])
+        self.assertIsNone(requiem_turn)
+        self.assertEqual(casts, ["E", "Q1"])
+
+    def test_after_a_dark_star_a_ring_not_full_keeps_e_then_q1(self):
+        team, _casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        blackbird.dark_star_opened = True
+        blackbird.is_cycle_full = lambda: False
+        context = mock.Mock()
+        context.has_strict_route.return_value = False
+
+        self.assertTrue(blackbird.witch_q1_ready())
+        self.assertFalse(blackbird.first_dark_star_before_q1(context))
+        blackbird.is_cycle_full = lambda: True
+        self.assertTrue(blackbird.first_dark_star_before_q1(context))
+        blackbird.ultimate_available = lambda check_color=True: False
+        self.assertFalse(blackbird.first_dark_star_before_q1(context))
 
     def test_first_dark_star_without_a_full_ring_fills_it_with_e_first(self):
         entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(False)
