@@ -1,6 +1,7 @@
 from src.char.Requiem import Requiem
 from src.lw.blackbird_sub_dps import BlackbirdSubDps
 from src.lw.combat_templates import BuffSupport, HealSupport, MainDps, SakiriBuffSupport
+from src.lw.daffodill_sub_dps import DaffodillSubDps
 from src.lw.zankou_main_dps import ZankouMainDps
 
 
@@ -40,4 +41,9 @@ def register_lw_char_implementations(registry):
         "builtin:blackbird_sub_dps",
         BlackbirdSubDps,
         cn_name="黑羽副C",
+    )
+    registry.register(
+        "builtin:daffodill_sub_dps",
+        DaffodillSubDps,
+        cn_name="达芙蒂尔副C",
     )

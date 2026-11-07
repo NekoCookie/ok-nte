@@ -1,0 +1,311 @@
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import cv2
+import numpy as np
+
+from src.char.BaseChar import BaseChar
+from src.char.core.CharRegistry import char_registry
+from src.char.Daffodill import Daffodill
+from src.char.Requiem import Requiem
+from src.lw.blackbird_sub_dps import (
+    BlackbirdSubDps,
+    Step,
+    dark_star_relay,
+    preferred_reaction_target,
+    round_allows_switch_in,
+)
+from src.lw.combat_templates import SakiriBuffSupport
+from src.lw.daffodill_sub_dps import ARC_ACTIVE, ARC_LOCKED, ARC_READY, DaffodillSubDps
+from src.lw.zankou_main_dps import ZankouMainDps
+from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _mate, _run_entry
+
+Element = BaseChar.ElementType
+
+
+def _daffodill_team(purple_cls=DaffodillSubDps):
+    """The Blackbird team with Daffodill in Requiem's slot; Sakiri on field, buff running."""
+
+    task = SimpleNamespace(
+        chars=[],
+        freeze=0.0,
+        time_elapsed_accounting_for_freeze=lambda start: (
+            10000 if start < 0 else _Clock.now - start - task.freeze
+        ),
+        wait_until=lambda *args, **kwargs: False,
+        find_one=lambda feature: False,
+    )
+    blackbird, _, state = _make_blackbird(task)
+    blackbird.is_current_char = False
+    state["zankou_ult"] = True
+    sakiri = _mate(SakiriBuffSupport, task, Element.RED)
+    sakiri.is_current_char = True
+    sakiri.last_ultimate_time = _Clock.now
+    daffodill = _mate(purple_cls, task, Element.PURPLE)
+    zankou = _mate(ZankouMainDps, task, Element.RED)
+    zankou.lw_stored_flame = False
+    zankou.ultimate_available = lambda check_color=True: state["zankou_ult"]
+    task.chars = [sakiri, blackbird, daffodill, zankou]
+    for index, char in enumerate(task.chars):
+        char.index = index
+
+    def put_on_field(char):
+        for member in task.chars:
+            member.is_current_char = member is char
+
+    return SimpleNamespace(
+        task=task, blackbird=blackbird, sakiri=sakiri, daffodill=daffodill, zankou=zankou,
+        state=state, put_on_field=put_on_field,
+    )
+
+
+class TestDaffodillTemplate(unittest.TestCase):
+    def test_template_is_registered(self):
+        entry = char_registry.get("builtin:daffodill_sub_dps")
+
+        self.assertIs(entry.char_cls, DaffodillSubDps)
+        self.assertEqual(entry.cn_name, "达芙蒂尔副C")
+        self.assertTrue(issubclass(DaffodillSubDps, Daffodill))
+
+    def test_not_a_main_dps_and_owns_her_arc(self):
+        char = DaffodillSubDps.__new__(DaffodillSubDps)
+        with mock.patch.object(Daffodill, "__init__", lambda self, *a, **k: None):
+            char.__init__()
+
+        self.assertTrue(char.planner_handles_arc)
+        self.assertEqual(char.describe_role().max_field_time, 0)
+
+
+class TestDaffodillTakesRequiemsRouting(unittest.TestCase):
+    def setUp(self):
+        _Clock.now = 100.0
+        self.team = _daffodill_team()
+
+    def test_round_runs_with_daffodill_as_the_purple_partner(self):
+        team = self.team
+        self.assertIs(team.blackbird.team_purple(), team.daffodill)
+        self.assertIs(team.blackbird.dark_star_step(), Step.FLAME)
+        team.zankou.lw_stored_flame = True
+        self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
+
+    def test_requiem_stays_the_partner_when_both_are_in(self):
+        team = self.team
+        requiem = _mate(Requiem, team.task, Element.PURPLE)
+        team.task.chars.append(requiem)
+
+        self.assertIs(team.blackbird.team_purple(), requiem)
+
+    def test_ru_daffodill_does_not_start_the_round(self):
+        team = _daffodill_team(purple_cls=Daffodill)
+
+        self.assertIsNone(team.blackbird.team_purple())
+        self.assertIs(team.blackbird.dark_star_step(), Step.INACTIVE)
+
+    def test_her_ultimate_does_not_lead_or_hold_a_round(self):
+        team = self.team
+        team.task.frame = object()
+        team.zankou.ultimate_available = lambda check_color=True: False
+        team.daffodill.ultimate_available = lambda check_color=True: True
+
+        lead, requiem = BlackbirdSubDps._round_ultimates_ready(team.blackbird)
+
+        self.assertEqual((lead, requiem), (False, False))
+
+    def test_reaction_with_daffodill_opens_dark_star(self):
+        team = self.team
+        team.blackbird.lw_on_element_reaction(team.daffodill)
+
+        self.assertTrue(team.blackbird.dark_star_opened)
+        self.assertEqual(team.blackbird.left_field_time, _Clock.now)
+
+    def test_open_step_routes_blackbird_into_daffodill(self):
+        team = self.team
+        team.zankou.lw_stored_flame = True
+        self.assertFalse(team.daffodill.lw_can_switch_in())
+        team.put_on_field(team.blackbird)
+        team.blackbird.round_start = _Clock.now
+
+        self.assertTrue(team.daffodill.lw_can_switch_in())
+        self.assertFalse(round_allows_switch_in(team.zankou))
+
+    def test_full_daffodill_ring_banks_zankou_flame_after_the_first_dark_star(self):
+        team = self.team
+        team.blackbird.dark_star_opened = True
+        team.state["main_ult"] = False
+
+        self.assertIs(preferred_reaction_target(team.daffodill), team.zankou)
+
+    def test_on_field_during_setup_she_relays(self):
+        team = self.team
+        team.zankou.lw_stored_flame = True
+        team.put_on_field(team.daffodill)
+
+        self.assertTrue(dark_star_relay(team.daffodill))
+
+
+def _entry_daffodill(ult=True, skill=True, disabled=False, relay=False):
+    char = DaffodillSubDps.__new__(DaffodillSubDps)
+    char.task = SimpleNamespace(chars=[])
+    char.index = 0
+    char.logger = mock.Mock()
+    char.is_current_char = True
+    char.lw_skills_disabled_for_test = lambda: disabled
+    char.ultimate_available = lambda check_color=True: ult
+    char.skill_available = lambda check_color=True: skill
+    calls = []
+    char.trigger_ready_arc = lambda: calls.append("R") or True
+    char.click_ultimate = lambda: calls.append("Q") or True
+    char.click_skill = lambda down_time=0.01: calls.append("E") or True
+    char._perform_burst = lambda context, skill_action: calls.append("burst")
+    patch = mock.patch("src.lw.daffodill_sub_dps.dark_star_relay", return_value=relay)
+    return char, calls, patch
+
+
+class TestDaffodillEntry(unittest.TestCase):
+    def test_arc_then_ultimate_and_burst(self):
+        char, calls, patch = _entry_daffodill()
+        with patch:
+            _run_entry(char)
+
+        self.assertEqual(calls, ["R", "Q", "burst"])
+
+    def test_arc_then_skill_without_ultimate(self):
+        char, calls, patch = _entry_daffodill(ult=False)
+        with patch:
+            _run_entry(char)
+
+        self.assertEqual(calls, ["R", "E"])
+
+    def test_test_switch_keeps_only_the_arc(self):
+        char, calls, patch = _entry_daffodill(disabled=True)
+        with patch:
+            _run_entry(char)
+
+        self.assertEqual(calls, ["R"])
+
+    def test_round_setup_relays_after_the_arc_without_q_or_e(self):
+        char, calls, patch = _entry_daffodill(relay=True)
+        with patch, mock.patch(
+            "src.lw.daffodill_sub_dps.perform_dark_star_relay", return_value=True
+        ) as relay:
+            plan = char.combat_plan(None)
+            first = next(plan.entry())
+            self.assertEqual(first.name, "DaffodillSubDps_dark_star_relay")
+            self.assertTrue(first.execute(None))
+
+        relay.assert_called_once_with(char)
+        self.assertEqual(calls, ["R"])
+
+    def test_relay_entry_skips_intro_attacks_and_switch_cooldown(self):
+        char, _, patch = _entry_daffodill(relay=True)
+        char.has_intro = True
+        char.intro_motion_freeze_duration = lambda: 0.8
+        char.sleep = mock.Mock()
+        char.continues_normal_attack = mock.Mock()
+        with patch:
+            char.wait_intro()
+            char.wait_switch_cd()
+
+        char.sleep.assert_called_once_with(0.8)
+        char.continues_normal_attack.assert_not_called()
+
+
+class _Box:
+    def __init__(self, box):
+        self.box = box
+
+    def crop_frame(self, frame):
+        height, width = frame.shape[:2]
+        x1, y1, x2, y2 = self.box
+        return frame[int(y1 * height):int(y2 * height), int(x1 * width):int(x2 * width)]
+
+
+def _frame_with_icon(state, height=1080):
+    width = height * 16 // 9
+    frame = np.full((height, width, 3), 20, dtype=np.uint8)
+    template = cv2.imread(DaffodillSubDps.ARC_TEMPLATE_PATHS[state])
+    scale = height / DaffodillSubDps.ARC_TEMPLATE_HEIGHT
+    if scale != 1:
+        template = cv2.resize(template, None, fx=scale, fy=scale)
+    x, y = int(0.789 * width), int(0.8702 * height)
+    frame[y:y + template.shape[0], x:x + template.shape[1]] = template
+    return frame
+
+
+def _arc_daffodill(frames):
+    """A Daffodill on field whose task shows ``frames`` in turn (the last one repeats)."""
+
+    char = DaffodillSubDps.__new__(DaffodillSubDps)
+    char.logger = mock.Mock()
+    char.is_current_char = True
+    char.is_dead = False
+    queue = list(frames)
+    task = SimpleNamespace(in_animation=False, frame=None)
+    task.is_in_team = lambda: True
+    task.box_of_screen = lambda *box: _Box(box)
+
+    def next_frame():
+        task.frame = queue.pop(0) if len(queue) > 1 else queue[0]
+
+    task.next_frame = next_frame
+    char.task = task
+    char.sleep = lambda duration: None
+    char.send_arc_key = mock.Mock()
+    return char
+
+
+class TestDaffodillArc(unittest.TestCase):
+    def test_icon_states_are_told_apart_at_1080p_and_1440p(self):
+        for height in (1080, 1440):
+            for state in (ARC_LOCKED, ARC_READY, ARC_ACTIVE):
+                with self.subTest(height=height, state=state):
+                    char = _arc_daffodill([_frame_with_icon(state, height)])
+                    char.task.next_frame()
+                    self.assertEqual(char.arc_state(), state)
+
+    def test_missing_icon_is_not_read(self):
+        char = _arc_daffodill([np.full((1080, 1920, 3), 20, dtype=np.uint8)])
+        char.task.next_frame()
+
+        self.assertIsNone(char.arc_state())
+
+    def test_ready_arc_is_pressed_until_it_turns_active(self):
+        ready, active = _frame_with_icon(ARC_READY), _frame_with_icon(ARC_ACTIVE)
+        char = _arc_daffodill([ready, ready, active])
+
+        self.assertTrue(char.trigger_ready_arc())
+        char.send_arc_key.assert_called_once_with()
+
+    def test_locked_or_active_arc_is_not_pressed(self):
+        for state in (ARC_LOCKED, ARC_ACTIVE):
+            with self.subTest(state=state):
+                char = _arc_daffodill([_frame_with_icon(state)])
+                self.assertFalse(char.trigger_ready_arc())
+                char.send_arc_key.assert_not_called()
+
+    def test_arc_that_stays_ready_gets_bounded_presses(self):
+        char = _arc_daffodill([_frame_with_icon(ARC_READY)])
+
+        self.assertFalse(char.trigger_ready_arc())
+        self.assertEqual(char.send_arc_key.call_count, DaffodillSubDps.ARC_MAX_INPUTS)
+
+    def test_unreadable_icon_after_a_press_stops_the_retries(self):
+        blank = np.full((1080, 1920, 3), 20, dtype=np.uint8)
+        char = _arc_daffodill([_frame_with_icon(ARC_READY), blank])
+
+        self.assertFalse(char.trigger_ready_arc())
+        char.send_arc_key.assert_called_once_with()
+
+    def test_no_input_off_field_or_in_animation(self):
+        char = _arc_daffodill([_frame_with_icon(ARC_READY)])
+        char.task.in_animation = True
+        self.assertFalse(char.trigger_ready_arc())
+        char.task.in_animation = False
+        char.is_current_char = False
+        self.assertFalse(char.trigger_ready_arc())
+        char.send_arc_key.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

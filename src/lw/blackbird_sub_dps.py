@@ -2,7 +2,8 @@
 
 Team: Sakiri (buff), Blackbird (sub DPS), Requiem and Zankou (main DPS). Reactions follow
 the element ring: Zankou/Sakiri -> Requiem trigger Scorch, Requiem <-> Blackbird trigger
-Dark Star. Dark Star pays 20% of the damage recorded in its window.
+Dark Star. Dark Star pays 20% of the damage recorded in its window. Without Requiem the
+Daffodill template takes her place in the routing (``team_purple``), not in the ultimates.
 
 Blackbird casts E whenever it is ready (Q1 -> Q2 -> E when her ultimate is up), and Sakiri
 casts her Q as soon as it is ready. Only the main DPS ultimates wait. Zankou's (8x
@@ -207,7 +208,7 @@ def dark_star_relay(char) -> bool:
 
 
 def step_is_open_by_requiem_ring(blackbird) -> bool:
-    requiem = blackbird.team_requiem()
+    requiem = blackbird.team_purple()
     return (
         requiem is not None
         and getattr(requiem, "is_current_char", False)
@@ -248,8 +249,8 @@ def preferred_reaction_target(source):
 
     blackbird = team_blackbird(source)
     if blackbird is source and blackbird.stint_opens_dark_star:
-        return blackbird.team_requiem()
-    if blackbird is None or source is not blackbird.team_requiem():
+        return blackbird.team_purple()
+    if blackbird is None or source is not blackbird.team_purple():
         return None
     step = blackbird.dark_star_step()
     if step is Step.SAKIRI:
@@ -290,7 +291,7 @@ def round_allows_switch_in(char) -> bool:
     if (
         blackbird.is_current_char
         and blackbird.stint_opens_dark_star
-        and char is blackbird.team_requiem()
+        and char is blackbird.team_purple()
     ):
         return True
     step = blackbird.dark_star_step()
@@ -301,7 +302,7 @@ def round_allows_switch_in(char) -> bool:
         return step is Step.SAKIRI and not blackbird.requiem_cycle_full_on_field()
     if char is blackbird.team_zankou():
         return step is Step.FLAME
-    if char is blackbird.team_requiem():
+    if char is blackbird.team_purple():
         # Requiem only takes the round from its own partner: Zankou while he gathers
         # stored flame (Sakiri keeps her cycle), Blackbird when Dark Star opens.
         current = blackbird.team_current()
@@ -759,7 +760,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def first_dark_star_before_q1(self, context) -> bool:
         """Her Q1 is due but this combat has no Dark Star yet; tried once per combat."""
 
-        requiem = self.team_requiem()
+        requiem = self.team_purple()
         return (
             context is not None
             and not context.has_strict_route()
@@ -778,7 +779,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         landed, and Blackbird comes back.
         """
 
-        requiem = self.team_requiem()
+        requiem = self.team_purple()
         if requiem is None or context is None:
             return False
         if self.requiem_return_locked():
@@ -971,7 +972,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self._coaxis_heavy_held = False
 
     def requiem_cycle_full_on_field(self) -> bool:
-        requiem = self.team_requiem()
+        requiem = self.team_purple()
         return (
             requiem is not None
             and getattr(requiem, "is_current_char", False)
@@ -998,7 +999,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if (
             getattr(self, "is_dead", False)
             or self.lw_skills_disabled_for_test()
-            or self.team_requiem() is None
+            or self.team_purple() is None
         ):
             return Step.INACTIVE
         config = self._lw_config()
@@ -1076,7 +1077,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def _dark_star_ring_on_field(self) -> bool:
         """Requiem or Blackbird on field with a full ring: the next switch opens Dark Star."""
 
-        requiem = self.team_requiem()
+        requiem = self.team_purple()
         for char in (requiem, self):
             if char is not None and getattr(char, "is_current_char", False):
                 return bool(char.is_cycle_full())
@@ -1186,6 +1187,17 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         return self._alive_mate(Requiem)
 
+    def team_purple(self):
+        """The purple partner of the round's ring reactions (Zankou's Scorch, Dark Star).
+
+        Requiem, or without her the Daffodill template (user 2026-11-07: same switch routing).
+        Only the routing follows this partner; main DPS ultimate rules stay Requiem's.
+        """
+
+        from src.lw.daffodill_sub_dps import DaffodillSubDps
+
+        return self.team_requiem() or self._alive_mate(DaffodillSubDps)
+
     def requiem_return_locked(self) -> bool:
         """The game refuses a switch back to Requiem right after her real skill."""
 
@@ -1274,7 +1286,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def lw_on_element_reaction(self, other):
         """Open the window only after a confirmed ring reaction with Requiem."""
 
-        if other is not self.team_requiem():
+        if other is not self.team_purple():
             return
         self.left_field_time = self._stamp()
         self.round_start = -1.0
