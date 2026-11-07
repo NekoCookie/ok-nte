@@ -46,6 +46,7 @@ from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.Labels import Labels
 from src.lw import blackbird_coaxis
 from src.lw.coaxis import (
+    ZANKOU_MAIN_DPS_IMPL_ID,
     overlap_stint,
     clear_coaxis_handoff,
     coaxis_idle_allowed,
@@ -218,6 +219,10 @@ def step_is_open_by_requiem_ring(blackbird) -> bool:
 def perform_dark_star_relay(char) -> bool:
     """Leave right away: the switch cooldown only blocks returning to the char just left."""
 
+    if getattr(char, "impl_id", None) == ZANKOU_MAIN_DPS_IMPL_ID:
+        blackbird = team_blackbird(char)
+        if blackbird is not None and blackbird.flame_ready_on_field():
+            blackbird.drop_a4_for_flame()
     char.logger.info(f"{char} relays the dark star round without field time")
     return True
 
@@ -387,10 +392,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             priority_ready=lambda _: False,
         )
         claims = []
+        opens_dark_star_now = (
+            coaxis_enabled
+            and not self.is_current_char
+            and self.dark_star_ring_kept_for_zankou()
+        )
         if (
             coaxis_enabled
             and not self.is_current_char
             and blackbird_coaxis.a5_stint_pending(self)
+            and not self.flame_ready_on_field()
         ):
             # A4 is queued: the next switch decision, after one partner stint, is hers.
             claims.append(FieldClaim.strict(reason="blackbird A4 queued, back for A5"))
@@ -401,6 +412,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         ):
             # Her Q1 is main DPS damage (Zankou > Blackbird > Requiem): come in for it.
             claims.append(FieldClaim.high(reason="blackbird Q1 ready"))
+        elif opens_dark_star_now:
+            # Her full ring was kept for Zankou's ultimate: come in and open Dark Star.
+            claims.append(FieldClaim.high(reason="blackbird opens dark star for zankou"))
         elif self.skill_available() and resource_turn_allowed(context):
             claims.append(FieldClaim.normal(reason="sub dps dark star cycle"))
         coaxis_tags = {Planner.ActionTag.DAMAGE, Planner.ActionTag.FIELD_TIME}
@@ -478,6 +492,16 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if self.dark_star_step() is Step.SAKIRI and not q1_now and not in_witch_overlap:
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
+                return
+            if (
+                coaxis_enabled
+                and self.dark_star_ring_kept_for_zankou()
+                and self.open_dark_star_with_requiem(context)
+            ):
+                # User 2026-11-07: Dark Star for Zankou's ultimate opens on entry, not after
+                # one more enhanced E -> heavy (live 14:06:40 cost about 2s).
+                self.logger.info("blackbird opens dark star for zankou's ultimate on entry")
+                self.dark_star_after_heavy = False
                 return
             if coaxis_enabled and self.witch_axis_stage is not None:
                 self.witch_stint_start = self._stamp()
@@ -858,11 +882,42 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def a4_partner(self):
         """Zankou while A4 waits for the A5 stint: the only partner that keeps it."""
 
-        if not blackbird_coaxis.a5_stint_pending(self):
+        if not blackbird_coaxis.a5_stint_pending(self) or self.flame_ready_on_field():
             return None
         zankou = self.team_zankou()
         partners = coordinated_axis_partners(self)
         return zankou if any(mate is zankou for mate in partners) else None
+
+    def flame_ready_on_field(self) -> bool:
+        """Zankou stands in the flame step with a full ring: his Scorch with Requiem comes
+        before her queued A4 (user 2026-11-07: stored flame is the core; live 14:06:27 her
+        A4 return took him off a full ring and the A5 never lit)."""
+
+        if not self.opening_round_done:
+            return False
+        zankou = self.team_zankou()
+        return (
+            zankou is not None
+            and getattr(zankou, "is_current_char", False)
+            and self.dark_star_step() is Step.FLAME
+            and bool(zankou.is_cycle_full())
+        )
+
+    def dark_star_ring_kept_for_zankou(self) -> bool:
+        """Her full ring, kept for after the flame and Sakiri's Q, is what the round now
+        waits on (later rounds only; a queued A4 still plays out first)."""
+
+        return (
+            self.opening_round_done
+            and getattr(self, "dark_star_after_heavy", False)
+            and not blackbird_coaxis.a5_stint_pending(self)
+            and self.dark_star_step() in (Step.OPEN, Step.OPEN_WAIT)
+        )
+
+    def drop_a4_for_flame(self) -> None:
+        if blackbird_coaxis.a5_stint_pending(self):
+            self.logger.info("blackbird A4 dropped for zankou's stored flame; next stint from A1")
+            self.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
 
     def witch_field_time(self) -> float:
         used = self.witch_field_used

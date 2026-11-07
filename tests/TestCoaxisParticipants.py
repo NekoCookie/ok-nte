@@ -22,6 +22,7 @@ from src.lw.blackbird_sub_dps import (
     MODE_ZANKOU_OPENING_WITCH,
     Step,
     dark_star_relay,
+    perform_dark_star_relay,
     round_allows_switch_in,
 )
 from src.lw.coaxis import (
@@ -1174,6 +1175,42 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertFalse(round_allows_switch_in(team.sakiri))
         team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # after the heavy
         self.assertIsNone(team.blackbird.a4_partner())
+
+    def test_zankous_full_ring_takes_the_flame_before_her_queued_a4(self):
+        # User 2026-11-07: stored flame is the core. Live 14:06:27: Zankou's full ring was
+        # taken back to her A4, whose A5 then never lit.
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        blackbird, zankou = team.blackbird, team.zankou
+        blackbird.opening_round_done = True
+        zankou.lw_stored_flame = False
+        zankou.ultimate_available = lambda check_color=True: True
+        team.put_on_field(zankou)
+        zankou.is_cycle_full = lambda: False
+        self.assertIs(blackbird.dark_star_step(), Step.FLAME)
+        self.assertIs(blackbird.a4_partner(), zankou)  # ring not full: A4 is still kept
+        zankou.is_cycle_full = lambda: True
+        self.assertIsNone(blackbird.a4_partner())
+        self.assertTrue(round_allows_switch_in(team.requiem))
+        self.assertNotIn(
+            FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
+        )
+        self.assertTrue(dark_star_relay(zankou))
+        perform_dark_star_relay(zankou)
+        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
+    def test_a_ring_kept_for_zankou_opens_dark_star_on_entry(self):
+        # User 2026-11-07: live 14:06:40 she played one more enhanced E -> heavy first.
+        team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_A3_QUEUED)
+        blackbird = team.blackbird
+        blackbird.opening_round_done = True
+        blackbird.dark_star_after_heavy = True
+        team.sakiri.last_ultimate_time = _Clock.now
+        team.put_on_field(team.requiem)
+        team.requiem.is_cycle_full = lambda: False
+        self.assertIn(blackbird.dark_star_step(), (Step.OPEN, Step.OPEN_WAIT))
+        self.assertTrue(blackbird.dark_star_ring_kept_for_zankou())
+        reasons = [claim.reason for claim in blackbird.combat_plan(None).claims]
+        self.assertIn("blackbird opens dark star for zankou", reasons)
 
     def test_only_zankou_may_take_over_right_after_the_q1_stint(self):
         # Live 10-19: Q2 -> E -> Q1 in one turn, then Sakiri's ultimate claim took the switch
