@@ -895,6 +895,35 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
             ["zankou_opening_gold_skill"],
         )
 
+    def test_heavy_opening_skips_the_gold_skill_and_rings_into_purple(self):
+        config_task = make_config_task(
+            **{
+                RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True,
+                RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_STYLE: (
+                    RequiemCombatConfigTask.OPENING_ZANKOU_HEAVY
+                ),
+            }
+        )
+        requiem = FakeCombatChar(config_task)
+        requiem.impl_id = REQUIEM_IMPL_ID
+        zankou = FakeCombatChar(config_task, gold_skill_times=(1.0,), cycle_full=True)
+        zankou.impl_id = ZANKOU_MAIN_DPS_IMPL_ID
+        sakiri = FakeCombatChar(config_task)
+        task = FakeOpeningTask(config_task, sakiri, zankou, requiem, reaction_target=requiem)
+
+        with mock.patch("src.lw.blackbird_sub_dps.round_step", return_value=Step.FLAME):
+            self.assertTrue(run_zankou_opening_gold_skill(task))
+
+        self.assertEqual(
+            task.switches,
+            [
+                (sakiri, zankou, False, "lw opening zankou gold skill"),
+                (zankou, requiem, True, "lw opening zankou gold skill ring"),
+            ],
+        )
+        self.assertEqual([event for event in zankou.events if event[0] == "hold"], [("hold", 1.8)])
+        self.assertFalse(any(event[0] == "gold_skill" for event in zankou.events))
+
     def test_axis_keeps_the_first_gold_skill(self):
         config_task = make_config_task(
             **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: True}

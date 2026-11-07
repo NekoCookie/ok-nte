@@ -149,7 +149,18 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         self.assertTrue(task.default_config[task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS])
         self.assertEqual(
             task.config_type[task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL]["sub_configs"][True],
-            [task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS],
+            [
+                task.CONF_COAXIS_OPENING_ZANKOU_STYLE,
+                task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS,
+            ],
+        )
+        self.assertEqual(
+            task.default_config[task.CONF_COAXIS_OPENING_ZANKOU_STYLE],
+            task.OPENING_ZANKOU_GOLD_SKILL,
+        )
+        self.assertEqual(
+            task.config_type[task.CONF_COAXIS_OPENING_ZANKOU_STYLE]["options"],
+            [task.OPENING_ZANKOU_GOLD_SKILL, task.OPENING_ZANKOU_HEAVY],
         )
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_HOLD_DURATION], 0.85)
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_NORMAL_DURATION], 0.25)

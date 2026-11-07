@@ -45,6 +45,7 @@ class CoordinatedAxisSettings:
     zankou_gold_skill_interrupt: bool
     opening_zankou_gold_skill: bool
     opening_zankou_gold_skill_non_boss: bool
+    opening_zankou_heavy_only: bool
     zankou_hold_duration: float
     zankou_normal_attack_duration: float
     zankou_dodge_normal_attack_duration: float
@@ -109,6 +110,9 @@ def axis_settings_from_config(config_task) -> CoordinatedAxisSettings:
         opening_zankou_gold_skill=boolean(Conf.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL),
         opening_zankou_gold_skill_non_boss=boolean(
             Conf.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS
+        ),
+        opening_zankou_heavy_only=(
+            value(Conf.CONF_COAXIS_OPENING_ZANKOU_STYLE) == Conf.OPENING_ZANKOU_HEAVY
         ),
         zankou_hold_duration=number(Conf.CONF_COAXIS_ZANKOU_HOLD_DURATION),
         zankou_normal_attack_duration=number(Conf.CONF_COAXIS_ZANKOU_NORMAL_DURATION),
@@ -436,7 +440,11 @@ def _opening_ring_target(task, planner, source: "BaseChar") -> "BaseChar | None"
 
 
 def run_zankou_opening_gold_skill(task) -> bool:
-    """Insert Zankou's yellow E before the precomputed ordinary combat opening."""
+    """Insert Zankou's yellow E (or only his heavy attack) before the ordinary opening.
+
+    Both styles hand off the same way afterwards (user 2026-11-07): a full ring switches
+    to the purple partner.
+    """
 
     get_current_char = getattr(task, "get_current_char", None)
     switch_to_char = getattr(task, "_switch_to_char", None)
@@ -509,8 +517,12 @@ def run_zankou_opening_gold_skill(task) -> bool:
 
     _consume_opening_intro(zankou)
     zankou.heavy_attack(duration=settings.zankou_hold_duration)
-    find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
-    if find_one is None:
+    if settings.opening_zankou_heavy_only:
+        if callable(log_info):
+            log_info("combat opening zankou heavy attack done; gold skill not waited for")
+    elif (
+        find_one := _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+    ) is None:
         if callable(log_info):
             log_info(
                 "combat opening zankou gold skill was not detected; "

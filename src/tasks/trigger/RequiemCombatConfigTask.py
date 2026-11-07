@@ -185,6 +185,10 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
     CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT = "残虹强化E打断合轴"
     CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL = "开局残虹黄E后切辅助"
     CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS = "黄E入场小怪也触发"
+    CONF_COAXIS_OPENING_ZANKOU_STYLE = "开局残虹起手方式"
+    OPENING_ZANKOU_GOLD_SKILL = "黄E"
+    OPENING_ZANKOU_HEAVY = "重击"
+    OPENING_ZANKOU_STYLES = [OPENING_ZANKOU_GOLD_SKILL, OPENING_ZANKOU_HEAVY]
     CONF_COAXIS_ZANKOU_HOLD_DURATION = "残虹长按普攻时长(s)"
     CONF_COAXIS_ZANKOU_NORMAL_DURATION = "残虹普攻时长(s)"
     CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION = "残虹声音闪避后普攻时长(s)"
@@ -267,6 +271,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: False,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: True,
+        CONF_COAXIS_OPENING_ZANKOU_STYLE: OPENING_ZANKOU_GOLD_SKILL,
         CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.85,
         CONF_COAXIS_ZANKOU_NORMAL_DURATION: 0.25,
         CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: 0.6,
@@ -321,6 +326,10 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_REQUIEM_REAL_SKILL_SWITCH_SLOT: {
                     "type": "drop_down",
                     "options": ["关闭", "1", "2", "3", "4"],
+                },
+                self.CONF_COAXIS_OPENING_ZANKOU_STYLE: {
+                    "type": "drop_down",
+                    "options": self.OPENING_ZANKOU_STYLES,
                 },
                 # 光速4a那5个时序配置折叠成组, 展开才显示。
                 self.CONF_LS_EXPAND: config_group([
@@ -401,7 +410,10 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_SECTION_NANALLY: config_group(nanally.KEYS),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: {
                     "sub_configs": {
-                        True: [self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS],
+                        True: [
+                            self.CONF_COAXIS_OPENING_ZANKOU_STYLE,
+                            self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS,
+                        ],
                     },
                 },
                 # 免费技能组(折叠): 闪避打断时序 + 测试键 全放一起。
@@ -483,7 +495,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_SECTION_ZANKOU: "残虹参与合轴开关, 普攻时序/强化E, 安魂曲残虹按键测试",
                 self.CONF_GROUP_REQUIEM_COAXIS: "合轴中安魂曲的普攻时长, 免费技能后普攻时长, 真技能后切人位置",
                 self.CONF_GROUP_ZANKOU_ATTACK: "合轴中残虹的环合静默等待, 长按/普攻/声音闪避后普攻时长",
-                self.CONF_GROUP_ZANKOU_GOLD_SKILL: "合轴中强化E(黄E)打断, 开局黄E后切辅助",
+                self.CONF_GROUP_ZANKOU_GOLD_SKILL: "合轴中强化E(黄E)打断, 开局残虹黄E或重击后切人",
                 self.CONF_GROUP_COAXIS_KEY_TEST: "按合轴触发键开始/停止的独立按键测试(需开通用里的手动按键总开关)",
                 self.CONF_SECTION_BLACKBIRD: "黑羽合轴设置, 合轴时序, 副C与黯星协作",
                 self.CONF_SECTION_NANALLY: "娜娜莉超级跳宏",
@@ -531,8 +543,12 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                     "若残虹本就是开局目标, 则由planner选择其他角色; "
                     "关=不插入该步骤"
                 ),
+                self.CONF_COAXIS_OPENING_ZANKOU_STYLE: (
+                    "开局切残虹后做什么: 黄E=重击引出黄色强化E并放出; 重击=只打一次重击不等黄E; "
+                    "打完后的切人相同: 残虹环合满切紫色(安魂曲/达芙蒂尔), 黑羽队随后交给黯星轮"
+                ),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: (
-                    "开=Boss和小怪战斗都插入黄E入场; 关=仅屏幕顶部有Boss血条时插入"
+                    "开=Boss和小怪战斗都插入开局残虹(黄E或重击); 关=仅屏幕顶部有Boss血条时插入"
                 ),
                 self.CONF_COAXIS_ZANKOU_HOLD_DURATION: "残虹合轴阶段长按普攻的持续秒数",
                 self.CONF_COAXIS_ZANKOU_NORMAL_DURATION: "残虹长按结束后按共享间隔持续普攻这么久, 然后切回安魂曲",
