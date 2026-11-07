@@ -921,6 +921,10 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
                 (zankou, requiem, True, "lw opening zankou gold skill ring"),
             ],
         )
+        kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap"}]
+        # The overlap turn: the hold, then normals every 0.1s for the normal duration (0.45s).
+        self.assertEqual(kinds[0], "hold")
+        self.assertEqual(kinds[1:], ["tap"] * 5)
         self.assertEqual([event for event in zankou.events if event[0] == "hold"], [("hold", 1.8)])
         self.assertFalse(any(event[0] == "gold_skill" for event in zankou.events))
 

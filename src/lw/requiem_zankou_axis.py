@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Callable, Protocol
 
 from src.Labels import Labels
@@ -29,6 +29,7 @@ GOLD_SKILL_CONFIRM_TIMEOUT = 0.35
 GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
+OPENING_HEAVY_MAX_RESTARTS = 2  # program guard for the heavy opening's dodge restarts
 
 
 @dataclass(frozen=True, slots=True)
@@ -516,25 +517,26 @@ def run_zankou_opening_gold_skill(task) -> bool:
         return False
 
     _consume_opening_intro(zankou)
-    zankou.heavy_attack(duration=settings.zankou_hold_duration)
     if settings.opening_zankou_heavy_only:
+        _run_opening_heavy_axis(zankou, settings)
         if callable(log_info):
-            log_info("combat opening zankou heavy attack done; gold skill not waited for")
-    elif (
-        find_one := _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
-    ) is None:
-        if callable(log_info):
-            log_info(
-                "combat opening zankou gold skill was not detected; "
-                "returning to ordinary opening"
-            )
+            log_info("combat opening zankou heavy axis done; gold skill not waited for")
     else:
-        _send_zankou_gold_skill_until_confirmed(
-            zankou,
-            find_one,
-            phase_deadline=zankou.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
-            action_name="zankou_opening_gold_skill",
-        )
+        zankou.heavy_attack(duration=settings.zankou_hold_duration)
+        find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+        if find_one is None:
+            if callable(log_info):
+                log_info(
+                    "combat opening zankou gold skill was not detected; "
+                    "returning to ordinary opening"
+                )
+        else:
+            _send_zankou_gold_skill_until_confirmed(
+                zankou,
+                find_one,
+                phase_deadline=zankou.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
+                action_name="zankou_opening_gold_skill",
+            )
 
     if dark_star_team:
         ring_target = _opening_ring_target(task, planner, zankou)
@@ -599,6 +601,39 @@ def run_zankou_opening_gold_skill(task) -> bool:
         send_switch_attack=False,
     )
     return get_current_char(raise_exception=False) is opening_target
+
+
+def _run_opening_heavy_axis(zankou: "BaseChar", settings: CoordinatedAxisSettings) -> None:
+    """Zankou's overlap heavy and normals for the heavy opening (user 2026-11-07).
+
+    Same inputs as one combat axis turn: the dodge-aware hold, then normals for the
+    configured time, restarted after a sound dodge's recovery. Without the axis' gold E and
+    hand-off: the opening switches on by itself afterwards.
+    """
+
+    plain = replace(settings, zankou_gold_skill_interrupt=False)
+    dodge_at = last_sound_dodge_time(zankou)
+    for _ in range(OPENING_HEAVY_MAX_RESTARTS + 1):
+        dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
+            zankou, plain.zankou_hold_duration, dodge_at
+        )
+        if not dodged:
+            deadline = zankou.now() + plain.zankou_normal_attack_duration
+            dodged, _, dodge_at, outcome = _run_normal_attacks_until_sound_dodge(
+                zankou,
+                deadline,
+                COAXIS_NORMAL_ATTACK_INTERVAL,
+                dodge_at,
+                None,
+                None,
+                plain,
+                _GoldSkillAttempt(),
+            )
+            if not dodged:
+                return
+        _log_zankou_sound_dodge_recovery(zankou, plain.zankou_dodge_normal_attack_duration, outcome)
+        dodge_at = _run_zankou_dodge_recovery(zankou, plain, dodge_at, outcome)
+    zankou.logger.info("combat opening zankou heavy restarted after every dodge; moving on")
 
 
 def _run_normal_attacks_until_sound_dodge(
