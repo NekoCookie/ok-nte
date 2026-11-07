@@ -1380,11 +1380,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
             self.assertFalse(blackbird.lw_can_switch_in())
 
-    def first_dark_star_opening(self, ring_full, e_cools_after_cast=False):
+    def first_dark_star_opening(self, ring_full, e_cools_after_cast=False, q1_ready=True):
         """Requiem-field opening: Q1 ready, no Dark Star yet; run it through the planner."""
 
         team, casts = self.witch_team(stage=None)
         blackbird, requiem, sakiri = team.blackbird, team.requiem, team.sakiri
+        if not q1_ready:
+            blackbird.ultimate_available = lambda check_color=True: False
         blackbird.dark_star_opened = False
         blackbird.opening_turn_complete = False
         ring = [ring_full]
@@ -1435,6 +1437,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(casts, ["E", "Q1"])
         self.assertTrue(blackbird.dark_star_opened)
         self.assertIsNotNone(blackbird.witch_axis_stage)
+
+    def test_full_ring_without_q1_still_opens_the_first_dark_star_before_e(self):
+        # User 2026-11-07: after Sakiri's Q a full ring goes to purple first, then E.
+        entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(
+            True, q1_ready=False
+        )
+        self.assertEqual(entry_casts, [])
+        self.assertIsNone(requiem_turn)
+        self.assertEqual(casts, ["E"])
+        self.assertTrue(blackbird.dark_star_opened)
 
     def test_first_dark_star_without_a_full_ring_fills_it_with_e_first(self):
         entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(False)

@@ -539,7 +539,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if coaxis_enabled and self.first_dark_star_before_q1(context):
                 # User: no Dark Star yet this combat (an opening on Requiem's field skips it):
                 # fill her ring with E unless full, ring-switch to Requiem for Dark Star and
-                # come straight back for E -> Q1.
+                # come straight back for E -> Q1. A ring already full on entry goes first even
+                # with Q1 still charging (user 2026-11-07): an E now would only overfill it.
                 self.first_dark_star_tried = True
                 ring_full = bool(self.is_cycle_full())
                 if ring_full or (yield skill):
@@ -759,7 +760,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.a3_left_at = -1.0
 
     def first_dark_star_before_q1(self, context) -> bool:
-        """Her Q1 is due but this combat has no Dark Star yet; tried once per combat."""
+        """Her Q1 is due, or her ring is full on field, but this combat has no Dark Star yet;
+        tried once per combat."""
 
         requiem = self.team_purple()
         return (
@@ -770,7 +772,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             and not self.first_dark_star_tried
             and requiem is not None
             and not getattr(requiem, "is_dead", False)
-            and self.witch_q1_ready()
+            and (self.witch_q1_ready() or (self.is_current_char and bool(self.is_cycle_full())))
         )
 
     def open_dark_star_with_requiem(self, context, return_to_source=False) -> bool:
