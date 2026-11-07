@@ -299,6 +299,20 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
         self.assertFalse(dark_star_setup_pending(self.team.requiem))
 
+    def test_witch_form_plain_e_does_not_hold_the_ultimates_for_dark_star(self):
+        # Live 23:55: in the Witch form her entries play its stints, so a ready plain E
+        # cannot open Dark Star; Zankou's ultimate waited 12s and Sakiri's buff ran out.
+        self.blackbird.opening_round_done = True
+        self.team.zankou.lw_stored_flame = True
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
+
+        self.blackbird.witch_axis_stage = 0
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+        self.assertFalse(dark_star_setup_pending(self.team.zankou))
+        self.blackbird.witch_axis_stage = None
+        self.blackbird.in_ult = True
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+
     def test_ultimates_go_inside_a_running_dark_star(self):
         self.team.zankou.lw_stored_flame = True
         self.blackbird.opening_turn_complete = True

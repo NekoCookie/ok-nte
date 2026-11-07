@@ -1073,7 +1073,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             # The combat's opening round keeps its tuned order (user 2026-11-07): the
             # ultimates wait for Blackbird's E and the Dark Star after her first heavy.
             return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
-        if self.skill_available() or self._dark_star_ring_on_field():
+        # In the Witch form her entries play its stints, not the plain E (live 23:55: Zankou's
+        # ultimate waited the full 12s for a Dark Star nobody opened, Sakiri's buff ran out
+        # and the round started over).
+        in_witch_form = bool(self.in_ult) or self.witch_axis_stage is not None
+        if (self.skill_available() and not in_witch_form) or self._dark_star_ring_on_field():
             return Step.OPEN
         if getattr(self, "dark_star_after_heavy", False):
             return Step.OPEN_WAIT  # her full ring opens it right after the heavy
