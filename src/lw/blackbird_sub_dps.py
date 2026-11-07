@@ -578,11 +578,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         """Keep overlap entry silent, otherwise cast Q1 right after the ring entry."""
 
         if self.has_intro and coordinated_axis_partners(self):
-            if blackbird_coaxis.a5_stint_pending(self):
-                # User: back from Zankou for A5 the normals go on at once; a silent wait here
-                # broke her attack string (live 2026-10-18: Zankou's full ring made it an intro).
-                self.logger.info("blackbird A5 return skips the silent ring entry wait")
-                return
+            # A real ring entry plays its entry silently, A5 return or not (user 2026-11-07).
+            # Zankou -> Blackbird is no ring entry at all: only adjacent elements count
+            # (planner, 1f057368), which is what the 2026-10-18 idle A5 return really was.
             duration = blackbird_coaxis.seconds(self, blackbird_coaxis.INTRO_DURATION)
             self.sleep(duration if time_out < 0 else min(time_out, duration))
             return
