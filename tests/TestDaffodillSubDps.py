@@ -150,39 +150,41 @@ def _entry_daffodill(ult=True, skill=True, disabled=False, relay=False):
     char.index = 0
     char.logger = mock.Mock()
     char.is_current_char = True
+    char._arc_entry_start()
     char.lw_skills_disabled_for_test = lambda: disabled
     char.ultimate_available = lambda check_color=True: ult
     char.skill_available = lambda check_color=True: skill
     calls = []
-    char.trigger_ready_arc = lambda: calls.append("R") or True
+    char.arc_tick = lambda: calls.append("R")
+    char.arc_finish = lambda: calls.append("R end")
     char.click_ultimate = lambda: calls.append("Q") or True
     char.click_skill = lambda down_time=0.01: calls.append("E") or True
-    char._perform_burst = lambda context, skill_action: calls.append("burst")
+    char.normal_attack = lambda: calls.append("attack")
     patch = mock.patch("src.lw.daffodill_sub_dps.dark_star_relay", return_value=relay)
     return char, calls, patch
 
 
 class TestDaffodillEntry(unittest.TestCase):
-    def test_arc_then_ultimate_and_burst(self):
+    def test_q_then_e_at_once_with_r_checked_around_them(self):
         char, calls, patch = _entry_daffodill()
         with patch:
             _run_entry(char)
 
-        self.assertEqual(calls, ["R", "Q", "burst"])
+        self.assertEqual(calls, ["R", "Q", "R", "E", "R end"])
 
-    def test_arc_then_skill_without_ultimate(self):
+    def test_e_without_ultimate(self):
         char, calls, patch = _entry_daffodill(ult=False)
         with patch:
             _run_entry(char)
 
-        self.assertEqual(calls, ["R", "E"])
+        self.assertEqual(calls, ["R", "E", "R end"])
 
     def test_test_switch_keeps_only_the_arc(self):
         char, calls, patch = _entry_daffodill(disabled=True)
         with patch:
             _run_entry(char)
 
-        self.assertEqual(calls, ["R"])
+        self.assertEqual(calls, ["R", "R end"])
 
     def test_round_setup_relays_after_the_arc_without_q_or_e(self):
         char, calls, patch = _entry_daffodill(relay=True)
@@ -195,7 +197,7 @@ class TestDaffodillEntry(unittest.TestCase):
             self.assertTrue(first.execute(None))
 
         relay.assert_called_once_with(char)
-        self.assertEqual(calls, ["R"])
+        self.assertEqual(calls, ["R end"])
 
     def test_relay_entry_skips_intro_attacks_and_switch_cooldown(self):
         char, _, patch = _entry_daffodill(relay=True)
@@ -240,6 +242,7 @@ def _arc_daffodill(frames):
     char.logger = mock.Mock()
     char.is_current_char = True
     char.is_dead = False
+    char._arc_entry_start()
     queue = list(frames)
     task = SimpleNamespace(in_animation=False, frame=None)
     task.is_in_team = lambda: True
@@ -250,8 +253,11 @@ def _arc_daffodill(frames):
 
     task.next_frame = next_frame
     char.task = task
-    char.sleep = lambda duration: None
+    clock = [0.0]
+    char.now = lambda: clock[0]
+    char.sleep = lambda duration: clock.__setitem__(0, clock[0] + duration)
     char.send_arc_key = mock.Mock()
+    char.clock = clock
     return char
 
 
@@ -270,40 +276,56 @@ class TestDaffodillArc(unittest.TestCase):
 
         self.assertIsNone(char.arc_state())
 
-    def test_ready_arc_is_pressed_until_it_turns_active(self):
-        ready, active = _frame_with_icon(ARC_READY), _frame_with_icon(ARC_ACTIVE)
-        char = _arc_daffodill([ready, ready, active])
+    def test_tick_presses_a_ready_arc_without_waiting(self):
+        char = _arc_daffodill([_frame_with_icon(ARC_READY)])
 
-        self.assertTrue(char.trigger_ready_arc())
+        self.assertEqual(char.arc_tick(), ARC_READY)
         char.send_arc_key.assert_called_once_with()
+        self.assertEqual(char.clock[0], 0.0)
+        char.arc_tick()  # within the retry interval: no second press
+        char.send_arc_key.assert_called_once_with()
+        char.clock[0] += DaffodillSubDps.ARC_RETRY_INTERVAL
+        char.arc_tick()
+        self.assertEqual(char.send_arc_key.call_count, 2)
 
     def test_locked_or_active_arc_is_not_pressed(self):
         for state in (ARC_LOCKED, ARC_ACTIVE):
             with self.subTest(state=state):
                 char = _arc_daffodill([_frame_with_icon(state)])
-                self.assertFalse(char.trigger_ready_arc())
+                char.arc_tick()
+                char.arc_finish()
                 char.send_arc_key.assert_not_called()
+                self.assertEqual(char.clock[0], 0.0)
 
-    def test_arc_that_stays_ready_gets_bounded_presses(self):
+    def test_finish_keeps_pressing_a_ready_arc_until_it_turns_active(self):
+        ready, active = _frame_with_icon(ARC_READY), _frame_with_icon(ARC_ACTIVE)
+        char = _arc_daffodill([ready] * 7 + [active])
+
+        char.arc_finish()
+
+        self.assertEqual(char.send_arc_key.call_count, 2)
+        char.logger.info.assert_any_call("daffodill arc cast (press 2, icon active)")
+
+    def test_finish_is_bounded_and_logs_the_scores(self):
         char = _arc_daffodill([_frame_with_icon(ARC_READY)])
 
-        self.assertFalse(char.trigger_ready_arc())
-        self.assertEqual(char.send_arc_key.call_count, DaffodillSubDps.ARC_MAX_INPUTS)
+        char.arc_finish()
 
-    def test_unreadable_icon_after_a_press_stops_the_retries(self):
-        blank = np.full((1080, 1920, 3), 20, dtype=np.uint8)
-        char = _arc_daffodill([_frame_with_icon(ARC_READY), blank])
-
-        self.assertFalse(char.trigger_ready_arc())
-        char.send_arc_key.assert_called_once_with()
+        self.assertLessEqual(char.send_arc_key.call_count, DaffodillSubDps.ARC_MAX_INPUTS)
+        self.assertLessEqual(
+            char.clock[0], DaffodillSubDps.ARC_FINISH_LIMIT + DaffodillSubDps.ARC_POLL_INTERVAL
+        )
+        message = char.logger.info.call_args[0][0]
+        self.assertIn("still ready after", message)
+        self.assertRegex(message, r"locked \d\.\d\d, ready \d\.\d\d, active \d\.\d\d")
 
     def test_no_input_off_field_or_in_animation(self):
         char = _arc_daffodill([_frame_with_icon(ARC_READY)])
         char.task.in_animation = True
-        self.assertFalse(char.trigger_ready_arc())
+        self.assertIsNone(char.arc_tick())
         char.task.in_animation = False
         char.is_current_char = False
-        self.assertFalse(char.trigger_ready_arc())
+        self.assertIsNone(char.arc_tick())
         char.send_arc_key.assert_not_called()
 
 

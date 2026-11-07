@@ -5,9 +5,9 @@ and she leaves once her actions are done. In a Blackbird sub-DPS team she takes 
 place in the switch routing only (Zankou's Scorch for stored flame, Blackbird's Dark Star,
 passing the round setup on); Requiem's own skill rules do not apply to her.
 
-Her arc skill (R) is cast whenever its icon reads ready. The icon has three looks: locked
-(grey with purple chains), ready (bright white) and, after a cast, active (purple light in
-the middle).
+Her arc skill (R) is a weapon skill independent of Q and E: it is pressed whenever its icon
+reads ready, between her other inputs. The icon has three looks: locked (grey with purple
+chains), ready (bright white) and, after a cast, active (purple light in the middle).
 """
 
 from dataclasses import replace
@@ -46,9 +46,13 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
     ARC_SEARCH_BOX = (0.773, 0.842, 0.837, 0.956)
     ARC_MIN_CONF = 0.6  # best state below this: icon not read (covered, HUD hidden)
     ARC_MARGIN = 0.15  # best state must beat the next one by this, otherwise unclear
-    ARC_MAX_INPUTS = 3
-    ARC_CONFIRM_POLLS = 3
-    ARC_CONFIRM_INTERVAL = 0.1
+    # R is a weapon skill, independent of Q and E (user 2026-11-07): it is pressed between
+    # them without waiting for its icon. The first press can be eaten like RU's skill input
+    # (input mode switch), so a still-ready icon gets another press after the interval.
+    ARC_MAX_INPUTS = 4  # per entry
+    ARC_RETRY_INTERVAL = 0.25
+    ARC_FINISH_LIMIT = 0.6  # end of the entry: how long a still-ready R keeps her on field
+    ARC_POLL_INTERVAL = 0.05
 
     _arc_templates = None
     _arc_templates_loaded = False
@@ -57,6 +61,7 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         super().__init__(*args, **kwargs)
         # R is cast only after its icon reads ready, not by RU's blind press on every entry.
         self.planner_handles_arc = True
+        self._arc_entry_start()
 
     def describe_role(self):
         # Not a main DPS: no field-time fallback keeps her on field after her actions.
@@ -79,22 +84,24 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         claims = self.set_claims()
 
         def entry():
+            self._arc_entry_start()
             if dark_star_relay(self):
                 # Blackbird team round setup: pass it on without field time, as Requiem does.
                 yield relay
                 return
-            self.trigger_ready_arc()
-            if self.lw_skills_disabled_for_test():
-                return
-            if (yield ultimate):
-                self._perform_burst(context, skill)
-                return
-            yield skill
+            self.arc_tick()
+            if not self.lw_skills_disabled_for_test():
+                # User 2026-11-07: Q then E right away, no normal attacks in between (RU
+                # attacks for 1.5s after Q and tries E once meanwhile).
+                if (yield ultimate):
+                    self.arc_tick()
+                yield skill
+            self.arc_finish()
 
         return self.plan(ultimate, skill, claims=claims, entry=entry)
 
     def _execute_dark_star_relay(self, context=None):
-        self.trigger_ready_arc()
+        self.arc_finish()
         return perform_dark_star_relay(self)
 
     def lw_can_switch_in(self):
@@ -119,32 +126,46 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
 
     # R (arc skill)
 
-    def trigger_ready_arc(self) -> bool:
-        """Cast R when its icon reads ready; True once the icon turned active (or locked).
+    def _arc_entry_start(self) -> None:
+        self._arc_presses = 0
+        self._arc_pressed_at = float("-inf")
+        self._arc_cast_logged = False
 
-        Inputs are bounded: an icon that stays ready is pressed again up to
-        ``ARC_MAX_INPUTS`` times, an unreadable icon after a press stops the retries.
-        """
+    def arc_tick(self) -> str | None:
+        """Read R once and press it if ready and the retry interval passed; never waits."""
 
         if not self._arc_input_allowed():
-            return False
+            return None
         self.task.next_frame()
-        if self.arc_state() != ARC_READY:
-            return False
-        state = ARC_READY
-        for attempt in range(1, self.ARC_MAX_INPUTS + 1):
-            self.send_arc_key()
-            for _ in range(self.ARC_CONFIRM_POLLS):
-                self.sleep(self.ARC_CONFIRM_INTERVAL)
-                self.task.next_frame()
-                state = self.arc_state()
-                if state in (ARC_ACTIVE, ARC_LOCKED):
-                    self.logger.info(f"daffodill arc cast (press {attempt}, icon {state})")
-                    return True
-            if state != ARC_READY or not self._arc_input_allowed():
-                break
-        self.logger.info(f"daffodill arc not confirmed after {attempt} presses (icon {state})")
-        return False
+        state = self.arc_state()
+        presses = self._arc_presses
+        if state == ARC_READY:
+            if (
+                presses < self.ARC_MAX_INPUTS
+                and self.now() - self._arc_pressed_at >= self.ARC_RETRY_INTERVAL
+            ):
+                self.send_arc_key()
+                self._arc_presses = presses + 1
+                self._arc_pressed_at = self.now()
+        elif presses and state in (ARC_ACTIVE, ARC_LOCKED) and not self._arc_cast_logged:
+            self._arc_cast_logged = True
+            self.logger.info(f"daffodill arc cast (press {presses}, icon {state})")
+        return state
+
+    def arc_finish(self) -> None:
+        """End of the entry: a still-ready R keeps getting pressed for a moment (bounded)."""
+
+        deadline = self.now() + self.ARC_FINISH_LIMIT
+        state = self.arc_tick()
+        while state == ARC_READY and self.now() < deadline:
+            self.sleep(self.ARC_POLL_INTERVAL)
+            state = self.arc_tick()
+        if state == ARC_READY and self._arc_presses:
+            confs = self.arc_confs() or {}
+            scores = ", ".join(f"{name} {conf:.2f}" for name, conf in confs.items())
+            self.logger.info(
+                f"daffodill arc still ready after {self._arc_presses} presses ({scores})"
+            )
 
     def _arc_input_allowed(self) -> bool:
         task = self.task
