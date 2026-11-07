@@ -176,8 +176,12 @@ def dark_star_setup_pending(char) -> bool:
 
 def requiem_ultimate_held(char) -> bool:
     """Requiem's ultimate only waits for Sakiri's buff (user 2026-11-07): no stored flame,
-    and Dark Star is whatever happens to be on."""
+    and Dark Star is whatever happens to be on. The combat's opening round keeps its tuned
+    order, where her ultimate waits for the whole setup."""
 
+    blackbird = team_blackbird(char)
+    if blackbird is not None and not blackbird.opening_round_done:
+        return dark_star_setup_pending(char)
     return round_step(char) is Step.SAKIRI
 
 
@@ -757,6 +761,15 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             # A strict route to a refused switch target expires at once (planner: dead target).
             self.logger.info("dark star waits: the game refuses Requiem after her real skill")
             return False
+        if self.opening_round_done and self.dark_star_step() in (Step.FLAME, Step.SAKIRI):
+            # User 2026-11-07: flame > Sakiri's buff > Dark Star. Live 09:27/09:41: the Dark
+            # Star after her heavy cut into the flame step, which then took 9-10s. Her full
+            # ring is kept for after the flame and Sakiri's Q.
+            self.logger.info("dark star waits for zankou's stored flame and sakiri's buff")
+            self.stint_opens_dark_star = False
+            if self.witch_axis_stage is not None:
+                self.dark_star_after_heavy = True
+            return False
         started = self._stamp()
         self.stint_opens_dark_star = True
         context.request_route(
@@ -951,6 +964,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         # User 2026-11-07: Zankou's ultimate (8x Requiem's) leads the round. Requiem's own
         # only needs Sakiri's buff: no flame, and Dark Star is whatever happens to be on.
         lead_ready, requiem_ready = self._round_ultimates_ready()
+        if not self.opening_round_done:
+            # Opening round as tuned: either main DPS ultimate keeps it going (Zankou's
+            # off-field ultimate is not reliably read right after the combat starts).
+            lead_ready = lead_ready or requiem_ready
         requiem_waits_for_sakiri = (
             not lead_ready and requiem_ready and self._sakiri_buff_short()
         )
@@ -958,6 +975,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.main_ult_missing_since = -1.0
         else:
             if self.round_start < 0 or self._main_ult_gone():
+                if self.round_start >= 0 and self.opening_turn_complete:
+                    self.opening_round_done = True
                 self.round_start = -1.0
                 self.main_ult_missing_since = -1.0
             # Not yet confirmed gone: the round keeps its timer but routes nothing meanwhile.
@@ -989,6 +1008,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return Step.LATE
         # Dark Star last, and only when it can open right away: Blackbird's E fills her
         # ring, or a ring already known full (on field, or hers kept for after the heavy).
+        if not self.opening_round_done:
+            # The combat's opening round keeps its tuned order (user 2026-11-07): the
+            # ultimates wait for Blackbird's E and the Dark Star after her first heavy.
+            return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
         if self.skill_available() or self._dark_star_ring_on_field():
             return Step.OPEN
         if getattr(self, "dark_star_after_heavy", False):
@@ -1211,6 +1234,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     _COMBAT_STATE_FIELDS = (
         "left_field_time",
         "round_start",
+        "opening_round_done",
         "dark_star_opened",
         "first_dark_star_tried",
         "a3_left_at",
@@ -1251,6 +1275,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.in_ult = False
         self.left_field_time = -1.0
         self.round_start = -1.0
+        self.opening_round_done = False
         self.main_ult_missing_since = -1.0
         self.stint_opens_dark_star = False
         self.dark_star_opened = False

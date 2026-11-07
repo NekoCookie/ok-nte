@@ -271,8 +271,28 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.team.zankou.lw_stored_flame = True
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
 
+    def test_a_later_dark_star_waits_for_the_flame(self):
+        # Live 09:27/09:41: the Dark Star after her heavy cut into the flame step (9-10s).
+        self.blackbird.opening_round_done = True
+        self.blackbird.witch_axis_stage = 2
+        self.assertIs(self.blackbird.dark_star_step(), Step.FLAME)
+        context = mock.Mock()
+        self.assertFalse(self.blackbird.open_dark_star_with_requiem(context))
+        context.request_route.assert_not_called()
+        self.assertTrue(self.blackbird.dark_star_after_heavy)
+        self.assertFalse(self.blackbird.stint_opens_dark_star)
+
+    def test_the_opening_round_keeps_its_tuned_order(self):
+        # User 2026-11-07: the opening's release order stays as it was.
+        self.team.zankou.lw_stored_flame = True
+        self.team.state["skill"] = False
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN_WAIT)
+        self.assertTrue(dark_star_setup_pending(self.team.requiem))
+        self.assertTrue(requiem_ultimate_held(self.team.requiem))
+
     def test_a_cooling_blackbird_skill_does_not_hold_the_ultimates(self):
         # User 2026-11-07: Dark Star is extra; it is not waited for when it cannot open now.
+        self.blackbird.opening_round_done = True  # a later round
         self.team.zankou.lw_stored_flame = True
         self.team.state["skill"] = False
 
@@ -365,6 +385,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
     def test_dark_star_is_not_waited_for_when_it_cannot_open_now(self):
         # User 2026-11-07: flame > Sakiri's buff > Dark Star; without a way to open it right
         # away the ultimates go.
+        self.blackbird.opening_round_done = True  # a later round
         self.team.zankou.lw_stored_flame = True
         self.team.sakiri.last_ultimate_time = _Clock.now
         self.blackbird.skill_available = lambda: False
@@ -373,6 +394,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN_WAIT)
 
     def test_a_full_requiem_ring_on_field_opens_dark_star_with_blackbird(self):
+        self.blackbird.opening_round_done = True  # a later round
         self.team.zankou.lw_stored_flame = True
         self.team.sakiri.last_ultimate_time = _Clock.now
         self.blackbird.skill_available = lambda: False
@@ -385,6 +407,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
     def test_requiem_alone_only_waits_for_sakiri(self):
         # User 2026-11-07: Zankou's ultimate (8x Requiem's) leads; Requiem's own needs
         # Sakiri's buff only, no flame, and Dark Star is whatever happens to be on.
+        self.blackbird.opening_round_done = True  # a later round
         self.team.state["main_ult"] = False
         self.team.state["requiem_ult"] = True
         self.blackbird.dark_star_opened = True
@@ -397,6 +420,7 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertTrue(requiem_ultimate_held(self.team.requiem))
 
     def test_requiem_ultimate_does_not_wait_for_the_flame_or_dark_star(self):
+        self.blackbird.opening_round_done = True  # a later round
         self.assertIs(self.blackbird.dark_star_step(), Step.FLAME)
         self.assertTrue(dark_star_setup_pending(self.team.zankou))
         self.assertFalse(requiem_ultimate_held(self.team.requiem))
