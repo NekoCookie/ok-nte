@@ -580,6 +580,54 @@ class TestRequiemZankouAxis(unittest.TestCase):
         self.assertEqual([event for event in zankou.events if event[0] == "hold"], [("hold", 1.8)])
         self.assertEqual(task.switch_attack_options, [False, False])
 
+    def _dodging_opening(self, gold_skill_times, **config):
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True, **config}
+        )
+        requiem = FakeCombatChar(config_task)
+        requiem.impl_id = REQUIEM_IMPL_ID
+        zankou = FakeCombatChar(
+            config_task, dodge_times=(0.4,), gold_skill_times=gold_skill_times
+        )
+        zankou.impl_id = ZANKOU_MAIN_DPS_IMPL_ID
+        support = FakeCombatChar(config_task)
+        task = FakeOpeningTask(config_task, requiem, zankou, support)
+        # The opening task stands in for the character's own task: route its inputs.
+        task.last_dodge_time = lambda: zankou._last_dodge_time
+        task.last_sound_dodge_outcome = lambda: zankou._last_dodge_outcome
+        task.mouse_down = zankou._mouse_down
+        task.mouse_up = zankou._mouse_up
+        self.assertTrue(run_zankou_opening_gold_skill(task))
+        return zankou, [event[2] for event in zankou.events if event[0] == "gold_skill"]
+
+    def test_dodge_in_the_opening_heavy_casts_the_counter_gold_skill(self):
+        # Live 23:47: a perfect dodge in the opening heavy left without its counter gold E.
+        zankou, casts = self._dodging_opening(gold_skill_times=(0.8,))
+
+        self.assertEqual(casts, ["zankou_opening_counter_gold_skill"])
+        self.assertEqual(
+            [(event[0], round(event[1], 2)) for event in zankou.events if event[0] == "hold"],
+            [("hold", 0.4)],  # released at the dodge
+        )
+        self.assertEqual(len([event for event in zankou.events if event[0] == "tap"]), 2)
+
+    def test_heavy_opening_keeps_the_first_gold_skill_for_dark_star_after_a_dodge(self):
+        heavy = {
+            RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_STYLE: (
+                RequiemCombatConfigTask.OPENING_ZANKOU_HEAVY
+            )
+        }
+        with mock.patch(
+            "src.lw.requiem_zankou_axis._gold_skill_held_for_dark_star", return_value=True
+        ):
+            _zankou, casts = self._dodging_opening(gold_skill_times=(0.8,), **heavy)
+        self.assertEqual(casts, [])
+        with mock.patch(
+            "src.lw.requiem_zankou_axis._gold_skill_held_for_dark_star", return_value=False
+        ):
+            _zankou, casts = self._dodging_opening(gold_skill_times=(0.8,), **heavy)
+        self.assertEqual(casts, ["zankou_opening_counter_gold_skill"])
+
     def test_opening_gold_skill_waits_for_zankou_ring_entry_before_heavy_attack(self):
         config_task = make_config_task(
             **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True}

@@ -554,9 +554,18 @@ def run_zankou_opening_gold_skill(task) -> bool:
         if callable(log_info):
             log_info("combat opening zankou heavy axis done; gold skill not waited for")
     else:
-        zankou.heavy_attack(duration=settings.zankou_hold_duration)
-        find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
-        if find_one is None:
+        dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
+            zankou, settings.zankou_hold_duration, last_sound_dodge_time(zankou)
+        )
+        if dodged:
+            # User 2026-11-07: a dodge in the opening heavy recovers as in the overlap and
+            # casts the counter (itself a gold E) once it lights.
+            _opening_dodge_counter(
+                zankou, settings, dodge_at, outcome, keep_first_for_dark_star=False
+            )
+        elif (
+            find_one := _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+        ) is None:
             if callable(log_info):
                 log_info(
                     "combat opening zankou gold skill was not detected; "
@@ -663,9 +672,43 @@ def _run_opening_heavy_axis(zankou: "BaseChar", settings: CoordinatedAxisSetting
             )
             if not dodged:
                 return
-        _log_zankou_sound_dodge_recovery(zankou, plain.zankou_dodge_normal_attack_duration, outcome)
-        dodge_at = _run_zankou_dodge_recovery(zankou, plain, dodge_at, outcome)
+        if _opening_dodge_counter(
+            zankou, plain, dodge_at, outcome, keep_first_for_dark_star=True
+        ):
+            return
+        dodge_at = last_sound_dodge_time(zankou)
     zankou.logger.info("combat opening zankou heavy restarted after every dodge; moving on")
+
+
+def _opening_dodge_counter(
+    zankou: "BaseChar",
+    settings: CoordinatedAxisSettings,
+    dodge_at: float,
+    outcome: "SoundDodgeOutcome | None",
+    *,
+    keep_first_for_dark_star: bool,
+) -> bool:
+    """A sound dodge in the opening: the overlap's dodge recovery (a perfect dodge taps
+    twice, which brings the counter gold E), then that gold E if it lights. Returns whether
+    one was cast. ``keep_first_for_dark_star`` applies the overlap's hold of the combat's
+    first gold E for the first Dark Star; the gold E opening casts it anyway."""
+
+    _log_zankou_sound_dodge_recovery(zankou, settings.zankou_dodge_normal_attack_duration, outcome)
+    _run_zankou_dodge_recovery(zankou, settings, dodge_at, outcome)
+    if keep_first_for_dark_star and _gold_skill_held_for_dark_star(zankou):
+        return False
+    find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+    log_info = getattr(getattr(zankou, "logger", None), "info", None)
+    if find_one is None:
+        if callable(log_info):
+            log_info("combat opening zankou counter gold skill was not detected")
+        return False
+    return _send_zankou_gold_skill_until_confirmed(
+        zankou,
+        find_one,
+        phase_deadline=zankou.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
+        action_name="zankou_opening_counter_gold_skill",
+    )
 
 
 def _run_normal_attacks_until_sound_dodge(
