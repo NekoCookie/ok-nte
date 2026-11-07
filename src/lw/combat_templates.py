@@ -281,6 +281,32 @@ class SakiriBuffSupport(BuffSupport):
     SKILL_DOWN_TIME = 0.25
     SKILL_COOLDOWN = 16.0  # 早雾技能CD 16s
 
+    def click_ultimate(self, *args, **kwargs):
+        clicked = super().click_ultimate(*args, **kwargs)
+        if clicked:
+            times = self.lw_ultimate_times()
+            times.append(self.last_ultimate_time)
+            self.logger.info(f"sakiri ultimate {len(times)} of this combat")
+        return clicked
+
+    def lw_ultimate_times(self) -> list[float]:
+        """[lw] This combat's ultimate cast times; a new combat starts an empty list."""
+
+        session = getattr(getattr(self, "task", None), "combat_session", None)
+        record = getattr(self, "_lw_ultimate_record", None)
+        if record is None or record[0] is not session:
+            record = (session, [])
+            self._lw_ultimate_record = record
+        return record[1]
+
+    def lw_export_combat_state(self) -> dict:
+        return {"lw_ultimate_times": list(self.lw_ultimate_times())}
+
+    def lw_import_combat_state(self, state: dict) -> None:
+        times = self.lw_ultimate_times()
+        if not times:
+            times.extend(state.get("lw_ultimate_times", ()))
+
     def combat_plan(self, context):
         if self.lw_skills_disabled_for_test():
             return self.plan()

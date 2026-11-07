@@ -30,6 +30,7 @@ GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
 OPENING_HEAVY_MAX_RESTARTS = 2  # program guard for the heavy opening's dodge restarts
+GOLD_SKILL_AFTER_SAKIRI_ULTIMATE = 2  # user 2026-11-07: after Sakiri's second ultimate
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +192,34 @@ def _gold_skill_held_for_dark_star(char: "BaseChar") -> bool:
     return opening_burst_held(char)
 
 
+def _note_gold_skill_cast(char: "BaseChar") -> None:
+    char.lw_gold_skill_cast_at = time.time()  # same clock as last_ultimate_time
+
+
+def gold_skill_due_after_sakiri(char: "BaseChar") -> bool:
+    """User 2026-11-07: Zankou's first axis after Sakiri's second ultimate of the combat
+    casts his gold E. Due until a gold E is confirmed after that ultimate (it may not light
+    up in that very turn); later ultimates do not make it due again."""
+
+    from src.lw.combat_templates import SakiriBuffSupport
+
+    sakiri = next(
+        (
+            mate
+            for mate in getattr(getattr(char, "task", None), "chars", None) or ()
+            if isinstance(mate, SakiriBuffSupport)
+        ),
+        None,
+    )
+    if sakiri is None:
+        return False
+    times = sakiri.lw_ultimate_times()
+    if len(times) < GOLD_SKILL_AFTER_SAKIRI_ULTIMATE:
+        return False
+    due_since = times[GOLD_SKILL_AFTER_SAKIRI_ULTIMATE - 1]
+    return getattr(char, "lw_gold_skill_cast_at", -1.0) < due_since
+
+
 def _try_zankou_gold_skill_interrupt(
     char: "BaseChar",
     context: "CombatContext",
@@ -227,6 +256,7 @@ def _try_zankou_gold_skill_interrupt(
         if not find_one(Labels.zankou_skill_gold):
             if callable(log_info):
                 log_info("zankou coordinated axis gold skill confirmed")
+            _note_gold_skill_cast(char)
             _finish_zankou_axis(char, partner, reason="zankou gold skill complete")
             return True
         if now >= attempt.confirmation_deadline:
@@ -262,6 +292,7 @@ def _try_zankou_gold_skill_interrupt(
     if not find_one(Labels.zankou_skill_gold):
         if callable(log_info):
             log_info("zankou coordinated axis gold skill confirmed")
+        _note_gold_skill_cast(char)
         _finish_zankou_axis(char, partner, reason="zankou gold skill complete")
         return True
     return False
@@ -307,6 +338,7 @@ def _send_zankou_gold_skill_until_confirmed(
         if not find_one(Labels.zankou_skill_gold):
             if callable(log_info):
                 log_info("zankou coordinated axis gold skill confirmed")
+            _note_gold_skill_cast(char)
             return True
         remaining = confirmation_deadline - char.now()
         if remaining <= 0:
@@ -1005,6 +1037,9 @@ def perform_zankou_combat_axis(
     """Run Zankou's field time; recover from a sound dodge by restarting the axis."""
 
     settings = coordinated_axis_settings(char)
+    if not settings.zankou_gold_skill_interrupt and gold_skill_due_after_sakiri(char):
+        char.logger.info("zankou gold skill due: first axis after sakiri's second ultimate")
+        settings = replace(settings, zankou_gold_skill_interrupt=True)
     dodge_at = last_sound_dodge_time(char)
     dodges = 0
     while True:

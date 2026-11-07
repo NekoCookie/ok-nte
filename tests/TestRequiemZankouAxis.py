@@ -18,6 +18,7 @@ from src.lw.requiem_zankou_axis import (
     axis_settings_from_config,
     RequiemZankouAxisTester,
     coordinated_axis_settings,
+    gold_skill_due_after_sakiri,
     perform_requiem_combat_axis,
     perform_requiem_double_4a_coaxis,
     perform_requiem_free_skill_followup,
@@ -1721,6 +1722,59 @@ class TestRequiemZankouAxis(unittest.TestCase):
             ],
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
+
+
+def _sakiri_with_ultimates(*times):
+    from src.lw.combat_templates import SakiriBuffSupport
+
+    sakiri = SakiriBuffSupport.__new__(SakiriBuffSupport)
+    sakiri.task = SimpleNamespace(combat_session=object())
+    sakiri.lw_ultimate_times().extend(times)
+    return sakiri
+
+
+class TestZankouGoldSkillAfterSakiriSecondUltimate(unittest.TestCase):
+    """User 2026-11-07: Zankou's first axis after Sakiri's second ultimate casts gold E."""
+
+    def axis(self, *sakiri_times, cast_at=-1.0):
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: False}
+        )
+        zankou = FakeCombatChar(config_task, gold_skill_times=(1.0,))
+        zankou.task.chars = [_sakiri_with_ultimates(*sakiri_times), zankou]
+        zankou.lw_gold_skill_cast_at = cast_at
+        requiem = FakeCombatChar(config_task)
+        self.assertTrue(perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem))
+        return zankou, [event[2] for event in zankou.events if event[0] == "gold_skill"]
+
+    def test_second_sakiri_ultimate_makes_the_next_axis_cast_gold_e(self):
+        zankou, casts = self.axis(1.0, 2.0)
+
+        self.assertEqual(casts, ["zankou_gold_skill"])
+        self.assertFalse(gold_skill_due_after_sakiri(zankou))
+        self.assertGreater(zankou.lw_gold_skill_cast_at, 2.0)
+
+    def test_first_sakiri_ultimate_keeps_the_overlap_without_gold_e(self):
+        _zankou, casts = self.axis(1.0)
+
+        self.assertEqual(casts, [])
+
+    def test_once_cast_later_axes_and_ultimates_keep_it_off(self):
+        _zankou, casts = self.axis(1.0, 2.0, 3.0, cast_at=2.5)
+
+        self.assertEqual(casts, [])
+
+    def test_sakiri_counts_her_ultimates_per_combat(self):
+        sakiri = _sakiri_with_ultimates()
+        sakiri.logger = mock.Mock()
+        sakiri.last_ultimate_time = 5.0
+        with mock.patch.object(BaseChar, "click_ultimate", side_effect=[True, False, True]):
+            sakiri.click_ultimate()
+            sakiri.click_ultimate()
+            sakiri.click_ultimate()
+        self.assertEqual(sakiri.lw_ultimate_times(), [5.0, 5.0])
+        sakiri.task.combat_session = object()
+        self.assertEqual(sakiri.lw_ultimate_times(), [])
 
 
 if __name__ == "__main__":

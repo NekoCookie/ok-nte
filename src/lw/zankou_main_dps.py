@@ -39,6 +39,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         self._coaxis_heavy_held = False
         # Awakening 2: joining a Scorch stores flame for the next ultimate (+150%).
         self.lw_stored_flame = False
+        self.lw_gold_skill_cast_at = -1.0  # time.time() of the last confirmed gold E
 
     def describe_role(self):
         profile = super().describe_role()
@@ -56,10 +57,17 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         return round_allows_switch_in(self)
 
     def lw_export_combat_state(self) -> dict:
-        return {"lw_stored_flame": self.lw_stored_flame}
+        return {
+            "lw_stored_flame": self.lw_stored_flame,
+            "lw_gold_skill_cast_at": getattr(self, "lw_gold_skill_cast_at", -1.0),
+        }
 
     def lw_import_combat_state(self, state: dict) -> None:
         self.lw_stored_flame = bool(state.get("lw_stored_flame", self.lw_stored_flame))
+        self.lw_gold_skill_cast_at = max(
+            getattr(self, "lw_gold_skill_cast_at", -1.0),
+            state.get("lw_gold_skill_cast_at", -1.0),
+        )
 
     def _has_coordinated_axis_partner(self):
         return coordinated_axis_partner(
