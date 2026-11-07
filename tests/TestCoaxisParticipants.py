@@ -1381,7 +1381,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
             self.assertFalse(blackbird.lw_can_switch_in())
 
     def first_dark_star_opening(
-        self, ring_full, e_cools_after_cast=False, q1_ready=True, dark_star_opened=False
+        self, ring_full, e_ready=True, q1_ready=True, dark_star_opened=False
     ):
         """Requiem-field opening: Q1 ready, no Dark Star yet; run it through the planner."""
 
@@ -1400,8 +1400,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
             return True
 
         blackbird.click_skill = lambda **_: skill()
-        if e_cools_after_cast:
-            blackbird.skill_available = lambda: "E" not in casts
+        if not e_ready:
+            blackbird.skill_available = lambda: False
             team.task.cds = {}  # Sakiri's resource claims are scored once Blackbird leaves
         sakiri.index, sakiri.last_perform, sakiri.last_switch_time = 3, 0, -1
         sakiri.team_has_main_dps = lambda: True
@@ -1460,36 +1460,50 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIsNone(requiem_turn)
         self.assertEqual(casts, ["E", "Q1"])
 
-    def test_after_a_dark_star_a_ring_not_full_keeps_e_then_q1(self):
+    def test_only_a_full_ring_opens_dark_star_before_the_first_q1(self):
         team, _casts = self.witch_team(stage=None)
         blackbird = team.blackbird
-        blackbird.dark_star_opened = True
+        context = mock.Mock()
+        context.has_strict_route.return_value = False
+        for opened in (False, True):
+            blackbird.dark_star_opened = opened
+            with self.subTest(dark_star_opened=opened):
+                blackbird.is_cycle_full = lambda: False
+                self.assertTrue(blackbird.witch_q1_ready())
+                self.assertFalse(blackbird.first_dark_star_before_q1(context))
+                blackbird.is_cycle_full = lambda: True
+                self.assertTrue(blackbird.first_dark_star_before_q1(context))
+        blackbird.first_dark_star_tried = True
+        self.assertFalse(blackbird.first_dark_star_before_q1(context))
+
+    def test_ring_not_full_casts_e_then_q1_without_switching(self):
+        # User 2026-11-07: E -> Q1 wastes no ring; overlap triggers Dark Star later anyway.
+        team, casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        blackbird.dark_star_opened = False
         blackbird.is_cycle_full = lambda: False
         context = mock.Mock()
         context.has_strict_route.return_value = False
-
-        self.assertTrue(blackbird.witch_q1_ready())
-        self.assertFalse(blackbird.first_dark_star_before_q1(context))
-        blackbird.is_cycle_full = lambda: True
-        self.assertTrue(blackbird.first_dark_star_before_q1(context))
-        blackbird.ultimate_available = lambda check_color=True: False
-        self.assertFalse(blackbird.first_dark_star_before_q1(context))
-
-    def test_first_dark_star_without_a_full_ring_fills_it_with_e_first(self):
-        entry_casts, requiem_turn, casts, blackbird = self.first_dark_star_opening(False)
-        self.assertEqual(entry_casts, ["E"])
-        self.assertIsNone(requiem_turn)
-        self.assertEqual(casts[-1], "Q1")
-        self.assertIsNotNone(blackbird.witch_axis_stage)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            plan = blackbird.combat_plan(context)
+            flow = plan.entry()
+            action = flow.send(None)
+            try:
+                while True:
+                    action = flow.send(bool(action.execute(context)))
+            except StopIteration:
+                pass
+        self.assertEqual(casts[:2], ["E", "Q1"])
+        context.request_route.assert_not_called()
 
     def test_back_from_the_first_dark_star_with_e_cooling_q1_goes_at_once(self):
         # Live 2026-11-04: back from Requiem her E was cooling; the refused E ended the
         # entry while the return request was still active and she left without Q1.
         entry_casts, _requiem_turn, casts, blackbird = self.first_dark_star_opening(
-            False, e_cools_after_cast=True
+            True, e_ready=False
         )
-        self.assertEqual(entry_casts, ["E"])
-        self.assertEqual(casts, ["E", "Q1"])
+        self.assertEqual(entry_casts, [])
+        self.assertEqual(casts, ["Q1"])
         self.assertIsNotNone(blackbird.witch_axis_stage)
 
     def test_q1_without_effect_gives_up_after_five_presses_and_waits(self):

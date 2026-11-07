@@ -537,20 +537,17 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 yield coaxis
                 return
             if coaxis_enabled and self.first_dark_star_before_q1(context):
-                # User: no Dark Star yet this combat (an opening on Requiem's field skips it):
-                # fill her ring with E unless full, ring-switch to Requiem for Dark Star and
-                # come straight back for E -> Q1. A ring already full on entry goes first even
-                # with Q1 still charging, or after an earlier Dark Star (user 2026-11-07): an
-                # E now would only overfill it.
+                # User 2026-11-07: her ring full on entry before her first Q1 of the combat
+                # (after Sakiri's Q): ring-switch to purple for Dark Star and come straight
+                # back for E -> Q1, since an E now would only overfill it. A ring not full
+                # goes straight to E -> Q1: overlap triggers Dark Star later anyway.
                 self.first_dark_star_tried = True
-                ring_full = bool(self.is_cycle_full())
-                if ring_full or (yield skill):
-                    self.logger.info(
-                        f"blackbird opens dark star before her first Q1 (ring full {ring_full}, "
-                        f"dark star opened before {self.dark_star_opened})"
-                    )
-                    if self.open_dark_star_with_requiem(context, return_to_source=True):
-                        return
+                self.logger.info(
+                    "blackbird full ring opens dark star before her first Q1 "
+                    f"(dark star opened before {self.dark_star_opened})"
+                )
+                if self.open_dark_star_with_requiem(context, return_to_source=True):
+                    return
             yield from (witch_turn() if self.witch_mode() else quick_turn())
             self.opening_turn_complete = True
             if self.stint_opens_dark_star and context is not None:
@@ -762,28 +759,23 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.a3_left_at = -1.0
 
     def first_dark_star_before_q1(self, context) -> bool:
-        """Dark Star with the purple partner before her first Q1 of the combat; tried once.
+        """Her ring is full on field before her first Q1 of the combat; tried once.
 
-        Without a Dark Star yet: her Q1 is due or her ring is full. After one (a full purple
-        ring can open it before Sakiri's Q): her Q1 is due and her ring is full, so the E
-        before Q1 does not overfill it (user 2026-11-07, live 22:42:47).
+        Whether a Dark Star already happened does not matter (live 22:42:47: a full purple
+        ring opened one before Sakiri's Q, then her full ring was overfilled by E).
         """
 
         requiem = self.team_purple()
-        if (
-            context is None
-            or context.has_strict_route()
-            or self.requiem_return_locked()
-            or self.first_dark_star_tried
-            or requiem is None
-            or getattr(requiem, "is_dead", False)
-        ):
-            return False
-        q1_ready = self.witch_q1_ready()
-        if self.dark_star_opened and not q1_ready:
-            return False
-        ring_full = self.is_current_char and bool(self.is_cycle_full())
-        return ring_full if self.dark_star_opened else q1_ready or ring_full
+        return (
+            context is not None
+            and not context.has_strict_route()
+            and not self.requiem_return_locked()
+            and not self.first_dark_star_tried
+            and requiem is not None
+            and not getattr(requiem, "is_dead", False)
+            and self.is_current_char
+            and bool(self.is_cycle_full())
+        )
 
     def open_dark_star_with_requiem(self, context, return_to_source=False) -> bool:
         """Route Requiem's ring entry from Blackbird, which opens Dark Star.
