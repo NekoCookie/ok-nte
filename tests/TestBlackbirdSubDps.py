@@ -858,6 +858,70 @@ class TestMainDpsHoldWiring(unittest.TestCase):
             [claim.reason for claim in plan.claims], ["dark star round stored flame"]
         )
 
+    def zankou_due_case(self):
+        _requiem, zankou, context = make_combat_pair(combat_enabled=True)
+        zankou.is_current_char = False
+        zankou.lw_skills_disabled_for_test = lambda: False
+        zankou.ultimate_available = lambda check_color=True: True
+        blackbird = mock.Mock(witch_axis_stage=None)
+        patches = [
+            mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird),
+            mock.patch("src.lw.zankou_main_dps.round_step", return_value=Step.LATE),
+            mock.patch("src.lw.zankou_main_dps.dark_star_setup_pending", return_value=False),
+        ]
+        return zankou, context, blackbird, patches
+
+    def test_ready_zankou_ultimate_the_round_lets_go_is_the_next_switch(self):
+        # Live 23:55:52: inside a running Dark Star a ring switch to Daffodill (999500)
+        # took the slot of Zankou's ultimate (320).
+        zankou, context, _blackbird, patches = self.zankou_due_case()
+        with patches[0], patches[1], patches[2]:
+            plan = zankou.combat_plan(context)
+        self.assertEqual([claim.reason for claim in plan.claims], ["zankou ultimate due"])
+        self.assertEqual(plan.claims[0].level.name, "STRICT")
+
+    def test_zankou_ultimate_claim_waits_for_round_setup_a4_and_a_failed_entry(self):
+        zankou, _context, blackbird, patches = self.zankou_due_case()
+        with patches[0], patches[1], patches[2] as setup:
+            self.assertTrue(zankou.ultimate_due_in_round())
+            setup.return_value = True  # flame, Sakiri or Dark Star still being prepared
+            self.assertFalse(zankou.ultimate_due_in_round())
+            setup.return_value = False
+            blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND  # her A4 queued
+            self.assertFalse(zankou.ultimate_due_in_round())
+            blackbird.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
+            self.assertTrue(zankou.ultimate_due_in_round())
+            # An entry the round allowed but where the ultimate did not go out rests it.
+            zankou.is_current_char = True
+            zankou.ultimate_available = lambda check_color=True: False
+            entry = zankou.combat_plan(_context).entry()
+            self.assertFalse(next(entry).is_allowed(_context))
+            entry.send(False)
+            zankou.ultimate_available = lambda check_color=True: True
+            self.assertFalse(zankou.ultimate_due_in_round())
+            zankou._ultimate_claim_paused_until = 0.0
+            self.assertTrue(zankou.ultimate_due_in_round())
+
+    def test_zankou_ultimate_claim_only_in_a_blackbird_team(self):
+        zankou, _context, _blackbird, patches = self.zankou_due_case()
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=None):
+            self.assertFalse(zankou.ultimate_due_in_round())
+
+    def test_sakiri_skill_claim_is_low_other_supports_stay_high(self):
+        from src.lw.combat_templates import BuffSupport
+
+        for cls, level in ((SakiriBuffSupport, "LOW"), (BuffSupport, "HIGH")):
+            support = cls.__new__(cls)
+            support.index = 3
+            support.ultimate_buff_pending = lambda: False
+            support.has_skill_resource = lambda: True
+            support.should_switch_for_ready_skill = lambda: True
+            support._support_setting_enabled = lambda _key: False
+            support.is_current_char = True  # keeps Sakiri's Dark Star claim out of it
+            with self.subTest(cls=cls.__name__):
+                claims = support.resource_field_claims(needs_probe=False)
+                self.assertEqual([claim.level.name for claim in claims], [level])
+
     def test_requiem_ultimate_waits_for_sakiri_but_skills_only_at_opening(self):
         requiem, _zankou, context = make_combat_pair(combat_enabled=True)
         requiem._skills_disabled_for_test = lambda *args: False

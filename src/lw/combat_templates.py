@@ -211,10 +211,15 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
                         expected_entry=ExpectedEntry(slot=ActionSlot.SKILL),
                     )
                 ]
-            return [FieldClaim.high(source=self, reason="support skill resource ready")]
+            return [self.skill_resource_claim()]
         if needs_probe:
             return [FieldClaim.high(source=self, reason="support resource probe due")]
         return []
+
+    def skill_resource_claim(self):
+        """How hard a ready support E asks for the field (without the preemption setting)."""
+
+        return FieldClaim.high(source=self, reason="support skill resource ready")
 
 
 class HealSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
@@ -280,6 +285,13 @@ class SakiriBuffSupport(BuffSupport):
 
     SKILL_DOWN_TIME = 0.25
     SKILL_COOLDOWN = 16.0  # 早雾技能CD 16s
+
+    def skill_resource_claim(self):
+        """[lw] Sakiri's E only pulls enemies, no buff (user 2026-11-07): a low claim (200)
+        beats plain overlap field time (195) but nothing holding a resource, such as
+        Zankou's ultimate (320)."""
+
+        return FieldClaim.low(source=self, reason="sakiri skill resource ready")
 
     def click_ultimate(self, *args, **kwargs):
         clicked = super().click_ultimate(*args, **kwargs)

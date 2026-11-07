@@ -32,6 +32,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
     cn_name = "残虹主C"
     AWAKENED_SECOND_ULTIMATE_WAIT = 0.8
     AWAKENED_SECOND_ULTIMATE_POLL_INTERVAL = 0.1
+    # Program guard: after an entry where the round let his ultimate go but it did not
+    # (portrait ready, HUD not), the claim below rests instead of pulling him back at once.
+    ULTIMATE_CLAIM_PAUSE = 5.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -219,6 +222,8 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         claims = []
         if not getattr(self, "is_current_char", False) and round_step(self) is Step.FLAME:
             claims.append(FieldClaim.high(source=self, reason="dark star round stored flame"))
+        elif not getattr(self, "is_current_char", False) and self.ultimate_due_in_round():
+            claims.append(FieldClaim.strict(source=self, reason="zankou ultimate due"))
 
         def entry():
             if dark_star_relay(self):
@@ -231,9 +236,38 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
                     self.logger.info("zankou first ultimate complete; checking awakened second")
                     if self._wait_for_awakened_second_ultimate():
                         yield second_ultimate.repeat_for_entry()
+                elif self._round_lets_ultimate_go():
+                    self._ultimate_claim_paused_until = time.time() + self.ULTIMATE_CLAIM_PAUSE
             yield coaxis
 
         return self.plan(ultimate, coaxis, claims=claims, entry=entry)
+
+    def _round_lets_ultimate_go(self) -> bool:
+        """A Blackbird team whose round does not hold his ultimate, and no A4 stand-in."""
+
+        from src.lw import blackbird_coaxis
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        blackbird = team_blackbird(self)
+        return (
+            blackbird is not None
+            and round_step(self) is not Step.INACTIVE
+            and not self.lw_skills_disabled_for_test()
+            and not dark_star_setup_pending(self)
+            # Standing in for her queued A4 his ultimate is reserved: it would reset her string.
+            and not blackbird_coaxis.a5_stint_pending(blackbird)
+        )
+
+    def ultimate_due_in_round(self) -> bool:
+        """User 2026-11-07: a ready ultimate the round lets go is the next switch. It hits 8x
+        Requiem's, so it beats ring reactions, Sakiri and Blackbird's Q1 (live 23:55:52: a
+        ring switch to Daffodill took the slot inside a running Dark Star)."""
+
+        return (
+            time.time() >= getattr(self, "_ultimate_claim_paused_until", 0.0)
+            and self._round_lets_ultimate_go()
+            and bool(self.ultimate_available())
+        )
 
     def _combat_test_normal_attack_plan(self):
         normal_attack = self.planner_action(
