@@ -186,6 +186,13 @@ class TestDaffodillEntry(unittest.TestCase):
 
         self.assertEqual(calls, ["R", "R end"])
 
+    def test_opening_turn_casts_q_e_and_r(self):
+        # User 2026-11-07: Zankou's gold E opening rings into her for Q, E and R.
+        char, calls, _patch = _entry_daffodill()
+        char.perform_opening_turn()
+
+        self.assertEqual(calls, ["R", "Q", "R", "E", "R end"])
+
     def test_round_setup_relays_after_the_arc_without_q_or_e(self):
         char, calls, patch = _entry_daffodill(relay=True)
         with patch, mock.patch(

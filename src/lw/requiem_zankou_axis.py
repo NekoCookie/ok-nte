@@ -549,35 +549,26 @@ def run_zankou_opening_gold_skill(task) -> bool:
         return False
 
     _consume_opening_intro(zankou)
-    if settings.opening_zankou_heavy_only:
+    daffodill = None
+    if dark_star_team and not settings.opening_zankou_heavy_only:
+        daffodill = _team_daffodill(zankou)
+    if daffodill is not None:
+        # User 2026-11-07: with Daffodill the gold E opening is one overlap turn, a ring
+        # switch to her for Q, E and R, then back to Zankou for the usual heavy -> gold E.
+        _run_opening_heavy_axis(zankou, settings)
+        if _opening_ring_target(task, planner, zankou) is daffodill:
+            return _opening_daffodill_turn(
+                task, planner, zankou, daffodill, switch_to_char, get_current_char
+            )
+        if callable(log_info):
+            log_info("combat opening: no ring into daffodill; heavy -> gold skill right away")
+        _opening_heavy_then_gold_skill(zankou, settings)
+    elif settings.opening_zankou_heavy_only:
         _run_opening_heavy_axis(zankou, settings)
         if callable(log_info):
             log_info("combat opening zankou heavy axis done; gold skill not waited for")
     else:
-        dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
-            zankou, settings.zankou_hold_duration, last_sound_dodge_time(zankou)
-        )
-        if dodged:
-            # User 2026-11-07: a dodge in the opening heavy recovers as in the overlap and
-            # casts the counter (itself a gold E) once it lights.
-            _opening_dodge_counter(
-                zankou, settings, dodge_at, outcome, keep_first_for_dark_star=False
-            )
-        elif (
-            find_one := _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
-        ) is None:
-            if callable(log_info):
-                log_info(
-                    "combat opening zankou gold skill was not detected; "
-                    "returning to ordinary opening"
-                )
-        else:
-            _send_zankou_gold_skill_until_confirmed(
-                zankou,
-                find_one,
-                phase_deadline=zankou.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
-                action_name="zankou_opening_gold_skill",
-            )
+        _opening_heavy_then_gold_skill(zankou, settings)
 
     if dark_star_team:
         ring_target = _opening_ring_target(task, planner, zankou)
@@ -642,6 +633,79 @@ def run_zankou_opening_gold_skill(task) -> bool:
         send_switch_attack=False,
     )
     return get_current_char(raise_exception=False) is opening_target
+
+
+def _team_daffodill(zankou: "BaseChar") -> "BaseChar | None":
+    """The Daffodill template when she is the purple partner of the Blackbird team."""
+
+    from src.lw.blackbird_sub_dps import team_blackbird
+    from src.lw.daffodill_sub_dps import DaffodillSubDps
+
+    blackbird = team_blackbird(zankou)
+    purple = None if blackbird is None else blackbird.team_purple()
+    return purple if isinstance(purple, DaffodillSubDps) else None
+
+
+def _opening_heavy_then_gold_skill(zankou: "BaseChar", settings: CoordinatedAxisSettings):
+    """The gold E opening: a heavy brings the gold E, which is cast once it lights.
+
+    A sound dodge in the heavy recovers as in the overlap and casts the counter, itself a
+    gold E (user 2026-11-07).
+    """
+
+    log_info = getattr(getattr(zankou, "logger", None), "info", None)
+    dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
+        zankou, settings.zankou_hold_duration, last_sound_dodge_time(zankou)
+    )
+    if dodged:
+        _opening_dodge_counter(zankou, settings, dodge_at, outcome, keep_first_for_dark_star=False)
+        return
+    find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+    if find_one is None:
+        if callable(log_info):
+            log_info(
+                "combat opening zankou gold skill was not detected; returning to ordinary opening"
+            )
+        return
+    _send_zankou_gold_skill_until_confirmed(
+        zankou,
+        find_one,
+        phase_deadline=zankou.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
+        action_name="zankou_opening_gold_skill",
+    )
+
+
+def _opening_daffodill_turn(
+    task, planner, zankou: "BaseChar", daffodill: "BaseChar", switch_to_char, get_current_char
+) -> bool:
+    """Ring into Daffodill (Scorch, stored flame) for Q, E and R, then Zankou's gold E."""
+
+    log_info = getattr(getattr(task, "logger", None), "info", None)
+    if callable(log_info):
+        log_info(f"combat opening zankou ring into {daffodill} for her Q, E and R")
+    switch_to_char(
+        daffodill,
+        current_char=zankou,
+        has_intro=True,
+        log_prefix="lw opening zankou ring to daffodill",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is not daffodill:
+        return False
+    _consume_opening_intro(daffodill)
+    daffodill.perform_opening_turn()
+    switch_to_char(
+        zankou,
+        current_char=daffodill,
+        has_intro=_opening_switch_has_intro(planner, daffodill, zankou),
+        log_prefix="lw opening daffodill back to zankou",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is not zankou:
+        return False
+    _consume_opening_intro(zankou)
+    _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou))
+    return True
 
 
 def _run_opening_heavy_axis(zankou: "BaseChar", settings: CoordinatedAxisSettings) -> None:

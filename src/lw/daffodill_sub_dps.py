@@ -100,6 +100,18 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
 
         return self.plan(ultimate, skill, claims=claims, entry=entry)
 
+    def perform_opening_turn(self) -> None:
+        """User 2026-11-07: Zankou's gold E opening rings into her for Q, E and R first."""
+
+        self._arc_entry_start()
+        self.arc_tick()
+        if not self.lw_skills_disabled_for_test():
+            if self.ultimate_available() and self.click_ultimate():
+                self.arc_tick()
+            if self.skill_available():
+                self.click_skill()
+        self.arc_finish()
+
     def _execute_dark_star_relay(self, context=None):
         self.arc_finish()
         return perform_dark_star_relay(self)
