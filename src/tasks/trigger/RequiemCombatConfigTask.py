@@ -546,7 +546,8 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_OPENING_ZANKOU_STYLE: (
                     "开局切残虹后做什么: 黄E=重击引出黄色强化E并放出; 重击=打一轮合轴的重击+普攻(残虹长按普攻时长+残虹普攻时长), 闪避后照合轴重打, 不等黄E; "
                     "打完后的切人相同: 残虹环合满切紫色(安魂曲/达芙蒂尔), 黑羽队随后交给黯星轮; "
-                    "黄E且紫色是达芙蒂尔时: 残虹直接环合切达芙蒂尔放大/E/R, 再切回残虹重击放黄E(第一个黄E打倾陷)"
+                    "黄E且紫色是达芙蒂尔时: 残虹直接环合切达芙蒂尔放大/E/R, 再切黑羽开黯星"
+                    "(达芙环合不满则黑羽补E后反切达芙), 最后切残虹重击放黄E(第一个黄E打倾陷)"
                 ),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: (
                     "开=Boss和小怪战斗都插入开局残虹(黄E或重击); 关=仅屏幕顶部有Boss血条时插入"

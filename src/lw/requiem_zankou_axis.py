@@ -561,8 +561,8 @@ def run_zankou_opening_gold_skill(task) -> bool:
         daffodill = _team_daffodill(zankou)
     if daffodill is not None:
         # User 2026-11-07: with Daffodill the gold E opening rings straight into her for Q,
-        # E and R (no overlap turn first, for speed), then back to Zankou for the usual
-        # heavy -> gold E.
+        # E and R (no overlap turn first, for speed), then Blackbird for a Dark Star, then
+        # back to Zankou for the usual heavy -> gold E.
         if zankou_switched_at is not None:
             _attack_until(zankou, zankou_switched_at + OPENING_SWITCH_GAP)
         if _opening_ring_target(task, planner, zankou) is daffodill:
@@ -644,6 +644,12 @@ def run_zankou_opening_gold_skill(task) -> bool:
     return get_current_char(raise_exception=False) is opening_target
 
 
+def _team_blackbird(zankou: "BaseChar") -> "BaseChar | None":
+    from src.lw.blackbird_sub_dps import team_blackbird
+
+    return team_blackbird(zankou)
+
+
 def _team_daffodill(zankou: "BaseChar") -> "BaseChar | None":
     """The Daffodill template when she is the purple partner of the Blackbird team."""
 
@@ -697,7 +703,8 @@ def _opening_heavy_then_gold_skill(
 def _opening_daffodill_turn(
     task, planner, zankou: "BaseChar", daffodill: "BaseChar", switch_to_char, get_current_char
 ) -> bool:
-    """Ring into Daffodill (Scorch, stored flame) for Q, E and R, then Zankou's gold E."""
+    """Ring into Daffodill (Scorch, stored flame) for Q, E and R, Blackbird's Dark Star,
+    then Zankou's gold E."""
 
     log_info = getattr(getattr(task, "logger", None), "info", None)
     if callable(log_info):
@@ -713,16 +720,20 @@ def _opening_daffodill_turn(
         return False
     _consume_opening_intro(daffodill)
     daffodill.perform_opening_turn()
-    ring_full = _ring_full_in_a_few_frames(daffodill)
-    target_has_intro = getattr(planner, "lw_switch_target_has_intro", None)
-    has_intro = bool(callable(target_has_intro) and target_has_intro(daffodill, zankou, ring_full))
+    last = _opening_blackbird_dark_star(
+        task, planner, zankou, daffodill, switch_to_char, get_current_char
+    )
+    if last is None:
+        return False
+    ring_full = _ring_full_in_a_few_frames(last)
+    has_intro = _switch_target_has_intro(planner, last, zankou, ring_full)
     if callable(log_info):
-        log_info(f"combat opening daffodill ring full {ring_full}; back to zankou")
+        log_info(f"combat opening {last} ring full {ring_full}; back to zankou")
     switch_to_char(
         zankou,
-        current_char=daffodill,
+        current_char=last,
         has_intro=has_intro,
-        log_prefix="lw opening daffodill back to zankou",
+        log_prefix=f"lw opening {_opening_role(last, daffodill)} back to zankou",
         send_switch_attack=False,
     )
     if get_current_char(raise_exception=False) is not zankou:
@@ -732,6 +743,75 @@ def _opening_daffodill_turn(
     # unnoticed entry gets one more try.
     _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou), heavies=2)
     return True
+
+
+def _opening_blackbird_dark_star(
+    task, planner, zankou: "BaseChar", daffodill: "BaseChar", switch_to_char, get_current_char
+) -> "BaseChar | None":
+    """Daffodill -> Blackbird so a Dark Star covers the breaking gold E (user 2026-11-07:
+    that hit outdoes Zankou's ultimate, so the Dark Star goes to it).
+
+    Daffodill's full ring opens it on Blackbird's entry, which stays silent; otherwise
+    Blackbird fills her ring (normal E, unless already full) and rings straight back into
+    Daffodill. Returns who is on field for the switch to Zankou, None when a switch failed.
+    """
+
+    blackbird = _team_blackbird(zankou)
+    if blackbird is None or bool(getattr(blackbird, "is_dead", False)):
+        return daffodill
+    log_info = getattr(getattr(task, "logger", None), "info", None)
+    daffodill_full = _ring_full_in_a_few_frames(daffodill)
+    has_intro = _switch_target_has_intro(planner, daffodill, blackbird, daffodill_full)
+    if callable(log_info):
+        log_info(f"combat opening daffodill ring full {daffodill_full}; to blackbird")
+    switch_to_char(
+        blackbird,
+        current_char=daffodill,
+        has_intro=has_intro,
+        log_prefix="lw opening daffodill to blackbird",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is not blackbird:
+        return None
+    arrived = blackbird.now()
+    if has_intro:
+        _consume_opening_intro(blackbird)
+        _attack_until(blackbird, arrived + OPENING_SWITCH_GAP)
+        return blackbird
+
+    blackbird_full = _ring_full_in_a_few_frames(blackbird)
+    skills_disabled = getattr(blackbird, "lw_skills_disabled_for_test", None)
+    if not blackbird_full and not (callable(skills_disabled) and skills_disabled()):
+        if callable(log_info):
+            log_info("combat opening blackbird normal E fills her ring for the dark star")
+        blackbird.click_skill()
+        blackbird_full = _ring_full_in_a_few_frames(blackbird)
+    _attack_until(blackbird, arrived + OPENING_SWITCH_GAP)
+    back_intro = _switch_target_has_intro(planner, blackbird, daffodill, blackbird_full)
+    if callable(log_info):
+        log_info(f"combat opening blackbird ring full {blackbird_full}; back to daffodill")
+    switch_to_char(
+        daffodill,
+        current_char=blackbird,
+        has_intro=back_intro,
+        log_prefix="lw opening blackbird back to daffodill",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is not daffodill:
+        return None
+    arrived = daffodill.now()
+    _consume_opening_intro(daffodill)
+    _attack_until(daffodill, arrived + OPENING_SWITCH_GAP)
+    return daffodill
+
+
+def _switch_target_has_intro(planner, current: "BaseChar", target: "BaseChar", full) -> bool:
+    target_has_intro = getattr(planner, "lw_switch_target_has_intro", None)
+    return bool(callable(target_has_intro) and target_has_intro(current, target, full))
+
+
+def _opening_role(char: "BaseChar", daffodill: "BaseChar") -> str:
+    return "daffodill" if char is daffodill else "blackbird"
 
 
 def _attack_until(char: "BaseChar", until: float) -> None:

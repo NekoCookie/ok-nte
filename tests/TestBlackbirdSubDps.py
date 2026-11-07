@@ -1006,14 +1006,30 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertEqual([event for event in zankou.events if event[0] == "hold"], [("hold", 1.8)])
         self.assertFalse(any(event[0] == "gold_skill" for event in zankou.events))
 
-    def daffodill_opening(self, zankou_ring_full=True, gold_at=1.0, zankou_starts=False):
+    def daffodill_opening(
+        self,
+        zankou_ring_full=True,
+        gold_at=1.0,
+        zankou_starts=False,
+        daffodill_full=True,
+        blackbird_full=False,
+        with_blackbird=True,
+    ):
         config_task = make_config_task(
             **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True}
         )
-        daffodill = FakeCombatChar(config_task)
+        daffodill = FakeCombatChar(config_task, cycle_full=daffodill_full)
         daffodill.perform_opening_turn = mock.Mock(
             side_effect=lambda: daffodill.events.append(("daffodill_turn", daffodill.clock))
         )
+        blackbird = FakeCombatChar(config_task, cycle_full=blackbird_full)
+
+        def blackbird_skill():
+            blackbird.events.append(("skill", blackbird.clock))
+            blackbird._cycle_full = True  # her normal E fills her ring
+            return True
+
+        blackbird.click_skill = mock.Mock(side_effect=blackbird_skill)
         zankou = FakeCombatChar(
             config_task, gold_skill_times=(gold_at,), cycle_full=zankou_ring_full
         )
@@ -1021,37 +1037,104 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         sakiri = FakeCombatChar(config_task)
         current = zankou if zankou_starts else sakiri
         task = FakeOpeningTask(config_task, current, zankou, daffodill, reaction_target=daffodill)
-        task.chars = [sakiri, zankou, daffodill]
+        task.chars = [sakiri, zankou, daffodill, blackbird]
+        blackbird.task = task
+        blackbird.is_current_char = False
+        # Ring order red-purple-blue: Zankou-Daffodill and Daffodill-Blackbird only.
+        adjacent = {(zankou, daffodill), (daffodill, zankou), (daffodill, blackbird),
+                    (blackbird, daffodill)}
+        task.combat_planner.lw_switch_target_has_intro = mock.Mock(
+            side_effect=lambda current, target, full: bool(full) and (current, target) in adjacent
+        )
         patches = (
             mock.patch("src.lw.blackbird_sub_dps.round_step", return_value=Step.FLAME),
             mock.patch("src.lw.requiem_zankou_axis._team_daffodill", return_value=daffodill),
             mock.patch("src.lw.requiem_zankou_axis.coordinated_axis_partner", return_value=sakiri),
+            mock.patch(
+                "src.lw.requiem_zankou_axis._team_blackbird",
+                return_value=blackbird if with_blackbird else None,
+            ),
         )
-        with patches[0], patches[1], patches[2]:
+        with patches[0], patches[1], patches[2], patches[3]:
             self.assertTrue(run_zankou_opening_gold_skill(task))
-        return task, sakiri, zankou, daffodill
+        return task, sakiri, zankou, daffodill, blackbird
+
+    @staticmethod
+    def switch_path(task):
+        return [(switch[0], switch[1], switch[2], switch[3]) for switch in task.switches]
 
     def test_gold_opening_with_daffodill_casts_gold_e_after_her_q_e_r(self):
-        # User 2026-11-07: ring straight into Daffodill (Q, E, R), no overlap turn first,
-        # then back to Zankou for the usual heavy -> gold E. Just switched in, Zankou
-        # attacks out the 1s switch gap first.
-        task, sakiri, zankou, daffodill = self.daffodill_opening()
+        # User 2026-11-07: ring straight into Daffodill (Q, E, R), no overlap turn first;
+        # her full ring opens a Dark Star on Blackbird, who leaves after the silent entry;
+        # then Zankou's usual heavy -> gold E. Just switched in, Zankou attacks out the 1s
+        # switch gap first.
+        task, sakiri, zankou, daffodill, blackbird = self.daffodill_opening()
 
         self.assertEqual(
-            [(switch[0], switch[1], switch[3]) for switch in task.switches],
+            self.switch_path(task),
             [
-                (sakiri, zankou, "lw opening zankou gold skill"),
-                (zankou, daffodill, "lw opening zankou ring to daffodill"),
-                (daffodill, zankou, "lw opening daffodill back to zankou"),
+                (sakiri, zankou, False, "lw opening zankou gold skill"),
+                (zankou, daffodill, True, "lw opening zankou ring to daffodill"),
+                (daffodill, blackbird, True, "lw opening daffodill to blackbird"),
+                (blackbird, zankou, False, "lw opening blackbird back to zankou"),
             ],
         )
-        self.assertTrue(task.switches[1][2])  # the ring entry into her
         daffodill.perform_opening_turn.assert_called_once_with()
+        blackbird.click_skill.assert_not_called()
+        self.assertIn("intro_freeze", [event[0] for event in blackbird.events])
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
         taps = kinds.count("tap")  # the 1s switch gap at 0.1s per normal
         self.assertGreaterEqual(taps, 10)
         self.assertEqual(kinds, ["tap"] * taps + ["hold", "gold_skill"])
         self.assertIs(task.get_current_char(), zankou)
+
+    def test_daffodill_without_a_full_ring_gets_the_dark_star_back_from_blackbird(self):
+        # User 2026-11-07: no ring into Blackbird, so her entry is not silent; her normal E
+        # fills her ring at once and she rings straight back into Daffodill for the Dark Star
+        # (after the game's 1s switch gap, attacking), then Zankou's gold E.
+        task, sakiri, zankou, daffodill, blackbird = self.daffodill_opening(daffodill_full=False)
+
+        self.assertEqual(
+            self.switch_path(task),
+            [
+                (sakiri, zankou, False, "lw opening zankou gold skill"),
+                (zankou, daffodill, True, "lw opening zankou ring to daffodill"),
+                (daffodill, blackbird, False, "lw opening daffodill to blackbird"),
+                (blackbird, daffodill, True, "lw opening blackbird back to daffodill"),
+                (daffodill, zankou, False, "lw opening daffodill back to zankou"),
+            ],
+        )
+        blackbird.click_skill.assert_called_once_with()
+        self.assertNotIn("intro_freeze", [event[0] for event in blackbird.events])
+        blackbird_taps = [event for event in blackbird.events if event[0] == "tap"]
+        self.assertTrue(blackbird_taps)
+        self.assertGreaterEqual(blackbird.clock, 1.0 - 1e-9)
+        self.assertEqual([event[0] for event in daffodill.events].count("intro_freeze"), 2)
+        self.assertEqual(
+            [event[0] for event in zankou.events if event[0] in {"hold", "gold_skill"}],
+            ["hold", "gold_skill"],
+        )
+
+    def test_blackbird_with_a_full_ring_rings_back_without_her_e(self):
+        task, _sakiri, _zankou, daffodill, blackbird = self.daffodill_opening(
+            daffodill_full=False, blackbird_full=True
+        )
+
+        blackbird.click_skill.assert_not_called()
+        self.assertEqual(
+            self.switch_path(task)[3],
+            (blackbird, daffodill, True, "lw opening blackbird back to daffodill"),
+        )
+
+    def test_no_blackbird_switches_daffodill_straight_back_to_zankou(self):
+        task, _sakiri, zankou, daffodill, _blackbird = self.daffodill_opening(
+            with_blackbird=False
+        )
+
+        self.assertEqual(
+            self.switch_path(task)[2],
+            (daffodill, zankou, True, "lw opening daffodill back to zankou"),
+        )
 
     def test_daffodill_ring_is_read_over_a_few_frames_before_the_switch_back(self):
         # Live 00:57:24: one frame after her Q/E/R read her ring as not full.
@@ -1068,7 +1151,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertFalse(_ring_full_in_a_few_frames(char))
 
     def test_zankou_on_field_at_the_start_rings_into_daffodill_at_once(self):
-        task, _sakiri, zankou, daffodill = self.daffodill_opening(zankou_starts=True)
+        task, _sakiri, zankou, daffodill, _blackbird = self.daffodill_opening(zankou_starts=True)
 
         self.assertEqual(task.switches[0][:2], (zankou, daffodill))
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
@@ -1076,7 +1159,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
 
     def test_breaking_gold_e_gets_a_second_heavy_when_the_first_brought_none(self):
         # Live 00:57:24: an entry the program missed ate the heavy and no gold E came.
-        _task, _sakiri, zankou, _daffodill = self.daffodill_opening(gold_at=3.5)
+        _task, _sakiri, zankou, _daffodill, _blackbird = self.daffodill_opening(gold_at=3.5)
 
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
         taps = kinds.count("tap")  # the 1s switch gap at 0.1s per normal
@@ -1084,7 +1167,9 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertEqual(kinds, ["tap"] * taps + ["hold", "hold", "gold_skill"])
 
     def test_gold_opening_without_a_ring_into_daffodill_casts_gold_e_at_once(self):
-        task, _sakiri, zankou, daffodill = self.daffodill_opening(zankou_ring_full=False)
+        task, _sakiri, zankou, daffodill, _blackbird = self.daffodill_opening(
+            zankou_ring_full=False
+        )
 
         daffodill.perform_opening_turn.assert_not_called()
         self.assertEqual(len(task.switches), 1)
