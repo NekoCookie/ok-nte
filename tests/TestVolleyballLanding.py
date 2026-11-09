@@ -143,6 +143,8 @@ class TestVolleyballLanding(unittest.TestCase):
         task._lw_landing_far = False
         task._lw_landing_checked_at = -1.0
         task._lw_landing_marker_visible = False
+        task._lw_landing_rally_at = None
+        task._lw_landing_rally = None
         return task
 
     def allowed(self, task, now, frame):
@@ -275,6 +277,38 @@ class TestVolleyballLanding(unittest.TestCase):
         self.assertIsNotNone(validate_landing_config(CONF_TEAMMATE_REACH, 0.2))
         self.assertIsNone(validate_landing_config("其他", "abc"))
 
+
+
+class TestLandingDiagnostics(unittest.TestCase):
+    def make_task(self):
+        task = Mock()
+        task.CONF_LANDING_YIELD = "落点靠近队友时不接球"
+        task.config = {}
+        task._lw_volleyball_recorder = None
+        task._lw_landing_far = False
+        task._lw_landing_checked_at = -1.0
+        task._lw_landing_marker_visible = False
+        task._lw_landing_rally_at = None
+        task._lw_landing_rally = None
+        return task
+
+    def test_each_rally_logs_what_was_found_and_snapshots_missing_rings(self):
+        task = self.make_task()
+        task.frame = np.zeros((1440, 2560, 3), np.uint8)  # neither ring nor marker
+        labels = []
+        with patch("src.lw.volleyball_landing.save_landing_snapshot",
+                   side_effect=lambda t, r, label: labels.append(label) or ""):
+            for now in (10.0, 10.2, 10.4, 11.0, 11.9, 12.8):
+                with patch("src.lw.volleyball_landing.time.monotonic", return_value=now):
+                    lw_rally_keys_allowed(task)
+            # A new rally after a gap flushes the summary of the last one.
+            with patch("src.lw.volleyball_landing.time.monotonic", return_value=20.0):
+                lw_rally_keys_allowed(task)
+        summaries = [c.args[0] for c in task.log_info.call_args_list if "rally summary" in c.args[0]]
+        self.assertEqual(len(summaries), 1)
+        self.assertIn("checks 6, ring 0, marker 0", summaries[0])
+        # At most 3 per rally, 0.8s apart: 10.0, 11.0, 11.9; then the new rally's first.
+        self.assertEqual(labels, ["diag_noring"] * 4)
 
 if __name__ == "__main__":
     unittest.main()

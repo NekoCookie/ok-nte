@@ -329,6 +329,61 @@ def save_landing_snapshot(task, reading, label) -> str:
     return f" [{name}]"
 
 
+# Diagnostics (user 2026-11-09: six opening rallies of 23:24 raced 薄荷 without a single
+# landing reading, and nothing said whether the ring or the marker was missing).
+LANDING_RALLY_GAP_SECONDS = 1.5  # no rally-key turn for this long: the rally is over
+LANDING_DIAG_SNAPSHOTS_PER_RALLY = 3
+LANDING_DIAG_SNAPSHOT_SPACING = 0.8
+LANDING_RALLY_COUNTERS = ("checks", "ring", "marker", "both", "feet", "decided", "overlap", "yields")
+
+
+def _flush_landing_rally(task) -> None:
+    rally = getattr(task, "_lw_landing_rally", None)
+    task._lw_landing_rally = None
+    if not rally or not rally["checks"]:
+        return
+    counts = ", ".join(f"{name} {rally[name]}" for name in LANDING_RALLY_COUNTERS)
+    task.log_info(f"volleyball landing rally summary: {counts}")
+    record_volleyball_frame(
+        task, "landing_rally", **{name: rally[name] for name in LANDING_RALLY_COUNTERS}
+    )
+
+
+def _note_landing_reading(task, reading: LandingReading, now: float, far: bool) -> None:
+    last = getattr(task, "_lw_landing_rally_at", None)
+    task._lw_landing_rally_at = now
+    if last is None or now - last >= LANDING_RALLY_GAP_SECONDS:
+        _flush_landing_rally(task)
+    rally = getattr(task, "_lw_landing_rally", None)
+    if rally is None:
+        rally = dict.fromkeys(LANDING_RALLY_COUNTERS, 0)
+        rally["snapshot_at"] = None
+        task._lw_landing_rally = rally
+    rally["checks"] += 1
+    rally["ring"] += reading.ring is not None
+    rally["marker"] += reading.marker is not None
+    rally["both"] += reading.distance_radii is not None
+    rally["feet"] += reading.teammate is not None
+    rally["decided"] += reading.decided
+    rally["overlap"] += reading.teammate_radii is not None and not reading.decided
+    rally["yields"] += far
+    if reading.decided or rally.get("snapshots", 0) >= LANDING_DIAG_SNAPSHOTS_PER_RALLY:
+        return
+    if rally["snapshot_at"] is not None and now - rally["snapshot_at"] < LANDING_DIAG_SNAPSHOT_SPACING:
+        return
+    if reading.ring is None:
+        label = "noring"
+    elif reading.marker is None:
+        return  # the ball is usually just on the other side; nothing to learn
+    elif reading.teammate is None:
+        label = "nofeet"
+    else:
+        label = "overlap"
+    rally["snapshot_at"] = now
+    rally["snapshots"] = rally.get("snapshots", 0) + 1
+    save_landing_snapshot(task, reading, f"diag_{label}")
+
+
 def lw_rally_keys_allowed(task) -> bool:
     """False while the current ball is left to the teammate."""
     if not task.config.get(getattr(task, "CONF_LANDING_YIELD", ""), True):
@@ -357,6 +412,7 @@ def lw_rally_keys_allowed(task) -> bool:
             + save_landing_snapshot(task, reading, "seen")
         )
     task._lw_landing_marker_visible = visible
+    _note_landing_reading(task, reading, now, far)
     if far != held:
         task._lw_landing_far = far
         snapshot = save_landing_snapshot(task, reading, "yield" if far else "resume")
