@@ -245,11 +245,13 @@ class VolleyballWeeklyMixin:
         reward = [weekly_text(b) for b in self.lw_weekly_ocr(self.WEEKLY_REWARD_ROI)]
         joined = "".join(reward)
         if sum(label in joined for label in self.WEEKLY_REWARD_LABELS) >= 2:
-            # Any click moves on (to the court result page that offers "离开").
+            # The champion page moves on with any click (to the court result page that
+            # offers "离开"); the elimination page is closed with its top-right X, which
+            # sits where the promotion banner's X does (user 2026-11-10 screenshot).
+            champion = "获得冠军" in joined
+            roi = self.WEEKLY_TAP_ROI if champion else self.WEEKLY_CLOSE_ROI
             return WeeklyScreen(
-                WeeklyPage.COMPLETE,
-                button=self.box_of_screen(*self.WEEKLY_TAP_ROI),
-                champion="获得冠军" in joined,
+                WeeklyPage.COMPLETE, button=self.box_of_screen(*roi), champion=champion
             )
         actions = self.lw_weekly_ocr(self.WEEKLY_ACTIONS_ROI)
         if button := next((b for b in actions if weekly_text(b) == "继续比赛"), None):

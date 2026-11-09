@@ -564,6 +564,9 @@ class TestVolleyballWeekly(unittest.TestCase):
                 screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
                 self.assertEqual(screen.page, WeeklyPage.COMPLETE)
                 self.assertFalse(screen.champion)
+                self.assertEqual(
+                    screen.button, self.task.box_of_screen(*self.task.WEEKLY_CLOSE_ROI)
+                )
         # Only one label read (e.g. the title and points) is not enough.
         self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
             Box(970, 460, 430, 130, name="止步四强"), Box(640, 840, 200, 50, name="世界积分:")
