@@ -564,6 +564,9 @@ def run_zankou_opening_gold_skill(task) -> bool:
         # E and R (no overlap turn first, for speed), then Blackbird for a Dark Star, then
         # back to Zankou for the usual heavy -> gold E.
         if zankou_switched_at is not None:
+            # User 2026-11-09: just switched in, Zankou plays one overlap turn instead of
+            # bare normals while the game's switch gap runs out; on field he rings at once.
+            _run_opening_heavy_axis(zankou, settings)
             _attack_until(zankou, zankou_switched_at + OPENING_SWITCH_GAP)
         if _opening_ring_target(task, planner, zankou) is daffodill:
             return _opening_daffodill_turn(

@@ -1066,8 +1066,8 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
     def test_gold_opening_with_daffodill_casts_gold_e_after_her_q_e_r(self):
         # User 2026-11-07: ring straight into Daffodill (Q, E, R), no overlap turn first;
         # her full ring opens a Dark Star on Blackbird, who leaves after the silent entry;
-        # then Zankou's usual heavy -> gold E. Just switched in, Zankou attacks out the 1s
-        # switch gap first.
+        # then Zankou's usual heavy -> gold E. User 2026-11-09: just switched in, Zankou
+        # plays one overlap turn (hold + normals) first, which also covers the 1s switch gap.
         task, sakiri, zankou, daffodill, blackbird = self.daffodill_opening()
 
         self.assertEqual(
@@ -1083,9 +1083,9 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         blackbird.click_skill.assert_not_called()
         self.assertIn("intro_freeze", [event[0] for event in blackbird.events])
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
-        taps = kinds.count("tap")  # the 1s switch gap at 0.1s per normal
-        self.assertGreaterEqual(taps, 10)
-        self.assertEqual(kinds, ["tap"] * taps + ["hold", "gold_skill"])
+        taps = kinds.count("tap")  # the overlap's normals, then any left of the 1s gap
+        self.assertGreaterEqual(taps, 5)
+        self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "gold_skill"])
         self.assertIs(task.get_current_char(), zankou)
 
     def test_daffodill_without_a_full_ring_gets_the_dark_star_back_from_blackbird(self):
@@ -1110,9 +1110,10 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertTrue(blackbird_taps)
         self.assertGreaterEqual(blackbird.clock, 1.0 - 1e-9)
         self.assertEqual([event[0] for event in daffodill.events].count("intro_freeze"), 2)
+        # The switched-in overlap's hold, then the heavy that brings the gold E.
         self.assertEqual(
             [event[0] for event in zankou.events if event[0] in {"hold", "gold_skill"}],
-            ["hold", "gold_skill"],
+            ["hold", "hold", "gold_skill"],
         )
 
     def test_blackbird_with_a_full_ring_rings_back_without_her_e(self):
@@ -1159,12 +1160,12 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
 
     def test_breaking_gold_e_gets_a_second_heavy_when_the_first_brought_none(self):
         # Live 00:57:24: an entry the program missed ate the heavy and no gold E came.
-        _task, _sakiri, zankou, _daffodill, _blackbird = self.daffodill_opening(gold_at=3.5)
+        _task, _sakiri, zankou, _daffodill, _blackbird = self.daffodill_opening(gold_at=5.0)
 
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
-        taps = kinds.count("tap")  # the 1s switch gap at 0.1s per normal
-        self.assertGreaterEqual(taps, 10)
-        self.assertEqual(kinds, ["tap"] * taps + ["hold", "hold", "gold_skill"])
+        taps = kinds.count("tap")  # the switched-in overlap turn
+        self.assertGreaterEqual(taps, 5)
+        self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "hold", "gold_skill"])
 
     def test_gold_opening_without_a_ring_into_daffodill_casts_gold_e_at_once(self):
         task, _sakiri, zankou, daffodill, _blackbird = self.daffodill_opening(
@@ -1174,9 +1175,9 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         daffodill.perform_opening_turn.assert_not_called()
         self.assertEqual(len(task.switches), 1)
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
-        taps = kinds.count("tap")  # the 1s switch gap at 0.1s per normal
-        self.assertGreaterEqual(taps, 10)
-        self.assertEqual(kinds, ["tap"] * taps + ["hold", "gold_skill"])
+        taps = kinds.count("tap")  # the switched-in overlap turn
+        self.assertGreaterEqual(taps, 5)
+        self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "gold_skill"])
 
     def test_axis_keeps_the_first_gold_skill(self):
         config_task = make_config_task(
