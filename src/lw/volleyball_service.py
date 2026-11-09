@@ -20,6 +20,42 @@ SERVICE_TOSS_MOTION_THRESHOLD = 15.0
 SERVICE_TOSS_MOTION_FRAMES = 2
 SERVICE_TOSS_DEADLINE_SECONDS = 1.5
 SERVICE_TOSS_MAX_RETRIES = 2
+# K used to wait for the first recognition turn past its due time, landing 0-50ms late
+# (2277 logged serves: 2.500-2.562s for a 2.5s delay; monotonic only ticks every 15.6ms on
+# Windows). A turn this close to the due time sleeps the rest on the perf counter instead.
+SERVICE_K_LOOKAHEAD_SECONDS = 0.15
+SERVICE_K_CLOCK_SLACK_SECONDS = 0.05
+
+
+def lw_note_service_j(task) -> None:
+    """Anchor the service K on a precise clock right after J is sent."""
+    task._lw_service_j_perf = time.perf_counter()
+
+
+def lw_service_k_ready(task, now: float) -> bool:
+    """Whether K goes now; within the lookahead the remaining wait is slept precisely."""
+    due = getattr(task, "_service_k_due_at", None)
+    if due is None:
+        return False
+    remaining = due - now
+    if remaining <= 0:
+        return True
+    if remaining > SERVICE_K_LOOKAHEAD_SECONDS:
+        return False
+    j_perf = getattr(task, "_lw_service_j_perf", None)
+    if j_perf is None:
+        return False
+    fine = j_perf + (due - task._service_j_sent_at) - time.perf_counter()
+    if fine > SERVICE_K_LOOKAHEAD_SECONDS + SERVICE_K_CLOCK_SLACK_SECONDS:
+        return False  # the two clocks disagree; the coarse due time decides on a later turn
+    if fine > 0:
+        time.sleep(fine)
+    return True
+
+
+def lw_service_k_elapsed(task) -> float | None:
+    j_perf = getattr(task, "_lw_service_j_perf", None)
+    return None if j_perf is None else time.perf_counter() - j_perf
 
 
 def service_toss_image(frame) -> np.ndarray | None:
@@ -76,6 +112,7 @@ def lw_check_service_toss(task, now: float) -> bool:
     sent = task.send_key("j")
     if sent:
         task._service_j_sent_at = time.monotonic()
+        lw_note_service_j(task)
         task._service_k_due_at = task._service_j_sent_at + task.get_serve_delay()
         task.log_info(
             f"volleyball input: service J retry {task._lw_toss_retries}; "

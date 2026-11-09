@@ -7,6 +7,9 @@ from src.lw.volleyball_service import (
     SERVICE_TOSS_DEADLINE_SECONDS,
     SERVICE_TOSS_MAX_RETRIES,
     lw_check_service_toss,
+    lw_note_service_j,
+    lw_service_k_elapsed,
+    lw_service_k_ready,
 )
 
 RNG = np.random.default_rng(7)
@@ -88,6 +91,75 @@ class TestVolleyballServiceToss(unittest.TestCase):
         self.run_frames(10.0, 11.5, lambda now: STILL)
         self.assertEqual(self.task._service_k_due_at, 12.5)
         self.task.log_warning.assert_called_once()
+
+
+class TestServiceKTiming(unittest.TestCase):
+    """User 2026-11-09: K waited for the first recognition turn past 2.5s and landed
+    2.500-2.562s after J; it now sleeps the last stretch on the perf counter."""
+
+    def setUp(self):
+        self.task = TossTask()  # J at monotonic 10.0, K due 12.5
+        self.perf = [100.0]
+        patches = (
+            patch("src.lw.volleyball_service.time.perf_counter", side_effect=lambda: self.perf[0]),
+            patch("src.lw.volleyball_service.time.sleep", side_effect=self.sleep),
+        )
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.slept = []
+        lw_note_service_j(self.task)  # J at perf 100.0
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.perf[0] += seconds
+
+    def test_a_turn_well_before_the_due_time_waits(self):
+        self.perf[0] = 102.2
+        self.assertFalse(lw_service_k_ready(self.task, 12.2))
+        self.assertEqual(self.slept, [])
+
+    def test_a_turn_within_the_lookahead_sleeps_to_the_exact_due_time(self):
+        self.perf[0] = 102.41
+        self.assertTrue(lw_service_k_ready(self.task, 12.41))
+        self.assertAlmostEqual(self.slept[0], 0.09)
+        self.assertAlmostEqual(lw_service_k_elapsed(self.task), 2.5)
+
+    def test_a_turn_past_the_due_time_sends_at_once(self):
+        self.perf[0] = 102.53
+        self.assertTrue(lw_service_k_ready(self.task, 12.53))
+        self.assertEqual(self.slept, [])
+
+    def test_disagreeing_clocks_leave_it_to_the_coarse_due_time(self):
+        self.perf[0] = 101.0  # the perf counter says 1.5s are left
+        self.assertFalse(lw_service_k_ready(self.task, 12.45))
+        self.assertTrue(lw_service_k_ready(self.task, 12.5))
+        self.assertEqual(self.slept, [])
+
+    def test_no_pending_k_or_no_precise_anchor(self):
+        self.task._service_k_due_at = None
+        self.assertFalse(lw_service_k_ready(self.task, 13.0))
+        self.task._service_k_due_at = 12.5
+        del self.task._lw_service_j_perf
+        self.assertFalse(lw_service_k_ready(self.task, 12.45))
+        self.assertTrue(lw_service_k_ready(self.task, 12.5))
+        self.assertIsNone(lw_service_k_elapsed(self.task))
+
+    def test_a_retried_j_moves_the_precise_anchor(self):
+        task = self.task
+        with patch("src.lw.volleyball_service.time.monotonic", return_value=11.6):
+            task._lw_toss_phase = task._service_phase_started_at
+            task._lw_toss_retries = 0
+            task._lw_toss_j_at = task._service_j_sent_at
+            task._lw_toss_ref = np.zeros((84, 128), np.float32)
+            task._lw_toss_hits = 0
+            task._lw_toss_seen = False
+            task._lw_toss_last_frame = None
+            task.frame = np.zeros((144, 256, 3), np.uint8)
+            self.perf[0] = 101.6
+            self.assertTrue(lw_check_service_toss(task, 11.6))
+        self.assertEqual(task._service_k_due_at, 14.1)
+        self.assertEqual(task._lw_service_j_perf, 101.6)
 
 
 if __name__ == "__main__":

@@ -19,8 +19,17 @@ from src.lw.volleyball_landing import (  # [lw]
     lw_rally_keys_allowed,
     validate_landing_config,
 )
-from src.lw.volleyball_service import lw_check_service_toss  # [lw]
-from src.lw.volleyball_weekly import VolleyballWeeklyMixin, volleyball_mode  # [lw]
+from src.lw.volleyball_service import (  # [lw]
+    lw_check_service_toss,
+    lw_note_service_j,
+    lw_service_k_elapsed,
+    lw_service_k_ready,
+)
+from src.lw.volleyball_weekly import (  # [lw]
+    VolleyballWeeklyMixin,
+    lw_skip_weekly_pause,
+    volleyball_mode,
+)
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.trigger.SkipDialogTask import SkipDialogTask
@@ -272,8 +281,10 @@ class VolleyballTask(
         switch_key = False
         key = "j"
         match_started = False
+        self._lw_weekly_loop_at = None  # [lw] Pause gaps are measured within this loop only.
         while True:
             now = time.monotonic()
+            lw_skip_weekly_pause(self, now)  # [lw] A pause must not count toward page timeouts.
             match_state = self.get_match_state()
             record_volleyball_frame(self)  # [lw]
             if match_state is None:
@@ -402,6 +413,7 @@ class VolleyballTask(
         serve_delay = self.get_serve_delay()
         sent = self.send_key("j")
         self._service_j_sent_at = time.monotonic()
+        lw_note_service_j(self)  # [lw] K is timed on the perf counter.
         if sent:
             self._service_k_due_at = self._service_j_sent_at + serve_delay
             self.log_info(
@@ -444,15 +456,21 @@ class VolleyballTask(
         return self.handle_service_release(now)
 
     def advance_service_phase(self, now):
-        if self._service_k_due_at is not None and now >= self._service_k_due_at:
+        # [lw] Within one turn of the due time K sleeps the rest instead of landing a turn late.
+        if self._service_k_due_at is not None and lw_service_k_ready(self, now):
             self._service_k_due_at = None
             sent = self.send_key("k")
+            precise = lw_service_k_elapsed(self)  # [lw]
             elapsed = now - self._service_j_sent_at
             if sent:
                 self.log_info(f"volleyball input: service K; {elapsed:.3f}s after service J")
+                if precise is not None:  # [lw]
+                    self.log_info(f"service K timing: {precise:.4f}s after J (perf counter)")
             else:
                 self.log_warning("volleyball input rejected: service K")
-            record_volleyball_frame(self, "service_k", sent=bool(sent), elapsed=elapsed)  # [lw]
+            record_volleyball_frame(  # [lw]
+                self, "service_k", sent=bool(sent), elapsed=elapsed, precise_elapsed=precise
+            )
         return True
 
     def get_serve_delay(self):
