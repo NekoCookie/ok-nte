@@ -11,6 +11,7 @@ from src.lw.volleyball_ext import (
     VolleyballSpikeExtMixin,
     analyze_volleyball_spike_cue,
     spike_cue_present,
+    spike_cue_steady,
 )
 from src.tasks.VolleyballTask import VolleyballTask
 
@@ -53,6 +54,111 @@ class SpikeTimingHarness(VolleyballSpikeExtMixin):
     def run_spike(self):
         with patch("src.lw.volleyball_ext.time.monotonic", side_effect=lambda: self.now):
             self.lw_handle_spike_cue()
+
+
+CUE_BLUE = (177, 165, 85)
+
+
+def held_cue_image(h=106, w=148):
+    """The cue after its entry burst: blue over 5 of the 9 grid cells."""
+    image = np.zeros((h, w, 3), dtype=np.uint8)
+    for gx, gy in ((1, 0), (0, 1), (1, 1), (2, 1), (1, 2)):
+        image[gy * h // 3:(gy + 1) * h // 3, gx * w // 3:(gx + 1) * w // 3] = CUE_BLUE
+    return image
+
+
+class SpikeEntryHarness(VolleyballSpikeExtMixin):
+    """Runs the real lw_is_spike_cue on a painted frame."""
+
+    W, H = 1600, 900
+
+    def __init__(self):
+        super().__init__()
+        self.log_info = Mock()
+        self.frame = np.zeros((self.H, self.W, 3), dtype=np.uint8)
+
+    def box_of_screen(self, x, y, to_x, to_y, name=None):
+        return Box(
+            round(x * self.W), round(y * self.H),
+            to_x=round(to_x * self.W), to_y=round(to_y * self.H), name=name,
+        )
+
+    def calculate_color_percentage(self, color, box):
+        return 0.1  # the permanent HUD glyphs are visible
+
+    def draw_boxes(self, *args, **kwargs):
+        pass
+
+    def show(self, cue):
+        """``cue`` paints the crop at the cue box's own size (resizing moves grid cells)."""
+        self.frame[:] = 0
+        if cue is not None:
+            box = self.box_of_screen(*self.SPIKE_CUE_ROI)
+            self.frame[box.y:box.y + box.height, box.x:box.x + box.width] = cue(
+                box.height, box.width
+            )
+
+    def observe(self, cue):
+        self.show(cue)
+        return self.lw_observe_spike_phase(True, now=0.0)
+
+
+class TestSpikeEntryWithoutTheBurst(unittest.TestCase):
+    """Live 2026-11-09 22:34:50 and 22:35:21: a loop turn missed the cue's ~0.1s entry burst
+    (6-7 cells) and saw only the held 5-cell cue, so the spike was never sent."""
+
+    def setUp(self):
+        self.held = held_cue_image
+
+        def burst(h=106, w=148):
+            image = np.zeros((h, w, 3), dtype=np.uint8)
+            cv2.ellipse(image, (w * 78 // 148, h * 62 // 106), (w * 43 // 148, h * 36 // 106),
+                        0, 0, 360, CUE_BLUE, -1)
+            return image
+
+        self.burst = burst
+        self.task = SpikeEntryHarness()
+
+    def test_the_held_cue_is_not_active_but_steady(self):
+        held = analyze_volleyball_spike_cue(self.held())
+        self.assertTrue(analyze_volleyball_spike_cue(self.burst()).active)
+        self.assertFalse(held.active)
+        self.assertEqual(held.active_cell_count, 5)
+        self.assertTrue(spike_cue_steady(held))
+
+    def test_court_lines_over_five_cells_are_not_a_held_cue(self):
+        lines = np.zeros_like(self.held())
+        lines[50:54, :] = CUE_BLUE
+        lines[:, 70:74] = CUE_BLUE
+        metrics = analyze_volleyball_spike_cue(lines)
+        self.assertEqual(metrics.active_cell_count, 5)
+        self.assertFalse(spike_cue_steady(metrics))
+
+    def test_a_held_cue_alone_confirms_after_three_frames(self):
+        task = self.task
+        self.assertEqual(task.observe(self.held), task.LW_SPIKE_CANDIDATE)
+        self.assertEqual(task.observe(self.held), task.LW_SPIKE_CANDIDATE)
+        self.assertEqual(task.observe(self.held), task.LW_SPIKE_CONFIRMED)
+
+    def test_a_burst_frame_then_the_held_cue_needs_three_frames(self):
+        task = self.task
+        self.assertEqual(task.observe(self.burst), task.LW_SPIKE_CANDIDATE)
+        self.assertEqual(task.observe(self.held), task.LW_SPIKE_CANDIDATE)
+        self.assertEqual(task.observe(self.held), task.LW_SPIKE_CONFIRMED)
+
+    def test_two_burst_frames_still_confirm_at_once(self):
+        task = self.task
+        self.assertEqual(task.observe(self.burst), task.LW_SPIKE_CANDIDATE)
+        self.assertEqual(task.observe(self.burst), task.LW_SPIKE_CONFIRMED)
+
+    def test_two_held_frames_then_nothing_do_not_spike(self):
+        task = self.task
+        task.observe(self.held)
+        task.observe(self.held)
+        self.assertIsNone(task.observe(None))
+        # A fresh burst afterwards is judged on its own frames.
+        self.assertEqual(task.observe(self.burst), task.LW_SPIKE_CANDIDATE)
+        self.assertEqual(task.observe(self.burst), task.LW_SPIKE_CONFIRMED)
 
 
 class TestVolleyballRecovery(unittest.TestCase):

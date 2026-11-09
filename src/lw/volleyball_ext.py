@@ -66,6 +66,30 @@ def spike_cue_present(metrics: VolleyballSpikeCueMetrics) -> bool:
     )
 
 
+# The cue enters with a ~0.1s burst over 6-7 grid cells, then holds 5 cells (color 0.11-0.16,
+# core 0.30-0.45) until it fades. A loop turn that misses the burst (live 2026-11-09 22:34:50,
+# 22:35:21 and 11-02) saw only the held cue and never spiked. Over 27738 recorded frames this
+# held shape, kept for SPIKE_CUE_STEADY_CONFIRM_FRAMES turns, matched only real cues.
+SPIKE_CUE_STEADY_COLOR = 0.09
+SPIKE_CUE_STEADY_CORE = 0.25
+SPIKE_CUE_STEADY_CELLS = 5
+
+
+def spike_cue_steady(metrics: VolleyballSpikeCueMetrics) -> bool:
+    """The held 5-cell cue after its entry burst; needs more frames than ``active``."""
+    return (
+        metrics.color_ratio >= SPIKE_CUE_STEADY_COLOR
+        and metrics.core_ratio >= SPIKE_CUE_STEADY_CORE
+        and metrics.active_cell_count >= SPIKE_CUE_STEADY_CELLS
+        and metrics.row_coverage >= 0.20
+        and metrics.column_coverage >= 0.20
+        and metrics.component_area_ratio >= 0.02
+        and metrics.component_width_ratio >= 0.12
+        and metrics.component_height_ratio >= 0.10
+        and metrics.component_fill_ratio >= 0.12
+    )
+
+
 def analyze_volleyball_spike_cue(image: np.ndarray | None) -> VolleyballSpikeCueMetrics:
     """Detect the pale-blue spike cue while rejecting thin court lines."""
     empty = VolleyballSpikeCueMetrics(
@@ -171,6 +195,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
     SPIKE_JUMP_ACTION_ROI = (0.975, 0.717, 0.993, 0.743)
     SPIKE_JUMP_ACTION_WHITE_THRESHOLD = 0.04
     SPIKE_CUE_CONFIRM_FRAMES = 2
+    SPIKE_CUE_STEADY_CONFIRM_FRAMES = 3  # a run with any held-only frame (no entry burst)
     SPIKE_CLEAR_CONFIRM_SECONDS = 0.08
     SPIKE_CLEAR_TIMEOUT_SECONDS = 1.0
     SPIKE_DELAY_AFTER_CLEAR_SECONDS = 0.6
@@ -206,7 +231,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         box.confidence = metrics.color_ratio
         self.draw_boxes(box.name, box)
         record_volleyball_frame(self)
-        return self._lw_spike_cue_readable and metrics.active
+        return self._lw_spike_cue_readable and (metrics.active or spike_cue_steady(metrics))
 
     def lw_is_spike_jump_action_active(self) -> bool:
         from src import text_white_color
@@ -229,22 +254,35 @@ class VolleyballSpikeExtMixin(_TaskProxy):
             return self.LW_SPIKE_CONFIRMED
         if not rally_active:
             self._lw_spike_candidate_frames = 0
+            self._lw_spike_candidate_held = False
             return None
 
         if not self.lw_is_spike_cue():
             if self._lw_spike_candidate_frames:
                 self.log_info("spike cue candidate cleared before confirmation")
             self._lw_spike_candidate_frames = 0
+            self._lw_spike_candidate_held = False
             return None
 
         self._lw_spike_candidate_frames += 1
-        record_volleyball_frame(self, "spike_candidate", frames=self._lw_spike_candidate_frames)
         metrics = self._lw_spike_cue_metrics
-        if self._lw_spike_candidate_frames < self.SPIKE_CUE_CONFIRM_FRAMES:
+        if not metrics.active:
+            self._lw_spike_candidate_held = True
+        needed = (
+            self.SPIKE_CUE_STEADY_CONFIRM_FRAMES
+            if getattr(self, "_lw_spike_candidate_held", False)
+            else self.SPIKE_CUE_CONFIRM_FRAMES
+        )
+        record_volleyball_frame(
+            self, "spike_candidate", frames=self._lw_spike_candidate_frames,
+            held=not metrics.active,
+        )
+        if self._lw_spike_candidate_frames < needed:
             self.log_info(
                 "spike cue candidate; "
-                f"{self._lw_spike_candidate_frames}/{self.SPIKE_CUE_CONFIRM_FRAMES} frames, "
-                f"color={metrics.color_ratio:.3f}, core={metrics.core_ratio:.3f}"
+                f"{self._lw_spike_candidate_frames}/{needed} frames, "
+                f"color={metrics.color_ratio:.3f}, core={metrics.core_ratio:.3f}, "
+                f"cells={metrics.active_cell_count}"
             )
             return self.LW_SPIKE_CANDIDATE
 
@@ -285,6 +323,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
             return
         self._spike_phase_active = True
         self._lw_spike_candidate_frames = 0
+        self._lw_spike_candidate_held = False
         started_at = time.monotonic()
         self.log_info("spike cue lock entered after consecutive confirmation")
         record_volleyball_frame(self, "spike_lock")
@@ -361,6 +400,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
     def lw_reset_spike_state(self):
         self._spike_phase_active = False
         self._lw_spike_candidate_frames = 0
+        self._lw_spike_candidate_held = False
         self._lw_spike_recovery_active = False
         self._lw_spike_recovery_rally_frames = 0
         self._lw_spike_k_sent_at = 0.0
