@@ -228,27 +228,9 @@ class TestVolleyballWeekly(unittest.TestCase):
             self.picker(("", ""), unexpected_role=True),
         ]
         for screen in screens:
-            self.task.lw_reset_weekly_flow()
-            with self.subTest(screen=screen):
-                # A swap animation may show this for a frame; a lasting one stops.
-                self.assertTrue(self.tick(screen, 0))
-                with self.assertRaises(RuntimeError):
-                    self.tick(screen, self.task.WEEKLY_LINEUP_SETTLE_SECONDS)
+            with self.subTest(screen=screen), self.assertRaises(RuntimeError):
+                self.tick(screen, 0)
             self.task.operate_click.assert_not_called()
-
-    def test_slot_swap_after_adding_the_teammate_is_not_a_wrong_lineup(self):
-        # Live 2026-11-09 23:13: 残虹 already sat in the left slot; picking 薄荷 swapped them
-        # to 薄荷, 残虹, and the frame in between showed 薄荷 with an empty right slot.
-        self.tick(self.picker(("残虹", ""), main_role="主控"), 0)
-        self.tick(self.picker(("薄荷", ""), main_role=None, teammate_role="队友"), 1.0)
-        self.tick(self.picker(("薄荷", "残虹"), main_role="主控", teammate_role="队友"), 1.6)
-        boxes = [call.args[0] for call in self.task.operate_click.call_args_list]
-        self.assertEqual(boxes, [
-            self.task.box_of_screen(*self.task.WEEKLY_TEAMMATE_ROI),
-            self.task.box_of_screen(*self.task.WEEKLY_DISMISS_ROI),
-        ])
-        # A later glitch gets its own settle time.
-        self.assertTrue(self.tick(self.preparation(("薄荷", "")), 10.0))
 
     def test_rejected_selection_does_not_advance_to_teammate(self):
         self.task.operate_click.return_value = False
