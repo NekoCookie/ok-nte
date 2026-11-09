@@ -51,11 +51,12 @@ class WeeklyScreen:
     teammate_role: str | None = None
     unexpected_role: bool = False
     grid_valid: bool = False
+    champion: bool = False
 
 
 def weekly_text(box: Box) -> str:
     return re.sub(r"\s+", "", box.name or "").translate(
-        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎進離開", "残选择赛员队继续组晋级军决总获积奖进离开")
+        str.maketrans("殘選擇賽員隊繼續組晉級軍決總獲積獎進離開勵週", "残选择赛员队继续组晋级军决总获积奖进离开励周")
     )
 
 
@@ -129,6 +130,7 @@ class VolleyballWeeklyMixin:
     WEEKLY_TAP_AFTER = frozenset({WeeklyAction.START, WeeklyAction.SKIP_INTRO, WeeklyAction.TAP})
     WEEKLY_LEVEL_RE = re.compile(r"^L[vV][.·]?[0-9]+$", re.IGNORECASE)
     WEEKLY_REWARD_ROI = (0.23, 0.28, 0.56, 0.64)
+    WEEKLY_REWARD_LABELS = ("方斯奖励", "世界积分", "周赛奖励")
     # Entry: the Headless Rider hunt point shows the Ideal Hall volleyball icon on the map.
     WEEKLY_MAP_ICON_PATH = "assets/images/lw_map_volleyball.png"
     WEEKLY_MAP_ICON_SOURCE_WIDTH = 2000
@@ -149,6 +151,7 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_in_match = False
         self._lw_weekly_completed = False
         self._lw_weekly_champion = False
+        self._lw_weekly_settled = False
         self._lw_weekly_leave_seen_at = None
 
     def lw_weekly_match_running(self):
@@ -236,12 +239,17 @@ class VolleyballWeeklyMixin:
             threshold=0.8,
         ):
             return WeeklyScreen(WeeklyPage.INTRO, button=skip)
-        # Both texts are on the final reward page, never on the bracket's champion badge.
+        # The final reward page, whatever the placing (获得冠军, 止步四强, ...): its fixed
+        # labels 方斯奖励 / 世界积分 / 周赛奖励 (user 2026-11-10); two of them are enough.
+        # The bracket's champion badge has none of them.
         reward = [weekly_text(b) for b in self.lw_weekly_ocr(self.WEEKLY_REWARD_ROI)]
-        if "获得冠军" in reward and any("世界积分" in text for text in reward):
-            # Any click moves on to the court result page that offers "离开".
+        joined = "".join(reward)
+        if sum(label in joined for label in self.WEEKLY_REWARD_LABELS) >= 2:
+            # Any click moves on (to the court result page that offers "离开").
             return WeeklyScreen(
-                WeeklyPage.COMPLETE, button=self.box_of_screen(*self.WEEKLY_TAP_ROI)
+                WeeklyPage.COMPLETE,
+                button=self.box_of_screen(*self.WEEKLY_TAP_ROI),
+                champion="获得冠军" in joined,
             )
         actions = self.lw_weekly_ocr(self.WEEKLY_ACTIONS_ROI)
         if button := next((b for b in actions if weekly_text(b) == "继续比赛"), None):
@@ -368,7 +376,9 @@ class VolleyballWeeklyMixin:
         now = time.monotonic()
         if screen.page != WeeklyPage.LEAVE:
             self._lw_weekly_leave_seen_at = None
-        if screen.page == WeeklyPage.UNKNOWN and self._lw_weekly_action == WeeklyAction.LEAVE:
+        if screen.page == WeeklyPage.UNKNOWN and (
+            self._lw_weekly_action == WeeklyAction.LEAVE or self._lw_weekly_settled
+        ):
             if self.is_in_team():
                 self._lw_weekly_completed = True
                 self._lw_weekly_in_match = False
@@ -414,10 +424,15 @@ class VolleyballWeeklyMixin:
             return True
 
         if screen.page == WeeklyPage.COMPLETE:
-            self._lw_weekly_champion = True
+            self._lw_weekly_champion = self._lw_weekly_champion or screen.champion
+            # The event is over: reaching the open world after this page also finishes it.
+            self._lw_weekly_settled = True
             self._lw_weekly_roles_verified = False
             if self.lw_weekly_click(WeeklyAction.TAP, screen.button, now):
-                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 已获得冠军, 点击继续")
+                self.info_set(
+                    self.INFO_LEVEL_STATUS,
+                    "周赛: 已获得冠军, 点击继续" if screen.champion else "周赛: 已淘汰, 点击继续",
+                )
             return True
 
         if screen.page == WeeklyPage.LEAVE:

@@ -551,6 +551,40 @@ class TestVolleyballWeekly(unittest.TestCase):
                 self.assertFalse(self.task.lw_weekly_complete())
                 self.assertEqual(self.task.match_count, 9)
 
+    def test_elimination_reward_page_is_final_but_not_champion(self):
+        # User 2026-11-10: entering the court after a lost semifinal shows this page.
+        for title in ("止步四强", "止步八强", "亚军"):
+            with self.subTest(title=title):
+                self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
+                    Box(970, 460, 430, 130, name=title),
+                    Box(640, 690, 200, 50, name="方斯奖励:"),
+                    Box(640, 840, 200, 50, name="世界积分:"),
+                    Box(1060, 800, 200, 60, name="周赛奖励:"),
+                ]
+                screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+                self.assertEqual(screen.page, WeeklyPage.COMPLETE)
+                self.assertFalse(screen.champion)
+        # Only one label read (e.g. the title and points) is not enough.
+        self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
+            Box(970, 460, 430, 130, name="止步四强"), Box(640, 840, 200, 50, name="世界积分:")
+        ]
+        self.assertEqual(
+            VolleyballWeeklyMixin.lw_read_weekly_screen(self.task).page, WeeklyPage.UNKNOWN
+        )
+
+    def test_elimination_page_then_open_world_finishes_the_event(self):
+        self.task.is_in_team = Mock(return_value=None)
+        page = WeeklyScreen(WeeklyPage.COMPLETE, button=self.button)
+        self.assertTrue(self.tick(page, 0))
+        self.task.operate_click.assert_called_once()
+        self.task.info_set.assert_any_call(self.task.INFO_LEVEL_STATUS, "周赛: 已淘汰, 点击继续")
+        self.assertFalse(self.task._lw_weekly_champion)
+        self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 1)
+        self.assertFalse(self.task.lw_weekly_complete())
+        self.task.is_in_team.return_value = Box(0, 0, 10, 10)
+        self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 2)
+        self.assertTrue(self.task.lw_weekly_complete())
+
     def test_ocr_leave_needs_no_continue_button(self):
         leave = Box(150, 1000, 70, 40, name="離開")
         self.task.texts[self.task.WEEKLY_ACTIONS_ROI] = [leave]
@@ -564,7 +598,7 @@ class TestVolleyballWeekly(unittest.TestCase):
     def test_champion_leaves_at_once_and_finishes_in_open_world(self):
         leave = Box(150, 1000, 70, 40, name="离开")
         self.task.is_in_team = Mock(return_value=None)
-        self.tick(WeeklyScreen(WeeklyPage.COMPLETE, button=self.button), 0)
+        self.tick(WeeklyScreen(WeeklyPage.COMPLETE, button=self.button, champion=True), 0)
         self.task.operate_click.reset_mock()
         self.tick(WeeklyScreen(WeeklyPage.LEAVE, button=leave), 1)
         self.task.operate_click.assert_called_once_with(leave, after_sleep=0.5)
