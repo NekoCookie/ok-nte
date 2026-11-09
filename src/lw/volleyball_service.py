@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from src.lw.volleyball_diagnostics import record_volleyball_frame
+from src.lw.volleyball_timing_test import lw_serve_toss_seen
 
 # Same court crop as the diagnostics; the controlled server fills most of it.
 SERVICE_TOSS_ROI = (0.15, 0.10, 0.84, 0.90)
@@ -30,6 +31,7 @@ SERVICE_K_CLOCK_SLACK_SECONDS = 0.05
 def lw_note_service_j(task) -> None:
     """Anchor the service K on a precise clock right after J is sent."""
     task._lw_service_j_perf = time.perf_counter()
+    task._lw_serve_trial = None  # decided again once this toss is seen
 
 
 def lw_service_k_ready(task, now: float) -> bool:
@@ -101,6 +103,8 @@ def lw_check_service_toss(task, now: float) -> bool:
         # A transient sweep frame must not count; the run-up keeps moving.
         task._lw_toss_hits += 1
         task._lw_toss_seen = task._lw_toss_hits >= SERVICE_TOSS_MOTION_FRAMES
+        if task._lw_toss_seen:
+            lw_serve_toss_seen(task, now - j_at)  # an early toss is our own serve
         return False
     task._lw_toss_hits = 0
     if (

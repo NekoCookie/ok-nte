@@ -6,12 +6,14 @@ import cv2
 import numpy as np
 
 from src.lw.volleyball_diagnostics import record_volleyball_frame
+from src.lw.volleyball_timing_test import record_timing_result
 
 # Same crop and width as the diagnostic court images the thresholds were measured on.
 RING_ROI = (0.15, 0.10, 0.84, 0.90)
 RING_ANALYSIS_WIDTH = 512
-# Recorded perfect spikes showed the ring 0.38-0.52s after K, for about 0.1-0.2s.
-RING_WINDOW = (0.2, 0.9)
+# Recorded perfect spikes showed the ring 0.38-0.61s after K, for about 0.1-0.2s. Live
+# 2026-11-09 23:25:49: a plain spike "found" a ring 0.83s after K, so the window ends at 0.7.
+RING_WINDOW = (0.2, 0.7)
 # Thin pale-gold line with an orange glow; skin matches the colour range but is a solid blob.
 RING_HSV = ((0, 25, 170), (30, 255, 255))
 RING_JOIN_PIXELS = 5
@@ -76,10 +78,10 @@ def find_perfect_ring(frame) -> tuple[int, int, int, int] | None:
     return None
 
 
-def lw_start_spike_result(task, k_at: float, **timing):
+def lw_start_spike_result(task, k_at: float, trial: dict | None = None, **timing):
     """Watch the frames after a sent K; timing goes into the result log."""
     task._lw_spike_result = {
-        "k_at": k_at, "timing": timing, "frames": 0, "last_frame": None,
+        "k_at": k_at, "timing": timing, "frames": 0, "last_frame": None, "trial": trial,
     }
 
 
@@ -127,3 +129,5 @@ def _finish(task, pending, ring, elapsed):
         ring_after_k=elapsed if perfect else None, frames=pending["frames"],
         **pending["timing"],
     )
+    if pending.get("trial"):
+        record_timing_result(task, "spike", pending["trial"], perfect)

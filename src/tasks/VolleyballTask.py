@@ -25,6 +25,13 @@ from src.lw.volleyball_service import (  # [lw]
     lw_service_k_elapsed,
     lw_service_k_ready,
 )
+from src.lw.volleyball_timing_test import (  # [lw]
+    TIMING_TEST_DEFAULTS,
+    TIMING_TEST_DESCRIPTIONS,
+    lw_serve_k_sent,
+    lw_watch_serve_result,
+    validate_timing_test_config,
+)
 from src.lw.volleyball_weekly import (  # [lw]
     VolleyballWeeklyMixin,
     lw_skip_weekly_pause,
@@ -148,6 +155,7 @@ class VolleyballTask(
                 self.CONF_WEEKLY_THEN_EXP: True,  # [lw]
                 self.CONF_LANDING_YIELD: True,  # [lw]
                 **LANDING_CONFIG_DEFAULTS,  # [lw]
+                **TIMING_TEST_DEFAULTS,  # [lw]
             }
         )
         self.config_description.update(
@@ -165,6 +173,7 @@ class VolleyballTask(
                 "已让给薄荷的球被她挡住落点时最多继续让1秒, 落点出现在自己脚边则立即恢复. "
                 "不影响发球、扣球和 A/S",
                 **LANDING_CONFIG_DESCRIPTIONS,  # [lw]
+                **TIMING_TEST_DESCRIPTIONS,  # [lw]
                 self.CONF_WEEKLY_THEN_EXP: "自动周赛获得冠军或被淘汰、离开回到大世界后, "  # [lw]
                 "自动转入刷经验并一直循环; 关闭则回到大世界后结束",
                 self.CONF_DIAGNOSTICS: "保存发球和扣球前后截图及时间记录到logs/volleyball; "
@@ -209,6 +218,8 @@ class VolleyballTask(
 
     def validate_config(self, key, value):
         if error := validate_landing_config(key, value):  # [lw]
+            return error
+        if error := validate_timing_test_config(key, value):  # [lw]
             return error
         if key == self.CONF_SERVE_DELAY:
             try:
@@ -286,6 +297,7 @@ class VolleyballTask(
             now = time.monotonic()
             lw_skip_weekly_pause(self, now)  # [lw] A pause must not count toward page timeouts.
             match_state = self.get_match_state()
+            lw_watch_serve_result(self, time.monotonic())  # [lw] perfect-serve outline
             record_volleyball_frame(self)  # [lw]
             if match_state is None:
                 if self.should_handle_match_end(now) and self.handle_match_end():
@@ -466,6 +478,7 @@ class VolleyballTask(
                 self.log_info(f"volleyball input: service K; {elapsed:.3f}s after service J")
                 if precise is not None:  # [lw]
                     self.log_info(f"service K timing: {precise:.4f}s after J (perf counter)")
+                lw_serve_k_sent(self, time.monotonic())  # [lw] judge our own serves
             else:
                 self.log_warning("volleyball input rejected: service K")
             record_volleyball_frame(  # [lw]

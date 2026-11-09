@@ -11,6 +11,7 @@ import numpy as np
 
 from src.lw.volleyball_diagnostics import record_volleyball_frame
 from src.lw.volleyball_spike_result import lw_start_spike_result, lw_watch_spike_result
+from src.lw.volleyball_timing_test import lw_spike_trial
 
 if TYPE_CHECKING:
     from src.tasks.VolleyballTask import VolleyballTask
@@ -199,6 +200,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
     SPIKE_CLEAR_CONFIRM_SECONDS = 0.08
     SPIKE_CLEAR_TIMEOUT_SECONDS = 1.0
     SPIKE_DELAY_AFTER_CLEAR_SECONDS = 0.6
+    SPIKE_K_LOOKAHEAD_SECONDS = 0.08  # about one capture turn
     SPIKE_POST_K_LOCK_SECONDS = 0.35
     SPIKE_RECOVERY_RALLY_FRAMES = 2
     SPIKE_RECOVERY_TIMEOUT_SECONDS = 1.5
@@ -293,27 +295,38 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         )
         return self.LW_SPIKE_CONFIRMED
 
-    def lw_wait_for_spike_timing(self) -> tuple[bool, float | None]:
+    def lw_wait_for_spike_timing(self, delay: float | None = None) -> tuple[bool, float | None]:
+        """Wait until ``delay`` after the cue clears for good; the last stretch (one capture
+        or less) is slept on the perf counter so K is not a capture late (it landed
+        25-57ms after its due time, 2026-11-09)."""
+        delay = self.SPIKE_DELAY_AFTER_CLEAR_SECONDS if delay is None else delay
+        delay = max(self.SPIKE_CLEAR_CONFIRM_SECONDS, delay)
         clear_started_at = None
+        clear_started_perf = None
 
         def ready_for_k():
-            nonlocal clear_started_at
+            nonlocal clear_started_at, clear_started_perf
             self.lw_is_spike_cue()
             if not self._lw_spike_cue_readable or spike_cue_present(self._lw_spike_cue_metrics):
-                clear_started_at = None
+                clear_started_at = clear_started_perf = None
                 return False
             now = time.monotonic()
             if clear_started_at is None:
-                clear_started_at = now
+                clear_started_at, clear_started_perf = now, time.perf_counter()
                 return False
-            return now - clear_started_at >= max(
-                self.SPIKE_CLEAR_CONFIRM_SECONDS, self.SPIKE_DELAY_AFTER_CLEAR_SECONDS
-            )
+            if now - clear_started_at < delay - self.SPIKE_K_LOOKAHEAD_SECONDS:
+                return False
+            rest = clear_started_perf + delay - time.perf_counter()
+            if rest > self.SPIKE_K_LOOKAHEAD_SECONDS + 0.05:
+                return now - clear_started_at >= delay  # the clocks disagree
+            if rest > 0:
+                time.sleep(rest)
+            return True
 
         confirmed = bool(
             self.wait_until(
                 ready_for_k,
-                time_out=self.SPIKE_CLEAR_TIMEOUT_SECONDS + self.SPIKE_DELAY_AFTER_CLEAR_SECONDS,
+                time_out=self.SPIKE_CLEAR_TIMEOUT_SECONDS + delay,
             )
         )
         return confirmed, clear_started_at if confirmed else None
@@ -328,7 +341,8 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         self.log_info("spike cue lock entered after consecutive confirmation")
         record_volleyball_frame(self, "spike_lock")
 
-        cue_cleared, first_clear_at = self.lw_wait_for_spike_timing()
+        trial = lw_spike_trial(self)
+        cue_cleared, first_clear_at = self.lw_wait_for_spike_timing(trial["delay"])
         observed_at = time.monotonic()
         record_volleyball_frame(
             self, "spike_clear", confirmed=cue_cleared, first_clear_at=first_clear_at,
@@ -341,7 +355,7 @@ class VolleyballSpikeExtMixin(_TaskProxy):
                 "spike cue stable clear; "
                 f"first clear after {clear_wait:.3f}s, confirmed in {confirm_wait:.3f}s"
             )
-            k_due_at = first_clear_at + self.SPIKE_DELAY_AFTER_CLEAR_SECONDS
+            k_due_at = first_clear_at + trial["delay"]
         else:
             self.log_warning("spike cue did not stay clear; skipping K and resuming recognition")
             self._lw_spike_k_sent_at = observed_at
@@ -362,7 +376,8 @@ class VolleyballSpikeExtMixin(_TaskProxy):
         if sent:
             self.log_info(f"volleyball input: spike K; {total_elapsed:.3f}s after spike lock")
             lw_start_spike_result(
-                self, self._lw_spike_k_sent_at, lock_to_clear=first_clear_at - started_at,
+                self, self._lw_spike_k_sent_at, trial=trial,
+                lock_to_clear=first_clear_at - started_at,
                 clear_to_k=self._lw_spike_k_sent_at - first_clear_at,
             )
         else:

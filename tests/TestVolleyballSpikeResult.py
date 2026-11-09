@@ -80,12 +80,13 @@ class TestSpikeResultWatcher(unittest.TestCase):
         self.task.info_set.assert_called_once_with("完美扣球", "1/1")
 
     def test_no_ring_in_window_is_not_perfect(self):
-        for now in (10.3, 10.5, 10.7, 10.85):
+        for now in (10.3, 10.5, 10.65):
             self.feed(now, court())
         self.task.log_info.assert_not_called()
-        self.feed(10.95, court(ring=(1200, 400)))  # after the window: too late to count
+        # Live 2026-11-09 23:25:49: a plain spike showed a ring-like shape 0.83s after K.
+        self.feed(10.83, court(ring=(1200, 400)))  # after the window: too late to count
         message = self.task.log_info.call_args.args[0]
-        self.assertIn("not perfect, no golden ring in 4 frames", message)
+        self.assertIn("not perfect, no golden ring in 3 frames", message)
         self.task.info_set.assert_called_once_with("完美扣球", "0/1")
         # Next spike accumulates.
         lw_start_spike_result(self.task, 20.0, lock_to_clear=0.6, clear_to_k=0.63)
