@@ -72,6 +72,26 @@ def weekly_slot(texts: list[Box]) -> str | None:
     return "" if name == "选择球员" else name
 
 
+# The match loop turns every 0.05-0.1s; a gap this long means the task was paused
+# (user 2026-11-09: resuming after a pause timed out at once).
+WEEKLY_PAUSE_GAP_SECONDS = 5.0
+
+
+def lw_skip_weekly_pause(task, now: float) -> None:
+    """Called once per match-loop turn: a pause must not count toward the page timeout."""
+    last = getattr(task, "_lw_weekly_loop_at", None)
+    task._lw_weekly_loop_at = now
+    if last is None or now - last < WEEKLY_PAUSE_GAP_SECONDS:
+        return
+    if getattr(task, "_lw_weekly_progress_at", None) is None:
+        return
+    gap = now - last
+    task._lw_weekly_progress_at += gap
+    if getattr(task, "_lw_weekly_last_click_at", None) is not None:
+        task._lw_weekly_last_click_at += gap
+    task.log_info(f"volleyball loop resumed after {gap:.1f}s without a turn; page timeout paused")
+
+
 class VolleyballWeeklyMixin:
     MODE_WEEKLY = "自动周赛"
     CONF_WEEKLY_THEN_EXP = "周赛结束后刷经验"

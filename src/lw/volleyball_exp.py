@@ -61,6 +61,7 @@ class VolleyballExpMixin:
     EXP_HOUSE_CARD = (0.079, 0.308)
     EXP_HOUSE_TELEPORT = (0.891, 0.951)
     EXP_ENTRY_TIMEOUT_SECONDS = 90.0
+    EXP_PAUSE_GAP_SECONDS = 5.0  # the entry loop turns every 0.5s plus OCR
     EXP_CLICK_INTERVAL_SECONDS = 1.0
     EXP_MAX_ATTEMPTS = 3
     EXP_LOADING_SECONDS = 2.0
@@ -159,8 +160,15 @@ class VolleyballExpMixin:
         """Drive difficulty, level card, player picker and start until the match loads."""
         started = time.monotonic()
         last_action, attempts, last_click_at, unknown_since = None, 0, None, None
+        last_turn = started
         while True:
             now = time.monotonic()
+            # A pause stops this loop; that time must not count toward the timeout.
+            if now - last_turn >= self.EXP_PAUSE_GAP_SECONDS:
+                started += now - last_turn
+                if unknown_since is not None:
+                    unknown_since += now - last_turn
+            last_turn = now
             if now - started >= self.EXP_ENTRY_TIMEOUT_SECONDS:
                 raise RuntimeError("刷经验选关或选人页面识别超时, 已停止; 请检查当前页面后重新启动")
             screen = self.lw_read_exp_screen()

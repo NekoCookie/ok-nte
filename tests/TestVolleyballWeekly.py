@@ -9,6 +9,7 @@ from src.lw.volleyball_weekly import (
     VolleyballWeeklyMixin,
     WeeklyPage,
     WeeklyScreen,
+    lw_skip_weekly_pause,
     volleyball_mode,
     weekly_slot,
 )
@@ -64,6 +65,23 @@ class TestVolleyballWeekly(unittest.TestCase):
 
     def preparation(self, slots=("", "")):
         return WeeklyScreen(WeeklyPage.PREPARATION, slots=slots, button=self.button)
+
+    def test_a_pause_does_not_count_toward_the_page_timeout(self):
+        # Live 2026-11-09 22:22-22:28: the last match frame, a 6 minute pause, then the first
+        # turn after resuming raised the 45s page timeout.
+        self.task.log_info = Mock()
+        self.task.lw_weekly_match_running()  # progress timer at 0
+        for now in (0.05, 0.1, 0.15):
+            lw_skip_weekly_pause(self.task, now)
+        lw_skip_weekly_pause(self.task, 380.15)  # resumed
+        self.assertFalse(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 380.2))
+        self.task.log_info.assert_called_once()
+
+        # Without a pause the timeout still stops the task.
+        for now in range(381, 430):
+            lw_skip_weekly_pause(self.task, float(now))
+        with self.assertRaises(RuntimeError):
+            self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 430.0)
 
     def test_selects_main_then_teammate_and_only_starts_after_role_verification(self):
         self.tick(self.preparation(), 0)

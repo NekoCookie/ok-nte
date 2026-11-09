@@ -164,6 +164,22 @@ class TestVolleyballExp(unittest.TestCase):
         self.assertIn("超时", str(timeout.exception))
         self.task.operate_click.assert_not_called()
 
+    def test_a_pause_does_not_count_toward_the_entry_timeout(self):
+        # User 2026-11-09: resuming after a pause timed out at once.
+        self.task.border_ratio = 0.2
+        self.task.set_page("选择关卡", EXP_PICKER_ROI=[PICKER_TITLE, *LEVELS[:6]], EXP_START_ROI=[START])
+        turns = []
+
+        def sleep(seconds):
+            turns.append(seconds)
+            self.task.clock += 600.0 if len(turns) == 3 else seconds  # paused on the 3rd turn
+
+        self.task.sleep = sleep
+        with self.assertRaises(RuntimeError) as timeout:
+            self.task.lw_select_exp_level()
+        self.assertIn("超时", str(timeout.exception))
+        self.assertGreaterEqual(self.task.clock, 600.0 + self.task.EXP_ENTRY_TIMEOUT_SECONDS - 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
