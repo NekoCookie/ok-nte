@@ -103,6 +103,7 @@ class VolleyballWeeklyMixin:
     WEEKLY_RETRY_SECONDS = 2.0
     WEEKLY_MAX_ATTEMPTS = 3
     WEEKLY_TIMEOUT_SECONDS = 45.0
+    WEEKLY_LINEUP_SETTLE_SECONDS = 2.0  # slot swap animation plus one OCR turn
     WEEKLY_ACTIONS_ROI = (0.02, 0.78, 0.26, 0.96)
     WEEKLY_TITLE_ROI = (0.38, 0.065, 0.62, 0.18)
     WEEKLY_PREPARATION_TITLES = {"小组赛排名", "四分之一决赛", "半决赛", "决赛", "总决赛"}
@@ -150,6 +151,18 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_completed = False
         self._lw_weekly_champion = False
         self._lw_weekly_leave_seen_at = None
+        self._lw_weekly_bad_lineup_since = None
+
+    def lw_weekly_lineup_settling(self, now: float) -> bool:
+        """Whether a wrong-looking lineup may still be animating; only a lasting one stops.
+
+        Live 2026-11-09 23:13:04: with 残虹 already in the left slot, picking 薄荷 swapped the
+        two (final order 薄荷, 残虹); one frame mid-swap showed 薄荷 with an empty right slot.
+        """
+        since = getattr(self, "_lw_weekly_bad_lineup_since", None)
+        if since is None:
+            self._lw_weekly_bad_lineup_since = since = now
+        return now - since < self.WEEKLY_LINEUP_SETTLE_SECONDS
 
     def lw_weekly_match_running(self):
         self.lw_reset_weekly_flow()
@@ -465,12 +478,17 @@ class VolleyballWeeklyMixin:
             return True
         occupied = [name for name in screen.slots if name]
         if any(name not in {self.WEEKLY_MAIN, self.WEEKLY_TEAMMATE} for name in occupied):
+            if self.lw_weekly_lineup_settling(now):
+                return True
             raise RuntimeError("周赛球员不符合预期, 已停止; 请清空阵容, 按残虹主控、薄荷队友重新选择")
         if len(occupied) != len(set(occupied)) or occupied == [self.WEEKLY_TEAMMATE]:
+            if self.lw_weekly_lineup_settling(now):
+                return True
             raise RuntimeError("周赛需要先选残虹作为主控, 再选薄荷作为队友; 请清空阵容后重试")
 
         ready = set(occupied) == {self.WEEKLY_MAIN, self.WEEKLY_TEAMMATE}
         if screen.page == WeeklyPage.PREPARATION:
+            self._lw_weekly_bad_lineup_since = None
             if ready and self._lw_weekly_roles_verified:
                 self.info_set(self.INFO_LEVEL_STATUS, "周赛: 开始比赛")
                 self.lw_weekly_click(WeeklyAction.START, screen.button, now)
@@ -492,7 +510,10 @@ class VolleyballWeeklyMixin:
             or screen.main_role == "队友"
             or screen.teammate_role == "主控"
         ):
+            if self.lw_weekly_lineup_settling(now):
+                return True
             raise RuntimeError("周赛主控或队友不符合预期, 已停止; 请先选残虹, 再选薄荷")
+        self._lw_weekly_bad_lineup_since = None
         if ready:
             if screen.main_role == "主控" and screen.teammate_role == "队友":
                 self._lw_weekly_roles_verified = True
