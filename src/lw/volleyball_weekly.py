@@ -471,7 +471,9 @@ class VolleyballWeeklyMixin:
 
         ready = set(occupied) == {self.WEEKLY_MAIN, self.WEEKLY_TEAMMATE}
         if screen.page == WeeklyPage.PREPARATION:
-            if ready and self._lw_weekly_roles_verified:
+            # A lineup kept from the last match starts as it is (user 2026-11-09): the picker
+            # opened on it showed no 主控/队友 tags, so the role check waited forever.
+            if ready:
                 self.info_set(self.INFO_LEVEL_STATUS, "周赛: 开始比赛")
                 self.lw_weekly_click(WeeklyAction.START, screen.button, now)
             else:

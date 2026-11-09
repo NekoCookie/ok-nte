@@ -100,16 +100,16 @@ class TestVolleyballWeekly(unittest.TestCase):
         ])
         self.assertEqual(self.task.match_count, 0)
 
-    def test_prefilled_lineup_is_verified_and_reused_without_reselecting(self):
-        self.tick(self.preparation(("薄荷", "残虹")), 0)
-        self.tick(self.picker(("薄荷", "残虹"), main_role="主控", teammate_role="队友"), 1)
-        self.tick(self.preparation(("薄荷", "残虹")), 2)
-        boxes = [call.args[0] for call in self.task.operate_click.call_args_list]
-        self.assertEqual(boxes, [
-            self.task.box_of_screen(*self.task.WEEKLY_SLOT_CLICK_ROIS[1]),
-            self.task.box_of_screen(*self.task.WEEKLY_DISMISS_ROI),
-            self.button,
-        ])
+    def test_prefilled_lineup_starts_without_opening_the_picker(self):
+        # User 2026-11-09: the picker opened on a kept lineup shows no 主控/队友 tags, and the
+        # role check stalled there; a kept 薄荷 + 残虹 lineup starts as it is.
+        for slots in (("薄荷", "残虹"), ("残虹", "薄荷")):
+            with self.subTest(slots=slots):
+                self.task.operate_click.reset_mock()
+                self.task.lw_reset_weekly_flow()
+                self.tick(self.preparation(slots), 0)
+                boxes = [call.args[0] for call in self.task.operate_click.call_args_list]
+                self.assertEqual(boxes, [self.button])
 
     def test_result_retries_count_once_and_new_match_can_count_again(self):
         result = WeeklyScreen(WeeklyPage.RESULT, button=Box(100, 890, 180, 40))
@@ -479,7 +479,7 @@ class TestVolleyballWeekly(unittest.TestCase):
                 self.assertEqual(clicks[-1], self.button)
                 self.assertEqual(self.task.match_count, 0)
 
-    def test_grand_final_reuses_prefilled_lineup_only_after_role_verification(self):
+    def test_grand_final_starts_a_prefilled_lineup_directly(self):
         self.prepare_ocr()
         self.task.texts[self.task.WEEKLY_TITLE_ROI] = [
             Box(900, 135, 120, 35, name="总决赛")
@@ -495,15 +495,9 @@ class TestVolleyballWeekly(unittest.TestCase):
             WeeklyPage.PREPARATION, ("薄荷", "残虹")
         ))
         self.tick(screen, 0)
-        self.tick(self.picker(
-            ("薄荷", "残虹"), main_role="主控", teammate_role="队友"
-        ), 1)
-        self.tick(VolleyballWeeklyMixin.lw_read_weekly_screen(self.task), 2)
-        self.assertEqual([call.args[0] for call in self.task.operate_click.call_args_list], [
-            self.task.box_of_screen(*self.task.WEEKLY_SLOT_CLICK_ROIS[1]),
-            self.task.box_of_screen(*self.task.WEEKLY_DISMISS_ROI),
-            self.button,
-        ])
+        self.assertEqual(
+            [call.args[0] for call in self.task.operate_click.call_args_list], [self.button]
+        )
         self.task.get_match_outcome.assert_not_called()
         self.assertEqual(self.task.match_count, 0)
 
