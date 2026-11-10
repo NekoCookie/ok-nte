@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from src.lw.volleyball_diagnostics import record_volleyball_frame
-from src.lw.volleyball_timing_test import record_timing_result
+from src.lw.volleyball_timing_test import record_timing_result, result_crop, save_result_frames
 
 # Same crop and width as the diagnostic court images the thresholds were measured on.
 RING_ROI = (0.15, 0.10, 0.84, 0.90)
@@ -82,6 +82,7 @@ def lw_start_spike_result(task, k_at: float, trial: dict | None = None, **timing
     """Watch the frames after a sent K; timing goes into the result log."""
     task._lw_spike_result = {
         "k_at": k_at, "timing": timing, "frames": 0, "last_frame": None, "trial": trial,
+        "crops": [],
     }
 
 
@@ -101,6 +102,7 @@ def lw_watch_spike_result(task, now: float):
         return
     pending["last_frame"] = frame
     pending["frames"] += 1
+    pending.setdefault("crops", []).append(result_crop(frame))
     ring = find_perfect_ring(frame)
     if ring is not None:
         _finish(task, pending, ring, elapsed)
@@ -123,11 +125,17 @@ def _finish(task, pending, ring, elapsed):
         verdict = f"perfect, golden ring {elapsed:.2f}s after K"
     else:
         verdict = f"not perfect, no golden ring in {pending['frames']} frames"
-    task.log_info(f"volleyball spike result: {verdict}; {timing}; perfect {stats[0]}/{stats[1]}")
+    image = save_result_frames(
+        task, "spike", "perfect" if perfect else "notperfect", pending.get("crops")
+    )
+    task.log_info(
+        f"volleyball spike result: {verdict}; {timing}; perfect {stats[0]}/{stats[1]}"
+        + (f" [{image}]" if image else "")
+    )
     record_volleyball_frame(
         task, "spike_result", perfect=perfect, ring=list(ring) if ring else None,
         ring_after_k=elapsed if perfect else None, frames=pending["frames"],
-        **pending["timing"],
+        image=image or None, **pending["timing"],
     )
     if pending.get("trial"):
         record_timing_result(task, "spike", pending["trial"], perfect)

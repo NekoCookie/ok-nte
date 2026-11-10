@@ -129,8 +129,46 @@ class TestServeTrial(TimingTestCase):
             lw_watch_serve_result(task, 20.0 * (round_ + 1) + 0.5)
         self.assertEqual(delays, [2.48, 2.52, 2.48])
         stats = timing._load_stats()
-        self.assertEqual(stats["serve"], {"2.480": [2, 2], "2.520": [0, 1]})
+        self.assertEqual(stats["其他"]["serve"], {"2.480": [2, 2], "2.520": [0, 1]})
         task.info_set.assert_any_call("发球分档", "2.480s:2/2 2.520s:0/1")
+
+
+class TestVenueAndFrames(TimingTestCase):
+    def test_results_are_kept_per_venue(self):
+        task = ServeTask(test=True)
+        task.CONF_MODE = "模式"
+        trial = {"offset": 0.0, "delay": 2.5, "test": True}
+        task.config["模式"] = "自动周赛"
+        record_timing_result(task, "serve", trial, True)
+        task.config["模式"] = "刷经验"
+        record_timing_result(task, "serve", trial, False)
+        task._lw_mode_override = "刷经验"
+        task.config["模式"] = "自动周赛"  # the weekly run handed over to exp farming
+        record_timing_result(task, "serve", trial, False)
+        stats = timing._load_stats()
+        self.assertEqual(stats["理想馆(周赛)"]["serve"], {"2.500": [1, 1]})
+        self.assertEqual(stats["星沉湾(刷经验)"]["serve"], {"2.500": [0, 2]})
+
+    def test_judged_serve_frames_are_saved_with_the_result(self):
+        task = ServeTask()
+        task._lw_volleyball_recorder = Mock(root=Path(self.tmp.name), error=None,
+                                            lw_result_frames=0)
+        lw_serve_toss_seen(task, 0.35)
+        lw_serve_k_sent(task, 12.5)
+        with patch.object(timing, "record_volleyball_frame"):
+            for now in (12.8, 12.9):
+                task.frame = court(seats=True)
+                lw_watch_serve_result(task, now)
+            lw_watch_serve_result(task, 13.0)
+        files = list(Path(self.tmp.name).glob("serve_0001_notperfect_*px.jpg"))
+        self.assertEqual(len(files), 1)
+        image = cv2.imread(str(files[0]))
+        self.assertEqual(image.shape[1], 2 * timing.RESULT_FRAME_WIDTH)  # both frames
+        self.assertIn(files[0].name, task.log_info.call_args.args[0])
+
+    def test_frames_are_not_saved_without_diagnostics(self):
+        task = ServeTask()
+        self.assertEqual(timing.save_result_frames(task, "serve", "x", [np.zeros((4, 4, 3))]), "")
 
 
 class TestSpikeTrial(TimingTestCase):

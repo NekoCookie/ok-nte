@@ -24,12 +24,19 @@ TIMING_TEST_DEFAULTS = {
 }
 TIMING_TEST_DESCRIPTIONS = {
     CONF_TIMING_TEST: "开启后, 残虹每次发球和扣球轮流使用下面各档微调时间, 并按完美特效统计每档成功率; "
-    "累计结果写入 logs/volleyball/timing_test_stats.json, 跨次运行累加; 关闭时按原时间打, 仍统计完美发球",
+    "累计结果按场地(理想馆/星沉湾)写入 logs/volleyball/timing_test_stats.json, 跨次运行累加; 关闭时按原时间打, 仍统计完美发球",
     CONF_SERVE_STEPS: "加在发球等待时间上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒, 例如 -0.04,-0.02,0,0.02,0.04",
     CONF_SPIKE_STEPS: "加在扣球提示消失后 0.6 秒上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒",
 }
 STEP_LIMIT = 0.3
 STATS_PATH = Path("logs") / "volleyball" / "timing_test_stats.json"
+# The perfect effects look different on each court (星沉湾's bright sky washes out the
+# serve outline), so results are kept per venue, named after the mode that plays there.
+VENUES = {"自动周赛": "理想馆(周赛)", "刷经验": "星沉湾(刷经验)"}
+# Every judged serve/spike keeps the frames it was judged on, apart from the sampled
+# diagnostics (their 3000-sample budget ran out 5 minutes into a 2-hour run on 2026-11-10).
+RESULT_FRAME_LIMIT = 3000
+RESULT_FRAME_WIDTH = 512
 
 # Our own toss starts moving 0.22-0.5s after J; teammate or opponent serves at 0.98-1.16s.
 SERVE_OURS_MAX_SECONDS = 0.8
@@ -77,6 +84,59 @@ def current_offset(task, kind: str) -> float:
     return steps[index % len(steps)]
 
 
+def timing_venue(task) -> str:
+    from src.lw.volleyball_weekly import volleyball_mode
+
+    try:
+        mode = volleyball_mode(task)
+    except (AttributeError, TypeError):
+        mode = None
+    return VENUES.get(mode, str(mode or "其他"))
+
+
+def result_crop(frame):
+    """The court crop (as in the diagnostics) kept for a judged serve/spike."""
+    if not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.size == 0:
+        return None
+    h, w = frame.shape[:2]
+    x0, y0, x1, y1 = SERVE_BURST_ROI
+    crop = frame[round(y0 * h):round(y1 * h), round(x0 * w):round(x1 * w), :3]
+    if crop.size == 0:
+        return None
+    if crop.shape[1] > RESULT_FRAME_WIDTH:
+        scale = RESULT_FRAME_WIDTH / crop.shape[1]
+        crop = cv2.resize(
+            crop, (RESULT_FRAME_WIDTH, max(1, round(crop.shape[0] * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    return crop.copy()
+
+
+def save_result_frames(task, kind: str, label: str, crops) -> str:
+    """Write the judged frames side by side next to the diagnostics; returns the name."""
+    recorder = getattr(task, "_lw_volleyball_recorder", None)
+    crops = [crop for crop in crops or () if crop is not None]
+    root = getattr(recorder, "root", None)
+    if recorder is None or getattr(recorder, "error", None) or root is None or not crops:
+        return ""
+    count = getattr(recorder, "lw_result_frames", 0)
+    if not isinstance(count, int) or count >= RESULT_FRAME_LIMIT:
+        return ""
+    recorder.lw_result_frames = count + 1
+    height = min(crop.shape[0] for crop in crops)
+    name = f"{kind}_{count + 1:04d}_{label}.jpg"
+    try:
+        image = np.hstack([crop[:height] for crop in crops])
+        ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        if not ok:
+            return ""
+        Path(root).mkdir(parents=True, exist_ok=True)
+        encoded.tofile(Path(root) / name)
+    except (OSError, ValueError, cv2.error):
+        return ""
+    return name
+
+
 def _load_stats() -> dict:
     try:
         return json.loads(STATS_PATH.read_text(encoding="utf-8"))
@@ -93,7 +153,8 @@ def record_timing_result(task, kind: str, trial: dict, perfect: bool) -> None:
     indexes[kind] = indexes.get(kind, 0) + 1
     task._lw_timing_index = indexes
     stats = _load_stats()
-    bucket = stats.setdefault(kind, {})
+    venue = timing_venue(task)
+    bucket = stats.setdefault(venue, {}).setdefault(kind, {})
     key = f"{trial['delay']:.3f}"
     counts = bucket.setdefault(key, [0, 0])
     counts[0] += bool(perfect)
@@ -109,7 +170,7 @@ def record_timing_result(task, kind: str, trial: dict, perfect: bool) -> None:
     )
     task.info_set(f"{label}分档", summary)
     task.log_info(
-        f"volleyball timing test {kind}: delay {trial['delay']:.3f}s "
+        f"volleyball timing test {kind} at {venue}: delay {trial['delay']:.3f}s "
         f"(offset {trial['offset']:+.3f}) {'perfect' if perfect else 'not perfect'}; "
         f"totals {summary}"
     )
@@ -172,7 +233,7 @@ def lw_serve_k_sent(task, k_at: float) -> None:
     task._lw_serve_trial = None
     if trial is not None:
         task._lw_serve_result = {"k_at": k_at, "trial": trial, "frames": 0, "best": 0,
-                                 "last_frame": None}
+                                 "last_frame": None, "crops": [], "pixels": []}
 
 
 def lw_watch_serve_result(task, now: float) -> None:
@@ -189,7 +250,10 @@ def lw_watch_serve_result(task, now: float) -> None:
             return
         pending["last_frame"] = frame
         pending["frames"] += 1
-        pending["best"] = max(pending["best"], serve_burst_pixels(frame))
+        pixels = serve_burst_pixels(frame)
+        pending["best"] = max(pending["best"], pixels)
+        pending.setdefault("pixels", []).append(pixels)
+        pending.setdefault("crops", []).append(result_crop(frame))
         if pending["best"] < SERVE_BURST_MIN_PIXELS:
             return
     task._lw_serve_result = None
@@ -204,14 +268,20 @@ def lw_watch_serve_result(task, now: float) -> None:
     stats[1] += 1
     task._lw_serve_stats = stats
     task.info_set("完美发球", f"{stats[0]}/{stats[1]}")
+    verdict = "perfect" if perfect else "notperfect"
+    image = save_result_frames(
+        task, "serve", f"{verdict}_{pending['best']}px", pending.get("crops")
+    )
     task.log_info(
         f"volleyball serve result: {'perfect' if perfect else 'not perfect'}, gold outline "
-        f"{pending['best']}px in {pending['frames']} frames; K at {trial['delay']:.3f}s; "
-        f"perfect {stats[0]}/{stats[1]}"
+        f"{pending['best']}px in {pending['frames']} frames {pending.get('pixels', [])}; "
+        f"K at {trial['delay']:.3f}s; perfect {stats[0]}/{stats[1]}"
+        + (f" [{image}]" if image else "")
     )
     record_volleyball_frame(
         task, "serve_result", perfect=perfect, outline=pending["best"],
-        frames=pending["frames"], **trial,
+        frames=pending["frames"], pixels=pending.get("pixels", []), image=image or None,
+        venue=timing_venue(task), **trial,
     )
     record_timing_result(task, "serve", trial, perfect)
 

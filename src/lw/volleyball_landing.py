@@ -81,7 +81,8 @@ LANDING_OURS_RADII = 2.0
 # The diagnostic court crop cuts the left and bottom edges where rings and markers often
 # are, so every logged landing decision also keeps an annotated whole-screen snapshot.
 LANDING_SNAPSHOT_WIDTH = 1280
-LANDING_SNAPSHOT_LIMIT = 300
+# 300 ran out 27 minutes into a 2-hour run (2026-11-10).
+LANDING_SNAPSHOT_LIMIT = 1500
 
 
 @dataclass(frozen=True)
