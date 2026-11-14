@@ -131,6 +131,55 @@ class TestGiftTask(unittest.TestCase):
         self.assertEqual(summary["success"], 0)
         self.assertEqual(len(summary["failed"]), 1)
 
+    def test_used_up_gift_is_reported_as_failure_for_daily_retry(self):
+        task = object.__new__(GiftTask)
+        task._report = lambda _message: None
+        task.screenshot = lambda _name: None
+        task.ocr = lambda *_args, **_kwargs: False
+        task._read_character_gift_remaining = lambda: 3
+        task._find_gift_box = lambda _profile: None
+        summary = {"success": 0, "skipped": [], "failed": []}
+
+        GiftTask._give_profile(
+            task,
+            "profile",
+            {"display_name": "早雾", "target_count": 3, "selected_slots": [0]},
+            summary,
+        )
+
+        self.assertEqual(summary["skipped"], [])
+        self.assertEqual(len(summary["failed"]), 1)
+        self.assertIn("早雾: 首屏没有已配置礼物", summary["failed"][0])
+        self.assertIn("0/3", summary["failed"][0])
+
+    def test_do_run_exposes_failures_to_daily_routine(self):
+        task = object.__new__(GiftTask)
+        task.failure_details = ["stale"]
+        task.run_gifts = lambda: {"success": 3, "skipped": [], "failed": ["早雾: 礼物用完"]}
+
+        self.assertFalse(GiftTask.do_run(task))
+        self.assertEqual(task.failure_details, ["早雾: 礼物用完"])
+
+        task.run_gifts = lambda: {"success": 3, "skipped": ["满级"], "failed": []}
+        self.assertTrue(GiftTask.do_run(task))
+        self.assertEqual(task.failure_details, [])
+
+    def test_unvisited_profiles_fail_unless_total_cap_was_reached(self):
+        profiles = {"a": {"display_name": "甲"}}
+        for success, key in ((0, "failed"), (GiftTask.MAX_TOTAL_GIFTS, "skipped")):
+            task = object.__new__(GiftTask)
+            task.manager = SimpleNamespace(get_enabled_profiles=lambda: dict(profiles))
+            task._report = lambda _message: None
+            task.ensure_main = lambda: None
+            task._enter_gift_page_from_main = lambda: None
+            task._scan_character_list = lambda _profiles, summary, s=success: summary.update(
+                success=s
+            )
+
+            summary = GiftTask.run_gifts(task)
+
+            self.assertEqual(len(summary[key]), 1, key)
+
     def test_give_once_does_not_click_an_unlimited_gift(self):
         task = object.__new__(GiftTask)
         gift_box = SimpleNamespace(name="gift_slot_0")

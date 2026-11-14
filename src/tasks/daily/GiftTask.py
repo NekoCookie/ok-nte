@@ -6,13 +6,14 @@ from ok import CannotFindException, TaskDisabledException
 
 from src.gifts.GiftManager import GiftManager
 from src.gifts.layout import GIFT_LAYOUT
+from src.lw.gift_ext import GiftTaskExtMixin  # [lw]
 from src.Labels import Labels
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.utils import image_utils as iu
 
 
-class GiftTask(NTEOneTimeTask, BaseNTETask):
+class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
     """Give only the explicitly captured, first-page gifts to configured characters."""
 
     MAX_TOTAL_GIFTS = 10
@@ -121,8 +122,9 @@ class GiftTask(NTEOneTimeTask, BaseNTETask):
             self.mode = None
 
     def do_run(self) -> bool:
+        self.lw_begin_gift_run()  # [lw]
         summary = self.run_gifts()
-        return not summary["failed"]
+        return self.lw_gift_result(summary)  # [lw] Shortfalls go to the daily retry list.
 
     def run_gifts(self) -> dict:
         profiles = self.manager.get_enabled_profiles()
@@ -143,7 +145,11 @@ class GiftTask(NTEOneTimeTask, BaseNTETask):
             self._scan_character_list(profiles, summary)
             for profile_id, profile in profiles.items():
                 if profile_id not in self._processed_profiles(summary):
-                    summary["skipped"].append(f"{profile['display_name']}: 未在角色列表中找到")
+                    # [lw] Unvisited because of the total cap is a skip; otherwise a failure.
+                    if summary["success"] >= self.MAX_TOTAL_GIFTS:
+                        summary["skipped"].append(f"{profile['display_name']}: 已达赠送总数上限")
+                    else:
+                        summary["failed"].append(f"{profile['display_name']}: 未在角色列表中找到")
             self.ensure_main()
             return summary
         finally:
@@ -329,7 +335,7 @@ class GiftTask(NTEOneTimeTask, BaseNTETask):
         summary.setdefault("processed_profiles", set()).add(profile_id)
         remaining = self._read_character_gift_remaining()
         if remaining is None:
-            summary["skipped"].append(f"{profile['display_name']}: 无法读取赠送次数")
+            summary["failed"].append(f"{profile['display_name']}: 无法读取赠送次数")  # [lw]
             self.screenshot("gift_count_unreadable")
             return
 
@@ -352,7 +358,11 @@ class GiftTask(NTEOneTimeTask, BaseNTETask):
                 return
             gift_box = self._find_gift_box(profile)
             if gift_box is None:
-                summary["skipped"].append(f"{profile['display_name']}: 首屏没有已配置礼物")
+                # [lw] Usually the configured gift is used up; report it for retry.
+                summary["failed"].append(
+                    f"{profile['display_name']}: 首屏没有已配置礼物(可能已用完); "
+                    f"已赠送 {sent}/{requested}"
+                )
                 self.screenshot("gift_not_found")
                 return
             if not self._give_once(gift_box, remaining):
