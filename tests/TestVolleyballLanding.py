@@ -271,6 +271,29 @@ class TestVolleyballLanding(unittest.TestCase):
         self.assertAlmostEqual(reading.marker[1], 880, delta=3)
         self.assertTrue(reading.leave_to_teammate(0.5))
 
+    def test_small_whole_pale_ring_with_glowing_dot_is_found(self):
+        # 理想馆 2026-11-17 second match: mid-court rings were whole but 208-221px, just
+        # under the strict minimum, and 残虹 had dashed before the marker was recognised.
+        frame = court()
+        pale = (245, 225, 202)  # H~104, S~45, V~245
+        cv2.ellipse(frame, (1000, 880), (20, 5), 0, 0, 360, pale, 2)
+        cv2.ellipse(frame, (1000, 880), (6, 2), 0, 0, 360, pale, -1)
+        reading = analyze_landing(frame)
+        self.assertIsNotNone(reading.marker)
+        self.assertAlmostEqual(reading.marker[0], 1000, delta=3)
+        self.assertTrue(reading.leave_to_teammate(0.5))
+
+    def test_far_marker_end_may_overlap_the_dot(self):
+        # Second match strips: a left end reached 15px into a 22px dot.
+        frame = court()
+        pale = (245, 225, 202)
+        cv2.ellipse(frame, (1000, 880), (11, 2), 0, 0, 360, pale, -1)
+        # Left end: the ring's left half, its box reaching into the dot's without touching.
+        cv2.ellipse(frame, (995, 880), (18, 6), 0, 90, 270, pale, 2)
+        cv2.ellipse(frame, (1024, 880), (6, 3), 0, 0, 360, pale, -1)
+        reading = analyze_landing(frame)
+        self.assertIsNotNone(reading.marker)
+
     def test_dim_blue_segments_in_a_row_are_not_a_far_marker(self):
         # The beach court's blue boundary beam, cut by dark ticks, peaks around V 211-234.
         frame = court()
@@ -345,9 +368,9 @@ class TestLandingDiagnostics(unittest.TestCase):
         # At most 3 per rally, 0.8s apart: 10.0, 11.0, 11.9; then the new rally's first.
         self.assertEqual(labels, ["diag_noring"] * 4)
 
-    def test_pale_far_marker_keeps_a_full_resolution_strip(self):
-        # 理想馆 2026-11-17: a back-court marker S~50 never passed the strict marker test.
-        pale = (245, 225, 202)  # H~104, S~45, V~245
+    def test_unrecognised_pale_blue_blob_keeps_a_full_resolution_strip(self):
+        # Pale blue that neither marker test accepts (dot too dim for a far marker).
+        pale = (225, 206, 185)  # H~104, S~45, V~225
         frame = court()
         cv2.ellipse(frame, (1000, 880), (20, 5), 0, 0, 360, pale, 2)
         cv2.ellipse(frame, (1000, 880), (6, 2), 0, 0, 360, pale, -1)
