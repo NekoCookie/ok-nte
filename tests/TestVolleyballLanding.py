@@ -320,5 +320,32 @@ class TestLandingDiagnostics(unittest.TestCase):
         # At most 3 per rally, 0.8s apart: 10.0, 11.0, 11.9; then the new rally's first.
         self.assertEqual(labels, ["diag_noring"] * 4)
 
+    def test_pale_far_marker_keeps_a_full_resolution_strip(self):
+        # 理想馆 2026-11-17: a back-court marker S~50 never passed the strict marker test.
+        pale = (245, 225, 202)  # H~104, S~45, V~245
+        frame = court()
+        cv2.ellipse(frame, (1000, 880), (20, 5), 0, 0, 360, pale, 2)
+        cv2.ellipse(frame, (1000, 880), (6, 2), 0, 0, 360, pale, -1)
+        self.assertIsNone(analyze_landing(frame).marker)
+        with tempfile.TemporaryDirectory() as folder:
+            task = self.make_task()
+            task._lw_volleyball_recorder = SimpleNamespace(root=Path(folder), error=None)
+            with patch("src.lw.volleyball_landing.save_landing_snapshot", return_value=""),                     patch("src.lw.volleyball_landing.record_volleyball_frame"):
+                for now in (10.0, 10.1, 10.4, 10.8, 11.2, 11.6):
+                    with patch("src.lw.volleyball_landing.time.monotonic", return_value=now):
+                        task.frame = frame
+                        lw_rally_keys_allowed(task)
+                with patch("src.lw.volleyball_landing.time.monotonic", return_value=20.0):
+                    task.frame = court(marker=NEAR_US)  # strict marker: nothing to keep
+                    lw_rally_keys_allowed(task)
+            strips = sorted(p.name for p in Path(folder).glob("strip_*.png"))
+            # 0.3s apart and at most 3 per rally: 10.0, 10.4, 10.8.
+            self.assertEqual(strips, [f"strip_000{i}_faint.png" for i in (1, 2, 3)])
+            image = cv2.imread(str(Path(folder) / strips[0]))
+            self.assertEqual(image.shape[:2], (303, 1720))  # landing strip of a 2000x1125 frame
+        summaries = [c.args[0] for c in task.log_info.call_args_list if "rally summary" in c.args[0]]
+        self.assertIn("faint 3", summaries[0])
+
+
 if __name__ == "__main__":
     unittest.main()

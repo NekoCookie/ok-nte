@@ -339,7 +339,22 @@ def save_landing_snapshot(task, reading, label) -> str:
 LANDING_RALLY_GAP_SECONDS = 1.5  # no rally-key turn for this long: the rally is over
 LANDING_DIAG_SNAPSHOTS_PER_RALLY = 3
 LANDING_DIAG_SNAPSHOT_SPACING = 0.8
-LANDING_RALLY_COUNTERS = ("checks", "ring", "marker", "both", "feet", "decided", "overlap", "yields")
+LANDING_RALLY_COUNTERS = (
+    "checks", "ring", "marker", "both", "feet", "decided", "overlap", "yields", "faint",
+)
+# User 2026-11-17: 理想馆, a back-court landing beside 薄荷 was visible for 0.6s before 残虹
+# dashed for it, yet MARKER_HSV never matched: the far marker was smaller and paler (S~50
+# against S>=60). The 512px diagnostic court crops blur it into a smudge, so a pale-blue
+# candidate the strict marker test rejects keeps a lossless full-resolution landing strip.
+FAINT_MARKER_HSV = ((94, 18, 215), (114, 255, 255))
+FAINT_MARKER_AREA_RATIO = (0.00001, 0.0012)
+FAINT_MARKER_ASPECT = (2.0, 7.0)
+# The far marker was ~55x14px at 2560 wide; floor specks are under 30px and, without this,
+# triggered on 39% of that match's frames and used up the per-rally quota at rally start.
+FAINT_MARKER_MIN_WIDTH_RATIO = 0.008
+FAINT_MARKER_PER_RALLY = 3
+FAINT_MARKER_SPACING = 0.3
+FAINT_MARKER_LIMIT = 300
 
 
 def _flush_landing_rally(task) -> None:
@@ -352,6 +367,70 @@ def _flush_landing_rally(task) -> None:
     record_volleyball_frame(
         task, "landing_rally", **{name: rally[name] for name in LANDING_RALLY_COUNTERS}
     )
+
+
+def has_faint_marker(frame) -> bool:
+    """A pale-blue blob in the landing strip that could be a far landing marker."""
+    if not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.size == 0:
+        return False
+    h, w = frame.shape[:2]
+    x0, y0, x1, y1 = LANDING_SEARCH_ROI
+    region = frame[round(y0 * h):round(y1 * h), round(x0 * w):round(x1 * w), :3]
+    if region.size == 0:
+        return False
+    count, _, stats, _ = cv2.connectedComponentsWithStats(
+        _mask(cv2.cvtColor(region, cv2.COLOR_BGR2HSV), FAINT_MARKER_HSV)
+    )
+    low, high = (w * h * r for r in FAINT_MARKER_AREA_RATIO)
+    return any(
+        low <= a <= high
+        and bw >= FAINT_MARKER_MIN_WIDTH_RATIO * w
+        and FAINT_MARKER_ASPECT[0] <= bw / max(1, bh) <= FAINT_MARKER_ASPECT[1]
+        for _, _, bw, bh, a in stats[1:count]
+    )
+
+
+def save_landing_strip(task, label) -> str:
+    """Lossless full-resolution landing strip; JPEG chroma subsampling would wash out a
+    marker a few pixels tall. Returns the file name or ''."""
+    recorder = getattr(task, "_lw_volleyball_recorder", None)
+    frame = getattr(task, "frame", None)
+    if recorder is None or getattr(recorder, "error", None) or not isinstance(frame, np.ndarray):
+        return ""
+    count = getattr(recorder, "lw_landing_strips", 0)
+    if not isinstance(count, int) or count >= FAINT_MARKER_LIMIT:
+        return ""
+    recorder.lw_landing_strips = count + 1
+    h, w = frame.shape[:2]
+    x0, y0, x1, y1 = LANDING_SEARCH_ROI
+    strip = frame[round(y0 * h):round(y1 * h), round(x0 * w):round(x1 * w), :3]
+    name = f"strip_{count + 1:04d}_{label}.png"
+    try:
+        ok, encoded = cv2.imencode(".png", strip)
+        if not ok:
+            return ""
+        encoded.tofile(recorder.root / name)
+    except (OSError, ValueError, cv2.error):
+        return ""
+    return name
+
+
+def _note_faint_marker(task, reading: LandingReading, rally, now: float) -> None:
+    if reading.marker is not None or rally.get("strips", 0) >= FAINT_MARKER_PER_RALLY:
+        return
+    last = rally.get("strip_at")
+    if last is not None and now - last < FAINT_MARKER_SPACING:
+        return
+    if not has_faint_marker(getattr(task, "frame", None)):
+        return
+    rally["faint"] += 1
+    rally["strip_at"] = now
+    rally["strips"] = rally.get("strips", 0) + 1
+    label = "faint_noring" if reading.ring is None else "faint"
+    name = save_landing_strip(task, label)
+    if name:
+        task.log_info(f"volleyball landing: pale-blue blob the marker test rejected; ring "
+                      f"{'missing' if reading.ring is None else 'found'} [{name}]")
 
 
 def _note_landing_reading(task, reading: LandingReading, now: float, far: bool) -> None:
@@ -372,6 +451,7 @@ def _note_landing_reading(task, reading: LandingReading, now: float, far: bool) 
     rally["decided"] += reading.decided
     rally["overlap"] += reading.teammate_radii is not None and not reading.decided
     rally["yields"] += far
+    _note_faint_marker(task, reading, rally, now)
     if reading.decided or rally.get("snapshots", 0) >= LANDING_DIAG_SNAPSHOTS_PER_RALLY:
         return
     if rally["snapshot_at"] is not None and now - rally["snapshot_at"] < LANDING_DIAG_SNAPSHOT_SPACING:
