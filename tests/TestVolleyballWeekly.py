@@ -35,6 +35,8 @@ class WeeklyHarness(VolleyballWeeklyMixin):
         self.info_set = Mock()
         self.reset_match_state = Mock()
         self.get_match_outcome = Mock(return_value=True)
+        self.log_info = Mock()
+        self.screenshot = Mock()
         self.screen = WeeklyScreen(WeeklyPage.UNKNOWN)
         self.texts = {}
         self.ocr = Mock(side_effect=lambda box, **kwargs: self.texts.get(box.name, []))
@@ -614,6 +616,39 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertTrue(self.task.lw_weekly_complete())
         self.assertEqual(self.task.operate_click.call_count, 1)
         self.assertEqual(self.task.match_count, 1)
+
+    def test_event_ending_on_a_won_knockout_match_is_champion_when_ocr_misses_the_title(self):
+        # User 2026-11-17: the championship was won but the page was taken as eliminated.
+        leave = WeeklyScreen(WeeklyPage.LEAVE, button=Box(150, 1000, 70, 40, name="离开"))
+        self.tick(WeeklyScreen(WeeklyPage.CHAMPIONSHIP, button=self.button.copy(name="开始比赛")), 0)
+        self.task.lw_weekly_match_running()
+        self.tick(WeeklyScreen(WeeklyPage.COMPLETE, button=self.button), 10)
+        self.tick(leave, 11)
+        self.tick(leave, 12.1)
+        self.task.info_set.assert_any_call(self.task.INFO_LEVEL_STATUS, "周赛: 已获得冠军, 离开")
+        self.assertTrue(self.task._lw_weekly_champion)
+        self.assertEqual((self.task.match_count, self.task.win_count), (1, 1))
+
+    def test_event_ending_on_a_won_group_match_is_not_champion(self):
+        leave = WeeklyScreen(WeeklyPage.LEAVE, button=Box(150, 1000, 70, 40, name="离开"))
+        self.task.lw_weekly_match_running()
+        self.tick(WeeklyScreen(WeeklyPage.COMPLETE, button=self.button), 10)
+        self.tick(leave, 11)
+        self.tick(leave, 12.1)
+        self.task.info_set.assert_any_call(self.task.INFO_LEVEL_STATUS, "周赛: 已结束, 离开")
+        self.assertFalse(self.task._lw_weekly_champion)
+
+    def test_reward_page_logs_its_text_and_keeps_a_screenshot_once(self):
+        self.task.texts[self.task.WEEKLY_REWARD_ROI] = [
+            Box(640, 690, 200, 50, name="方斯奖励:"), Box(640, 840, 200, 50, name="世界积分:")
+        ]
+        screen = VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.assertEqual(screen.page, WeeklyPage.COMPLETE)
+        self.task.screenshot.assert_called_once_with("weekly_complete")
+        self.assertIn("周赛结算页 OCR", self.task.log_info.call_args.args[0])
+        self.task._lw_weekly_settled = True
+        VolleyballWeeklyMixin.lw_read_weekly_screen(self.task)
+        self.task.screenshot.assert_called_once()
 
     def test_elimination_leave_must_persist_before_clicking(self):
         leave = WeeklyScreen(WeeklyPage.LEAVE, button=Box(150, 1000, 70, 40, name="离开"))

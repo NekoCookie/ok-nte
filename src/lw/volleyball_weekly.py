@@ -153,10 +153,14 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_champion = False
         self._lw_weekly_settled = False
         self._lw_weekly_leave_seen_at = None
+        self._lw_weekly_knockout = False
 
     def lw_weekly_match_running(self):
+        knockout = getattr(self, "_lw_weekly_knockout", False)
         self.lw_reset_weekly_flow()
         self._lw_weekly_in_match = True
+        # The 冠军赛 page precedes every knockout match (logs 2026-11-17).
+        self._lw_weekly_knockout = knockout
 
     def lw_weekly_menu_active(self) -> bool:
         return not self._lw_weekly_in_match
@@ -249,6 +253,11 @@ class VolleyballWeeklyMixin:
             # offers "离开"); the elimination page is closed with its top-right X, which
             # sits where the promotion banner's X does (user 2026-11-10 screenshot).
             champion = "获得冠军" in joined
+            if not getattr(self, "_lw_weekly_settled", False):
+                # User 2026-11-17: a won final was reported as eliminated and nothing said
+                # what the page read; keep the text and the page for the next mismatch.
+                self.log_info(f"周赛结算页 OCR: {reward}")
+                self.screenshot("weekly_complete")
             roi = self.WEEKLY_TAP_ROI if champion else self.WEEKLY_CLOSE_ROI
             return WeeklyScreen(
                 WeeklyPage.COMPLETE, button=self.box_of_screen(*roi), champion=champion
@@ -446,13 +455,17 @@ class VolleyballWeeklyMixin:
                 and now - self._lw_weekly_leave_seen_at < self.WEEKLY_LEAVE_CONFIRM_SECONDS
             ):
                 return True
+            won = self.get_match_outcome()
+            # The reward page title is decorative and its OCR can miss "获得冠军". "离开"
+            # only follows the last match, and a knockout win always leads to another
+            # match except in the final, so a won knockout match here is the title.
+            if self._lw_weekly_knockout and won is True:
+                self._lw_weekly_champion = True
             self.info_set(
                 self.INFO_LEVEL_STATUS,
                 "周赛: 已获得冠军, 离开" if self._lw_weekly_champion else "周赛: 已结束, 离开",
             )
-            self.lw_weekly_click(
-                WeeklyAction.LEAVE, screen.button, now, self.get_match_outcome()
-            )
+            self.lw_weekly_click(WeeklyAction.LEAVE, screen.button, now, won)
             return True
 
         if screen.page == WeeklyPage.SCHEDULE:
@@ -469,6 +482,7 @@ class VolleyballWeeklyMixin:
 
         if screen.page == WeeklyPage.CHAMPIONSHIP:
             self._lw_weekly_roles_verified = False
+            self._lw_weekly_knockout = True
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 冠军赛")
             action = (
                 WeeklyAction.START
