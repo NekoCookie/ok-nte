@@ -593,7 +593,15 @@ def perform_blackbird_axis(char, context):
     elif context is not None and getattr(char, "dark_star_after_heavy", False):
         # The Q1 that opened the round left A4 queued; Dark Star waited for this heavy.
         open_dark_star = getattr(char, "open_dark_star_with_requiem", None)
-        if callable(open_dark_star) and open_dark_star(context):
+        if not char.is_cycle_full():
+            # User 2026-11-17: a ring not full plays on. The Dark Star route holds her for its
+            # 3s, a wait meant for the ring an E fills: after the heavy it stood her on field
+            # 3s for nothing (live 11-13 23:43, 11-17 01:32). Dropped as the expired route
+            # dropped it; kept, OPEN_WAIT would hold the ultimates up to the round setup cap.
+            # A full ring on field later still opens Dark Star (Step.OPEN).
+            char.logger.info("dark star after the heavy dropped: her ring is not full")
+            char.dark_star_after_heavy = False
+        elif callable(open_dark_star) and open_dark_star(context):
             char.dark_star_after_heavy = False  # kept while Requiem is still refused
     finish_axis_turn(char, reason=f"blackbird witch stage {stage} queued")
     return True

@@ -1161,12 +1161,27 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 # A1-A3 does not reach A5 here; the A5 stint does.
                 char = self.attack_char(stage, unlock_taps=1 if opened else 99)
                 char.task.chars[1].index = 1
+                char._cycle_full = True
                 char.dark_star_after_heavy = True
                 char.open_dark_star_with_requiem = mock.Mock(return_value=True)
                 context = mock.Mock()
                 self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
                 self.assertEqual(char.open_dark_star_with_requiem.called, opened)
                 self.assertEqual(char.dark_star_after_heavy, not opened)
+
+    def test_a_ring_not_full_after_the_heavy_plays_on_instead_of_waiting(self):
+        # User 2026-11-17: the Dark Star route stood her on field 3s for a ring not full
+        # (live 11-13 23:43, 11-17 01:32).
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND, unlock_taps=1)
+        char.task.chars[1].index = 1
+        char._cycle_full = False
+        char.dark_star_after_heavy = True
+        char.open_dark_star_with_requiem = mock.Mock(return_value=True)
+        context = mock.Mock()
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, context))
+        char.open_dark_star_with_requiem.assert_not_called()
+        context.request_route.assert_not_called()
+        self.assertFalse(char.dark_star_after_heavy)
 
     def test_only_zankou_may_take_over_while_a4_waits(self):
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
