@@ -1137,8 +1137,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         readings = dead_portrait.describe_slots(self.frame, boxes)
         saved = dead_portrait.save_diag_frame(self.frame, label)
         self.log_info(
-            f"dead portrait diag {label}: colourful/lamb {readings}"
-            f" (grey < {dead_portrait.GREY_MAX_COLOURFUL}, lamb >= {dead_portrait.LAMB_MIN_MATCH})"
+            f"dead portrait diag {label}: colourful/dark/lamb {readings}"
+            f" (grey: colourful < {dead_portrait.GREY_MAX_COLOURFUL}"
+            f" and dark >= {dead_portrait.GREY_MIN_DARK}; lamb >= {dead_portrait.LAMB_MIN_MATCH})"
             f", frame {saved or 'not saved'}"
         )
 

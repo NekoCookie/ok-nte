@@ -16,7 +16,7 @@ BOXES = [SimpleNamespace(x=2374, y=279 + 176 * i, width=60, height=77) for i in 
 
 
 def _frame(looks):
-    """looks: one of "alive", "grey", "lamb" per slot."""
+    """looks: one of "alive", "grey", "translucent", "lamb" per slot."""
 
     rng = np.random.default_rng(0)
     frame = np.full((1440, 2560, 3), 40, np.uint8)
@@ -29,6 +29,10 @@ def _frame(looks):
             region[..., 0] = 30
         elif look == "grey":
             region[:] = rng.integers(60, 200, region.shape[:2], dtype=np.uint8)[..., None]
+        elif look == "translucent":
+            # A pale portrait over a bright scene: washed out, a little colour, no dark pixel.
+            region[:] = rng.integers(160, 230, region.shape[:2], dtype=np.uint8)[..., None]
+            region[::40, :] = (90, 90, 230)
         else:
             region[:] = lamb
     return frame
@@ -90,6 +94,16 @@ class TestDeadPortrait(unittest.TestCase):
             [dead_portrait.portrait_dead(frame, box) for box in BOXES],
             [False, True, True, False],
         )
+
+    def test_a_translucent_pale_portrait_is_not_dead(self):
+        # Live 11-17: Zankou and Sakiri see-through over a bright scene read 0.02-0.05
+        # colourful with no dark pixel; dead Zankou (11-05) was 0.001 with 0.025 dark.
+        frame = _frame(("alive", "translucent", "alive", "alive"))
+        self.assertLess(dead_portrait.colourful_ratio(frame, BOXES[1]), 0.05)
+        self.assertFalse(dead_portrait.portrait_dead(frame, BOXES[1]))
+        task = _Task([frame] * dead_portrait.CONFIRM_FRAMES)
+        task.lw_refresh_dead_from_portraits()
+        self.assertFalse(task.chars[1].is_dead)
 
     def test_a_dead_look_over_consecutive_frames_marks_the_teammate(self):
         dead = _frame(("alive", "grey", "alive", "lamb"))

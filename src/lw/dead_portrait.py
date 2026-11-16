@@ -6,6 +6,14 @@ allowed, otherwise 10s of switch-key presses per dead teammate. Measured on 2560
 screenshots inside each ``box_char_N``: the grey portrait has 0.01 of its pixels colourful
 (saturation > 60) against 0.12 for the palest living one; the lamb template matches its own
 portrait 1.00 and the others at most 0.41.
+
+User 2026-11-17: the grey test alone also took a translucent portrait for a dead one. Team
+portraits turn see-through at times (often right after an ultimate or entry animation), and
+the white-haired ones (Zankou, Sakiri) over a bright scene fell to 0.020-0.049 colourful.
+The dead portrait is grey but opaque: Zankou dead (11-05 shot) read 0.001 colourful with
+0.025 of its pixels dark (outlines, eyes), while the three translucent ones had no dark
+pixel at all and the living ones 0.012-0.57. Grey now needs both: under 0.01 colourful and
+dark pixels present. One dead sample (JPEG) so far: re-check on the next real death.
 """
 
 from __future__ import annotations
@@ -23,7 +31,9 @@ logger = Logger.get_logger(__name__)
 LAMB_TEMPLATE = os.path.join("assets", "lw_dead_portrait", "lamb.png")
 REF_WIDTH = 2560
 COLOURFUL_SATURATION = 60
-GREY_MAX_COLOURFUL = 0.05
+GREY_MAX_COLOURFUL = 0.01
+DARK_VALUE = 70  # HSV value below this counts as a dark (outline) pixel
+GREY_MIN_DARK = 0.005
 LAMB_MIN_MATCH = 0.7
 LAMB_SEARCH_PAD = 15  # reference pixels around the portrait box
 CONFIRM_FRAMES = 3
@@ -52,6 +62,16 @@ def colourful_ratio(frame, box) -> float | None:
     return float((saturation > COLOURFUL_SATURATION).mean())
 
 
+def dark_ratio(frame, box) -> float | None:
+    """Share of the portrait's pixels darker than ``DARK_VALUE`` (outlines, eyes)."""
+
+    patch = _crop(frame, box)
+    if patch.size == 0:
+        return None
+    value = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[..., 2]
+    return float((value < DARK_VALUE).mean())
+
+
 def lamb_score(frame, box) -> float | None:
     """Best lamb template match around the portrait; None when it cannot be read."""
 
@@ -68,8 +88,13 @@ def lamb_score(frame, box) -> float | None:
 
 
 def portrait_grey(frame, box) -> bool:
+    """Grey and opaque: no colour left, but its dark outlines still show."""
+
     ratio = colourful_ratio(frame, box)
-    return ratio is not None and ratio < GREY_MAX_COLOURFUL
+    if ratio is None or ratio >= GREY_MAX_COLOURFUL:
+        return False
+    dark = dark_ratio(frame, box)
+    return dark is not None and dark >= GREY_MIN_DARK
 
 
 def portrait_lamb(frame, box) -> bool:
@@ -85,7 +110,8 @@ def portrait_dead(frame, box) -> bool:
 # Live: Zankou was marked dead around nearly every Blackbird Q1 and came back once her Witch
 # turn ended, so the overlap lost its partner. The log alone cannot tell what greyed the
 # portrait: each mark and unmark saves the confirming frame and logs every slot's reading.
-# Remove once the cause is found.
+# Cause found (translucent portraits, see the module notes); kept until a real death has
+# confirmed the opaque-grey thresholds, then remove.
 
 DIAG_DIR = os.path.join("logs", "dead_portrait_diag")
 DIAG_MAX_FILES = 60
@@ -93,13 +119,14 @@ _diag_saved = 0
 
 
 def describe_slots(frame, boxes) -> str:
-    """Every slot's colourful share and lamb match, e.g. ``1=0.31/0.12 2=0.02/0.20``."""
+    """Every slot's colourful share, dark share and lamb match, e.g. ``1=0.31/0.05/0.12``."""
 
     def fmt(value):
         return "na" if value is None else f"{value:.3f}"
 
     return " ".join(
-        f"{slot}={fmt(colourful_ratio(frame, box))}/{fmt(lamb_score(frame, box))}"
+        f"{slot}={fmt(colourful_ratio(frame, box))}/{fmt(dark_ratio(frame, box))}"
+        f"/{fmt(lamb_score(frame, box))}"
         for slot, box in boxes
     )
 
