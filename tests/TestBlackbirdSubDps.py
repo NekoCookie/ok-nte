@@ -500,6 +500,21 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.assertEqual(self.blackbird.left_field_time, -1.0)
         self.assertIs(self.blackbird.dark_star_step(), Step.IDLE)
 
+    def test_any_ring_reaction_with_requiem_settles_the_dark_star_owed_after_the_heavy(self):
+        # Live 11-17 01:32: a dodge broke her A5 string, RU's element reaction spent her ring
+        # on Requiem, and the Dark Star owed after the next heavy waited 3s for an empty ring.
+        self.blackbird.dark_star_after_heavy = True
+        self.blackbird.lw_on_element_reaction(self.team.requiem)
+
+        self.assertFalse(self.blackbird.dark_star_after_heavy)
+        self.assertTrue(self.blackbird.dark_star_opened)
+
+    def test_a_ring_reaction_with_sakiri_keeps_the_dark_star_owed_after_the_heavy(self):
+        self.blackbird.dark_star_after_heavy = True
+        self.blackbird.lw_on_element_reaction(self.team.sakiri)
+
+        self.assertTrue(self.blackbird.dark_star_after_heavy)
+
     def test_reaction_with_sakiri_does_not_open_dark_star(self):
         self.blackbird.lw_on_element_reaction(self.team.sakiri)
 

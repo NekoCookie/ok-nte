@@ -1297,6 +1297,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return
         self.left_field_time = self._stamp()
         self.round_start = -1.0
+        # Dark Star is open now, whichever switch made the ring reaction. Live 2026-11-13
+        # 23:49 and 11-17 01:32: a dodge broke her A5 string, RU's element reaction took her
+        # full ring to Requiem, and the Dark Star still owed after her next heavy waited 3s
+        # for a ring that was spent.
+        self.dark_star_after_heavy = False
         if not self.dark_star_opened:
             self.logger.info("first dark star of the combat opened")
         self.dark_star_opened = True
