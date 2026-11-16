@@ -30,6 +30,14 @@ RING_ASPECT = 3.75
 MARKER_MIN_AREA_RATIO = 0.00006
 MARKER_MAX_AREA_RATIO = 0.0012
 MARKER_ASPECT = (2.0, 7.0)
+# Far marker pieces (see find_far_marker); fractions of the frame area / width.
+FAR_MARKER_HSV = ((96, 40, 210), (112, 200, 255))
+FAR_MARKER_PART_AREA_RATIO = (0.000004, 0.0004)
+FAR_MARKER_DOT_ASPECT = 2.0
+FAR_MARKER_DOT_MIN_V = 240
+FAR_MARKER_MAX_GAP = 1.2  # of the dot width
+FAR_MARKER_OVERLAP = 0.3  # of the dot width
+FAR_MARKER_SPAN_RATIO = (0.012, 0.06)  # observed 62-91px at 2560 wide
 # The ring is a ground circle: offsets divided by its half axes are ground distances in
 # ring radii, so depth foreshortening does not shrink the teammate side.
 # Teammate (薄荷): her cyan hair says who she is and her brown wooden-heel sandals say where
@@ -204,6 +212,10 @@ def analyze_landing(frame) -> LandingReading:
         if has_dot and a > best:
             best = a
             marker = (ox + cx, oy + cy)
+    if marker is None:
+        far = find_far_marker(hsv, area, w)
+        if far is not None:
+            marker = (ox + far[0], oy + far[1])
 
     if not (ring and marker):
         return LandingReading(ring, marker)
@@ -217,6 +229,51 @@ def analyze_landing(frame) -> LandingReading:
     if feet is None:
         return LandingReading(ring, marker, distance)
     return LandingReading(ring, marker, distance, feet, radii(feet, ring), radii(marker, feet))
+
+
+def find_far_marker(hsv, area, frame_width) -> tuple[float, float] | None:
+    """A distant landing marker: centre dot with the two side ends of its ring in one row.
+
+    2026-11-17 理想馆 full-resolution strips: on back-court landings the thin front and back
+    arcs of the ring fall below MARKER_HSV, leaving a left end, the dot and a right end of
+    20-130px each, all under the strict minimum area, so 残虹 dashed for 薄荷's balls.
+    """
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(_mask(hsv, FAR_MARKER_HSV))
+    low, high = (area * r for r in FAR_MARKER_PART_AREA_RATIO)
+    parts = [i for i in range(1, count) if low <= stats[i][4] <= high]
+    best, best_area = None, 0
+    for c in parts:
+        x, y, bw, bh, a = (int(v) for v in stats[c])
+        if bw < FAR_MARKER_DOT_ASPECT * bh or a <= best_area:
+            continue
+        cy = y + bh / 2
+
+        def nearest_end(left):
+            gaps = []
+            for p in parts:
+                px, py, pw, ph, _ = (int(v) for v in stats[p])
+                if p == c or abs(py + ph / 2 - cy) > max(bh, ph):
+                    continue
+                gap = x - (px + pw) if left else px - (x + bw)
+                if -FAR_MARKER_OVERLAP * bw <= gap <= FAR_MARKER_MAX_GAP * bw:
+                    gaps.append((gap, p))
+            return min(gaps) if gaps else None
+
+        left, right = nearest_end(True), nearest_end(False)
+        if not (left and right):
+            continue
+        g1, g2 = max(left[0], 1), max(right[0], 1)
+        if max(g1, g2) > 3 * min(g1, g2) + 4:
+            continue  # the two ends sit symmetrically around the dot
+        span = stats[right[1]][0] + stats[right[1]][2] - stats[left[1]][0]
+        if not (FAR_MARKER_SPAN_RATIO[0] * frame_width <= span <= FAR_MARKER_SPAN_RATIO[1] * frame_width):
+            continue
+        # The dot glows (V90 243-255 on 30 real markers); the beach court's blue boundary
+        # beam, cut into segments by its dark ticks, stays at V90 211-234.
+        if np.percentile(hsv[labels == c][:, 2], 90) < FAR_MARKER_DOT_MIN_V:
+            continue
+        best, best_area = (x + bw / 2, cy), a
+    return best
 
 
 def find_teammate_feet(frame, ring) -> tuple[float, float] | None:

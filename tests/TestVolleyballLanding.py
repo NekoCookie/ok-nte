@@ -252,6 +252,31 @@ class TestVolleyballLanding(unittest.TestCase):
         self.assertAlmostEqual(reading.ring[0], 386, delta=4)
         self.assertAlmostEqual(reading.distance_radii, 1.43, delta=0.15)
 
+    @staticmethod
+    def far_marker(frame, center, color):
+        # A far marker as the strict mask sees it: the thin front and back arcs are gone,
+        # leaving the two side ends of the ring and the centre dot in one row.
+        mx, my = center
+        cv2.ellipse(frame, (mx, my), (12, 3), 0, 0, 360, color, -1)
+        cv2.ellipse(frame, (mx - 24, my), (7, 4), 0, 0, 360, color, -1)
+        cv2.ellipse(frame, (mx + 24, my), (7, 4), 0, 0, 360, color, -1)
+
+    def test_far_marker_split_into_dot_and_ring_ends_is_found(self):
+        # 理想馆 2026-11-17: back-court markers beside 薄荷 were never found and 残虹 dashed.
+        frame = court()
+        self.far_marker(frame, (1000, 880), (245, 225, 202))  # S~45, V~245
+        reading = analyze_landing(frame)
+        self.assertIsNotNone(reading.marker)
+        self.assertAlmostEqual(reading.marker[0], 1000, delta=3)
+        self.assertAlmostEqual(reading.marker[1], 880, delta=3)
+        self.assertTrue(reading.leave_to_teammate(0.5))
+
+    def test_dim_blue_segments_in_a_row_are_not_a_far_marker(self):
+        # The beach court's blue boundary beam, cut by dark ticks, peaks around V 211-234.
+        frame = court()
+        self.far_marker(frame, (1000, 880), (220, 190, 150))  # same hue, V~220
+        self.assertIsNone(analyze_landing(frame).marker)
+
     def test_ring_split_by_legs_is_joined_and_height_follows_width(self):
         frame = court(marker=NEAR_US, own_shoes=False)
         # Legs hide the whole top arc and the middle of the front arc.
