@@ -14,7 +14,11 @@ from src.lw.volleyball_diagnostics import record_volleyball_frame
 # The bottom strip is excluded: the green network-latency bars there merged into the ring.
 LANDING_SEARCH_ROI = (0.0, 0.70, 0.86, 0.97)
 # Ring: green (OpenCV H~70, S~77, V~210 on the supplied 2000x1125 screenshots).
-RING_HSV = ((50, 45, 140), (88, 255, 255))
+# Once the camera pulls back mid-rally the ring turns thin and pale: S 27-54 (median 38) on
+# the 2026-11-17 理想馆 snapshots, so S>=45 missed the ring whenever the marker was up and
+# 薄荷's balls were raced. Over 365 logged snapshots S>=14 still found only real rings;
+# 22 keeps headroom for full-resolution floor noise the downscaled snapshots smooth out.
+RING_HSV = ((50, 22, 140), (88, 255, 255))
 # Marker: H~105, V>=237; the same-hue court lines never exceeded V 210.
 MARKER_HSV = ((96, 60, 228), (112, 200, 255))
 RING_MIN_AREA_RATIO = 0.00005

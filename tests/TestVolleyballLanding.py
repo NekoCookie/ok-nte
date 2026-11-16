@@ -19,6 +19,7 @@ from src.lw.volleyball_landing import (
 
 SAND = (205, 210, 215)
 RING_BGR = (120, 210, 90)  # H~70 green, like the controlled player's ring
+PALE_RING_BGR = (180, 200, 170)  # H~70, S~38: the ring once the camera pulls back
 MARKER_BGR = (252, 203, 151)  # H~105, V~252, like the landing marker
 LINE_BGR = (200, 150, 95)  # same hue as the marker but darker, like court lines
 HAIR_BGR = (200, 164, 22)  # H~96, S~227, like the teammate's cyan hair
@@ -240,6 +241,15 @@ class TestVolleyballLanding(unittest.TestCase):
         reading = analyze_landing(frame)
         self.assertAlmostEqual(reading.ring[0], 386, delta=4)
         self.assertAlmostEqual(reading.ring[2], 139, delta=5)
+        self.assertAlmostEqual(reading.distance_radii, 1.43, delta=0.15)
+
+    def test_pale_ring_of_a_pulled_back_camera_is_found(self):
+        # 理想馆 2026-11-17: mid-rally the ring measured S 27-54 and every reading missed it.
+        with patch(f"{__name__}.RING_BGR", PALE_RING_BGR):
+            frame = court(marker=NEAR_US)
+        reading = analyze_landing(frame)
+        self.assertIsNotNone(reading.ring)
+        self.assertAlmostEqual(reading.ring[0], 386, delta=4)
         self.assertAlmostEqual(reading.distance_radii, 1.43, delta=0.15)
 
     def test_ring_split_by_legs_is_joined_and_height_follows_width(self):
