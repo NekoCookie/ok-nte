@@ -484,7 +484,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 and context is not None
                 and context.has_strict_route()
             ):
-                self.sleep(0.05)
+                self._attack_while_dark_star_ring_fills(context)
                 return
             self.stint_opens_dark_star = False
             self.sync_witch_form_with_screen(coaxis_enabled)
@@ -1250,6 +1250,30 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             f"skill icon white {self._skill_icon_white():.3f}, "
             f"skill on cd {self.lw_skill_on_cd()}"
         )
+
+    DARK_STAR_WAIT_ATTACK_INTERVAL = 0.1
+
+    def _attack_while_dark_star_ring_fills(self, context) -> None:
+        """Normals every 0.1s while the Dark Star route waits for her full ring.
+
+        User 2026-11-17: a wait in combat attacks. It used to return at once, leaving one
+        normal per combat loop (about 0.55s: 5 normals in a 3s wait). Ends once the ring
+        reads full (the planner then switches to Requiem), the route is gone (fulfilled or
+        expired), or she cannot attack (switched out, animation, out of the team).
+        """
+        from src.lw.dark_star_ring_diag import RingWaitDiag
+
+        diag = RingWaitDiag(self)
+        # Program guard over the route's own 3s: the loop never outlives a route it lost.
+        deadline = self._stamp() + self.DARK_STAR_REACTION_WAIT + 0.5
+        while context.has_strict_route() and self._stamp() < deadline:
+            tick = self._stamp()
+            self.task.next_frame()
+            ring_full = bool(self.is_cycle_full())
+            diag.tick(ring_full)
+            if ring_full or not self.fill_idle_attack(self.DARK_STAR_WAIT_ATTACK_INTERVAL):
+                return
+            self.sleep(max(0.0, self.DARK_STAR_WAIT_ATTACK_INTERVAL - (self._stamp() - tick)))
 
     @staticmethod
     def _stamp() -> float:

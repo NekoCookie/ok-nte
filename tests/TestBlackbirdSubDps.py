@@ -74,6 +74,9 @@ class _Task:
     def find_one(self, feature):
         return False
 
+    def next_frame(self):
+        return None
+
     def time_elapsed_accounting_for_freeze(self, start):
         if start < 0:
             return 10000
@@ -115,6 +118,13 @@ def _make_blackbird(task=None, ult_ready=True, second_ult_ready=True, skill_read
     char.click_ultimate = click_ultimate
     char.click_skill = lambda down_time=0.01: click_skill()
     char.normal_attack = lambda: None
+    char.idle_attacks = []
+
+    def fill_idle_attack(interval=None):
+        char.idle_attacks.append(_Clock.now)
+        return True
+
+    char.fill_idle_attack = fill_idle_attack
     char.now = lambda: _Clock.now
     char._stamp = lambda: _Clock.now
     char.sleep = lambda duration: setattr(_Clock, "now", _Clock.now + duration)
@@ -707,12 +717,18 @@ class TestBlackbirdReactionHandoff(unittest.TestCase):
         self.assertFalse(waiting.has_intro)
         self.assertFalse(self.team.blackbird.dark_star_opened)
 
-        self.planner.perform_current_char(self.team.blackbird)
-        self.assertIs(
-            self.planner.decide_switch(self.team.blackbird).target, self.team.blackbird
-        )
-        self.assertTrue(self.team.blackbird.stint_opens_dark_star)
-        self.cycle_full = True
+        # While the route waits she attacks every 0.1s; the ring fills after the third.
+        blackbird = self.team.blackbird
+
+        def fill_idle_attack(interval=None):
+            blackbird.idle_attacks.append(_Clock.now)
+            self.cycle_full = len(blackbird.idle_attacks) >= 3
+            return True
+
+        blackbird.fill_idle_attack = fill_idle_attack
+        self.planner.perform_current_char(blackbird)
+        self.assertEqual(len(blackbird.idle_attacks), 3)
+        self.assertTrue(blackbird.stint_opens_dark_star)
         decision = self.planner.decide_switch(self.team.blackbird)
         self.assertIs(decision.target, self.team.requiem)
         self.assertTrue(decision.has_intro)
@@ -728,6 +744,18 @@ class TestBlackbirdReactionHandoff(unittest.TestCase):
         self.assertTrue(self.team.blackbird.dark_star_opened)
         self.assertEqual(self.team.blackbird.left_field_time, _Clock.now)
         self.assertFalse(self.planner.has_strict_route(self.team.requiem))
+
+    def test_the_ring_wait_attacks_every_tenth_until_the_route_expires(self):
+        # User 2026-11-17: one normal per combat loop (about 0.55s) used to be all she did.
+        self.planner.perform_current_char(self.team.blackbird)
+        start = _Clock.now
+        self.planner.perform_current_char(self.team.blackbird)
+        attacks = self.team.blackbird.idle_attacks
+        self.assertGreaterEqual(len(attacks), 25)
+        gaps = [later - earlier for earlier, later in zip(attacks, attacks[1:])]
+        self.assertLessEqual(max(gaps), 0.1 + 1e-9)
+        self.assertLessEqual(_Clock.now - start, self.team.blackbird.DARK_STAR_REACTION_WAIT + 0.2)
+        self.assertFalse(self.planner.has_strict_route(self.team.blackbird))
 
     def test_dead_requiem_releases_support_without_opening_dark_star(self):
         self.planner.perform_current_char(self.team.blackbird)
