@@ -1109,6 +1109,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             if not self.is_in_team():
                 return
             changed = self._lw_dead_portrait_changes(changed)
+        self._lw_dead_portrait_diag(changed)
         for char in changed:
             if char.is_dead:
                 char.clear_dead()
@@ -1118,6 +1119,28 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                 char.mark_dead("portrait shows dead (grey or lamb)")
                 char.lw_dead_portrait_seen = self.combat_session
                 self.log_info(f"{char.char_name} 头像变灰或变小羊, 标记战死")
+
+    def _lw_dead_portrait_diag(self, changed) -> None:
+        """Temporary diagnostic: the confirming frame and every slot's portrait reading."""
+        from src.lw import dead_portrait
+
+        if not changed:
+            return
+        label = "_".join(
+            f"slot{char.index + 1}{'alive' if char.is_dead else 'dead'}" for char in changed
+        )
+        boxes = [
+            (char.index + 1, self.get_char_box(char.index))
+            for char in self.chars or ()
+            if char is not None
+        ]
+        readings = dead_portrait.describe_slots(self.frame, boxes)
+        saved = dead_portrait.save_diag_frame(self.frame, label)
+        self.log_info(
+            f"dead portrait diag {label}: colourful/lamb {readings}"
+            f" (grey < {dead_portrait.GREY_MAX_COLOURFUL}, lamb >= {dead_portrait.LAMB_MIN_MATCH})"
+            f", frame {saved or 'not saved'}"
+        )
 
     def _lw_dead_portrait_changes(self, chars) -> list:
         from src.lw import dead_portrait

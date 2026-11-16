@@ -1,8 +1,10 @@
 """[lw] Dead teammates read from the team-bar portraits (grey or Iroi's lamb)."""
 
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
@@ -49,6 +51,7 @@ class _Char:
 class _Task:
     lw_refresh_dead_from_portraits = CombatExtMixin.lw_refresh_dead_from_portraits
     _lw_dead_portrait_changes = CombatExtMixin._lw_dead_portrait_changes
+    _lw_dead_portrait_diag = CombatExtMixin._lw_dead_portrait_diag
 
     def __init__(self, frames):
         self.frames = list(frames)
@@ -73,6 +76,14 @@ ALIVE = ("alive",) * 4
 
 
 class TestDeadPortrait(unittest.TestCase):
+    def setUp(self):
+        self.diag_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.diag_dir.cleanup)
+        for name, value in (("DIAG_DIR", self.diag_dir.name), ("_diag_saved", 0)):
+            patcher = patch.object(dead_portrait, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_grey_and_lamb_portraits_read_dead(self):
         frame = _frame(("alive", "grey", "lamb", "alive"))
         self.assertEqual(
@@ -110,6 +121,24 @@ class TestDeadPortrait(unittest.TestCase):
         task = _Task([_frame(("grey",) * 4)] * 3)
         task.lw_refresh_dead_from_portraits()
         self.assertEqual([char.is_dead for char in task.chars], [False, True, True, True])
+
+    def test_each_mark_and_unmark_saves_its_confirming_frame(self):
+        dead = _frame(("alive", "grey", "alive", "alive"))
+        task = _Task([dead] * dead_portrait.CONFIRM_FRAMES + [_frame(ALIVE)] * 3)
+        task.lw_refresh_dead_from_portraits()
+        task.next_frame()
+        task.lw_refresh_dead_from_portraits()
+        saved = sorted(os.listdir(self.diag_dir.name))
+        self.assertEqual(len(saved), 2)
+        self.assertIn("slot2dead", saved[0])
+        self.assertIn("slot2alive", saved[1])
+        frame = cv2.imread(os.path.join(self.diag_dir.name, saved[0]))
+        self.assertTrue(np.array_equal(frame, dead))
+
+    def test_no_frame_is_saved_without_a_change(self):
+        task = _Task([_frame(ALIVE)] * 3)
+        task.lw_refresh_dead_from_portraits()
+        self.assertEqual(os.listdir(self.diag_dir.name), [])
 
 
 if __name__ == "__main__":

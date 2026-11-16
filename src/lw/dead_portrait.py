@@ -11,10 +11,14 @@ portrait 1.00 and the others at most 0.41.
 from __future__ import annotations
 
 import os
+import time
 from functools import cache
 
 import cv2
 import numpy as np
+from ok import Logger
+
+logger = Logger.get_logger(__name__)
 
 LAMB_TEMPLATE = os.path.join("assets", "lw_dead_portrait", "lamb.png")
 REF_WIDTH = 2560
@@ -38,26 +42,85 @@ def _crop(frame, box, pad=0):
     return frame[y1:y2, x1:x2]
 
 
-def portrait_grey(frame, box) -> bool:
+def colourful_ratio(frame, box) -> float | None:
+    """Share of the portrait's pixels with saturation above ``COLOURFUL_SATURATION``."""
+
     patch = _crop(frame, box)
     if patch.size == 0:
-        return False
+        return None
     saturation = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[..., 1]
-    return float((saturation > COLOURFUL_SATURATION).mean()) < GREY_MAX_COLOURFUL
+    return float((saturation > COLOURFUL_SATURATION).mean())
 
 
-def portrait_lamb(frame, box) -> bool:
+def lamb_score(frame, box) -> float | None:
+    """Best lamb template match around the portrait; None when it cannot be read."""
+
     template = _lamb_template()
     if template is None:
-        return False
+        return None
     scale = frame.shape[1] / REF_WIDTH
     if abs(scale - 1) > 1e-3:
         template = cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     region = _crop(frame, box, pad=round(LAMB_SEARCH_PAD * scale))
     if region.shape[0] < template.shape[0] or region.shape[1] < template.shape[1]:
-        return False
-    return float(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED).max()) >= LAMB_MIN_MATCH
+        return None
+    return float(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED).max())
+
+
+def portrait_grey(frame, box) -> bool:
+    ratio = colourful_ratio(frame, box)
+    return ratio is not None and ratio < GREY_MAX_COLOURFUL
+
+
+def portrait_lamb(frame, box) -> bool:
+    score = lamb_score(frame, box)
+    return score is not None and score >= LAMB_MIN_MATCH
 
 
 def portrait_dead(frame, box) -> bool:
     return portrait_grey(frame, box) or portrait_lamb(frame, box)
+
+
+# ---------- Temporary diagnostic (user 2026-11-17) ----------
+# Live: Zankou was marked dead around nearly every Blackbird Q1 and came back once her Witch
+# turn ended, so the overlap lost its partner. The log alone cannot tell what greyed the
+# portrait: each mark and unmark saves the confirming frame and logs every slot's reading.
+# Remove once the cause is found.
+
+DIAG_DIR = os.path.join("logs", "dead_portrait_diag")
+DIAG_MAX_FILES = 60
+_diag_saved = 0
+
+
+def describe_slots(frame, boxes) -> str:
+    """Every slot's colourful share and lamb match, e.g. ``1=0.31/0.12 2=0.02/0.20``."""
+
+    def fmt(value):
+        return "na" if value is None else f"{value:.3f}"
+
+    return " ".join(
+        f"{slot}={fmt(colourful_ratio(frame, box))}/{fmt(lamb_score(frame, box))}"
+        for slot, box in boxes
+    )
+
+
+def save_diag_frame(frame, label: str) -> str | None:
+    """Write the frame under ``DIAG_DIR`` (capped per run); return the file name."""
+
+    global _diag_saved
+    if _diag_saved >= DIAG_MAX_FILES or not isinstance(frame, np.ndarray):
+        return None
+    _diag_saved += 1
+    now = time.time()
+    stamp = time.strftime("%H-%M-%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
+    name = f"{_diag_saved:03d}_{stamp}_{label}.png"
+    try:
+        os.makedirs(DIAG_DIR, exist_ok=True)
+        ok, buffer = cv2.imencode(".png", frame)
+        if not ok:
+            return None
+        buffer.tofile(os.path.join(DIAG_DIR, name))
+    except OSError as error:
+        logger.warning(f"dead portrait diag frame not saved: {error}")
+        return None
+    return name
