@@ -88,7 +88,10 @@ LANDING_CHECK_INTERVAL = 0.1
 # Whatever cannot be judged is received by us, except right after leaving a ball to the
 # teammate: live run 2026-11-03 resumed J within 0.1s in 5 of 7 yields because she stepped
 # onto the marker (or our hair hid her heels). That ball stays hers until the marker shows
-# up within this many radii of us, a fresh reading says it is ours, or the hold expires.
+# up within this many radii of us, a fresh reading says it is ours, or the marker has been
+# gone for the hold time. While the marker stays up away from us the hold does not run out:
+# live run 2026-11-24 理想馆, 薄荷 jumped by the marker 7.3 radii from us, her feet left the
+# ground and vanished, the 1s hold expired and 残虹 ran in from outside the court with 12 J.
 LANDING_HOLD_SECONDS = 1.0
 LANDING_OURS_RADII = 2.0
 # The diagnostic court crop cuts the left and bottom edges where rings and markers often
@@ -587,9 +590,12 @@ def lw_rally_keys_allowed(task) -> bool:
     elif reading.distance_radii is not None and reading.distance_radii <= LANDING_OURS_RADII:
         far = False
     else:
-        far = held and now - getattr(task, "_lw_landing_far_at", now) < LANDING_HOLD_SECONDS
-    if far and reading.decided:
-        task._lw_landing_far_at = now
+        far = held and (
+            reading.marker is not None
+            or now - getattr(task, "_lw_landing_far_at", now) < LANDING_HOLD_SECONDS
+        )
+    if far and (reading.decided or reading.marker is not None):
+        task._lw_landing_far_at = now  # the hold counts from the yielded marker's last sighting
     visible = reading.distance_radii is not None
     if visible and not getattr(task, "_lw_landing_marker_visible", False) and far == held:
         # A new landing marker without a decision change: still log what was measured.

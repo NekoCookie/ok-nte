@@ -172,8 +172,21 @@ class TestVolleyballLanding(unittest.TestCase):
         # She steps onto the marker, then our hair hides her heels.
         self.assertFalse(self.allowed(task, 10.3, court()))
         self.assertFalse(self.allowed(task, 10.6, court(marker=NEAR_MATE, mate=None)))
-        self.assertFalse(self.allowed(task, 10.9, court()))
-        self.assertTrue(self.allowed(task, 11.05, court()))
+        # The hold runs a second from the marker's last sighting at 10.6.
+        self.assertFalse(self.allowed(task, 11.5, court()))
+        self.assertTrue(self.allowed(task, 11.65, court()))
+        self.assertIn("hold expired", self.logged(task)[-1])
+
+    def test_yielded_ball_stays_hers_while_its_marker_stays_up_away_from_us(self):
+        # 理想馆 2026-11-24: 薄荷 jumped beside the marker, her feet vanished for 3s and the
+        # 1s hold let 残虹 run in from outside the court.
+        task = self.make_task()
+        self.assertFalse(self.allowed(task, 10.0, court(marker=NEAR_MATE)))
+        for now in (10.5, 11.2, 12.0, 13.0):
+            self.assertFalse(self.allowed(task, now, court(marker=NEAR_MATE, mate=None)))
+        # The ball is played: the marker goes, and the hold runs out a second later.
+        self.assertFalse(self.allowed(task, 13.5, court(mate=None)))
+        self.assertTrue(self.allowed(task, 14.1, court(mate=None)))
         self.assertIn("hold expired", self.logged(task)[-1])
 
     def test_marker_at_our_feet_ends_the_hold(self):
