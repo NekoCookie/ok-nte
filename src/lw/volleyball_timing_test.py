@@ -17,14 +17,21 @@ from src.lw.volleyball_diagnostics import record_volleyball_frame
 CONF_TIMING_TEST = "发球扣球时间分档测试"
 CONF_SERVE_STEPS = "发球微调档位(秒)"
 CONF_SPIKE_STEPS = "扣球微调档位(秒)"
+CONF_TIMING_TEST_EXP_ONLY = "分档测试只在刷经验时进行"
+# 2026-11-24 星沉湾 totals for the old -0.06..+0.06 spike tiers rose with the delay, the
+# latest tier hitting 12/12: the tiers now scan from the base towards later to find where
+# late becomes too late.
 TIMING_TEST_DEFAULTS = {
     CONF_TIMING_TEST: False,
+    CONF_TIMING_TEST_EXP_ONLY: True,
     CONF_SERVE_STEPS: "-0.04,-0.02,0,0.02,0.04",
-    CONF_SPIKE_STEPS: "-0.06,-0.03,0,0.03,0.06",
+    CONF_SPIKE_STEPS: "0,0.03,0.06,0.09,0.12",
 }
 TIMING_TEST_DESCRIPTIONS = {
     CONF_TIMING_TEST: "开启后, 残虹每次发球和扣球轮流使用下面各档微调时间, 并按完美特效统计每档成功率; "
     "累计结果按场地(理想馆/星沉湾)写入 logs/volleyball/timing_test_stats.json, 跨次运行累加; 关闭时按原时间打, 仍统计完美发球",
+    CONF_TIMING_TEST_EXP_ONLY: "开启后分档测试只在刷经验(星沉湾)时进行, 周赛按原时间打, 不拿已知较差的档位去打比赛; "
+    "关闭则周赛也测试",
     CONF_SERVE_STEPS: "加在发球等待时间上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒, 例如 -0.04,-0.02,0,0.02,0.04",
     CONF_SPIKE_STEPS: "加在扣球提示消失后 0.6 秒上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒",
 }
@@ -71,7 +78,11 @@ def validate_timing_test_config(key, value) -> str | None:
 
 def timing_test_on(task) -> bool:
     config = getattr(task, "config", None)
-    return bool(config.get(CONF_TIMING_TEST, False)) if hasattr(config, "get") else False
+    if not hasattr(config, "get") or not config.get(CONF_TIMING_TEST, False):
+        return False
+    if config.get(CONF_TIMING_TEST_EXP_ONLY, True):
+        return timing_venue(task) == VENUES["刷经验"]
+    return True
 
 
 def current_offset(task, kind: str) -> float:

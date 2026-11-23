@@ -11,6 +11,7 @@ from src.lw.volleyball_timing_test import (
     CONF_SERVE_STEPS,
     CONF_SPIKE_STEPS,
     CONF_TIMING_TEST,
+    CONF_TIMING_TEST_EXP_ONLY,
     current_offset,
     lw_serve_k_sent,
     lw_serve_toss_seen,
@@ -45,7 +46,8 @@ def court(burst=False, seats=False):
 
 class ServeTask:
     def __init__(self, test=False):
-        self.config = {CONF_TIMING_TEST: test}
+        # Tests everywhere unless a case opts into the exp-farming-only default.
+        self.config = {CONF_TIMING_TEST: test, CONF_TIMING_TEST_EXP_ONLY: False}
         self.frame = None
         self.log_info = Mock()
         self.info_set = Mock()
@@ -181,6 +183,17 @@ class TestSpikeTrial(TimingTestCase):
         self.assertAlmostEqual(lw_spike_trial(task)["delay"], 0.57)  # not counted yet
         record_timing_result(task, "spike", first, True)
         self.assertAlmostEqual(lw_spike_trial(task)["delay"], 0.63)
+
+    def test_exp_only_tests_while_farming_and_plays_weekly_matches_at_the_base(self):
+        task = ServeTask(test=True)
+        task.CONF_MODE = "模式"
+        task.SPIKE_DELAY_AFTER_CLEAR_SECONDS = 0.6
+        task.config.update({CONF_TIMING_TEST_EXP_ONLY: True, CONF_SPIKE_STEPS: "0.03", "模式": "自动周赛"})
+        self.assertEqual(lw_spike_trial(task), {"offset": 0.0, "delay": 0.6, "test": False})
+        task._lw_mode_override = "刷经验"  # the weekly run handed over to exp farming
+        trial = lw_spike_trial(task)
+        self.assertTrue(trial["test"])
+        self.assertAlmostEqual(trial["delay"], 0.63)
 
     def test_without_the_test_the_base_delay_is_used(self):
         task = ServeTask()
