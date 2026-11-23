@@ -1,11 +1,27 @@
 from dataclasses import dataclass
-from pathlib import Path
 
-from ok import TaskDisabledException
+from ok import TaskDisabledException, WaitFailedException
 
-_SRC_ROOT = Path(__file__).resolve().parents[1]
-# Wrappers that only forward a wait; the frame that called them is the useful location.
-_WAIT_WRAPPER_NAMES = frozenset({"wait_until", "wait_condition", "_execute_routine_item"})
+# What a timed-out wait_until condition was looking for, in words a player understands.
+_WAIT_TARGET_NAMES = {
+    "find_traval_button": "传送按钮",
+    "find_interac": "交互提示",
+    "is_in_team": "回到大世界",
+    "in_team_and_world": "回到大世界",
+    "is_main": "回到主界面",
+    "in_combat": "进入战斗",
+    "is_boss": "BOSS出现",
+    "has_health_bar": "敌人血条",
+    "has_claim": "领取按钮",
+    "is_claim_btn_ready": "领取按钮",
+    "find_exit": "退出按钮",
+    "find_sign_in_btn": "签到按钮",
+    "find_catch_start_button": "开始按钮",
+    "lw_find_dsd_start_button": "开始按钮",
+    "lw_find_weekly_entry": "周常入口",
+    "has_extract_panel": "提取面板",
+    "find_dialog_history": "对话记录",
+}
 
 
 @dataclass(frozen=True)
@@ -189,26 +205,29 @@ class DailyRoutineExtMixin:
             if error_text:
                 details.append(f"{error_name}: {error_text}")
             else:
-                # A bare exception (e.g. a timed-out wait_until) says nothing by itself.
-                details.append(_describe_bare_error(error))
-                details.extend(self._lw_bare_error_context(task))
+                # A bare exception (e.g. a timed-out wait_until) says nothing by itself:
+                # say what was awaited and which step the child was on. The traceback
+                # with code locations is already in the log.
+                reason = _describe_bare_error(error)
+                step = self._lw_bare_error_step(task)
+                details.append(f"{reason}，当时在: {step}" if step else reason)
         if not details:
             details.extend(self._lw_logged_failure_reason(task))
         if details:
             self.task_failure_details[task_id] = details
 
     @staticmethod
-    def _lw_bare_error_context(task):
-        """The child's own error, else its last step log, explains a bare exception."""
+    def _lw_bare_error_step(task):
+        """The child's own error, else its last step log, tells where a bare exception hit."""
 
         info = getattr(task, "info", None)
         if not isinstance(info, dict):
-            return []
-        for key, prefix in (("Error", ""), ("Log", "最后日志: ")):
+            return ""
+        for key in ("Error", "Log"):
             message = str(info.get(key) or "").strip()
             if message:
-                return [f"{prefix}{message}"]
-        return []
+                return message
+        return ""
 
     @staticmethod
     def _lw_logged_failure_reason(task):
@@ -318,38 +337,25 @@ class DailyRoutineExtMixin:
 
 
 def _describe_bare_error(error):
-    """Name what a message-less exception was waiting for and where in project code."""
+    """Say in plain words what a message-less exception was waiting for."""
 
-    error_name = type(error).__name__
-    condition_text = None
-    project_frames = []
     tb = error.__traceback__
     while tb is not None:
         frame = tb.tb_frame
-        code = frame.f_code
-        if condition_text is None and code.co_name == "wait_until":
-            condition_text = _describe_wait_condition(frame.f_locals)
-        try:
-            in_project = Path(code.co_filename).resolve().is_relative_to(_SRC_ROOT)
-        except (OSError, ValueError):
-            in_project = False
-        if in_project and code.co_name not in _WAIT_WRAPPER_NAMES:
-            project_frames.append(f"{Path(code.co_filename).stem}.{code.co_name}:{tb.tb_lineno}")
+        if frame.f_code.co_name == "wait_until" and "condition" in frame.f_locals:
+            return _describe_wait_condition(frame.f_locals)
         tb = tb.tb_next
-
-    parts = [f"{error_name}: {condition_text}" if condition_text else error_name]
-    if project_frames:
-        parts.append(f"位置: {' → '.join(project_frames[-3:])}")
-    return ", ".join(parts)
+    if isinstance(error, WaitFailedException):
+        return "等待超时"
+    return f"程序异常({type(error).__name__})"
 
 
 def _describe_wait_condition(local_vars):
     condition = local_vars.get("condition")
-    if condition is None:
-        return None
-    name = getattr(condition, "__name__", None) or type(condition).__name__
+    name = getattr(condition, "__name__", "")
     time_out = local_vars.get("time_out")
-    seconds = f"({time_out:g}秒)" if isinstance(time_out, (int, float)) and time_out > 0 else ""
-    if name == "<lambda>":
-        return f"等待条件超时{seconds}"
-    return f"等待 {name} 超时{seconds}"
+    seconds = f"{time_out:g}秒内" if isinstance(time_out, (int, float)) and time_out > 0 else ""
+    target = _WAIT_TARGET_NAMES.get(name)
+    if target:
+        return f"{seconds}没等到{target}"
+    return f"等待超时({time_out:g}秒)" if seconds else "等待超时"
