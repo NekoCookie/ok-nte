@@ -294,6 +294,20 @@ class TestVolleyballLanding(unittest.TestCase):
         reading = analyze_landing(frame)
         self.assertIsNotNone(reading.marker)
 
+    def test_flat_far_ring_touching_its_dot_is_found_from_the_strict_pieces(self):
+        # 理想馆 2026-11-24: the pale arcs of a very flat far ring touched the dot, so the
+        # pale mask saw one blob; 残虹 pressed J four times before the marker was recognised.
+        frame = court()
+        pale = (245, 225, 202)  # H~104, S~45: only the pale mask keeps the thin arcs
+        cv2.ellipse(frame, (1000, 880), (28, 5), 0, 0, 360, pale, 2)
+        cv2.ellipse(frame, (1000, 880), (10, 3), 0, 0, 360, MARKER_BGR, -1)
+        cv2.ellipse(frame, (976, 880), (5, 3), 0, 0, 360, MARKER_BGR, -1)
+        cv2.ellipse(frame, (1024, 880), (5, 3), 0, 0, 360, MARKER_BGR, -1)
+        reading = analyze_landing(frame)
+        self.assertIsNotNone(reading.marker)
+        self.assertAlmostEqual(reading.marker[0], 1000, delta=3)
+        self.assertTrue(reading.leave_to_teammate(0.5))
+
     def test_dim_blue_segments_in_a_row_are_not_a_far_marker(self):
         # The beach court's blue boundary beam, cut by dark ticks, peaks around V 211-234.
         frame = court()

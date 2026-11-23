@@ -269,6 +269,23 @@ def find_far_marker(hsv, area, frame_width) -> tuple[float, float] | None:
     if best is not None:
         return best
 
+    found = _dot_between_ends(hsv, labels, stats, centers, parts, span_low, span_high)
+    if found is not None:
+        return found
+    # 2026-11-24 理想馆: a far ring flat enough that its pale arcs touch the dot is one blob
+    # under FAR_MARKER_HSV, while the strict mask still shows left end, dot and right end.
+    count, labels, stats, centers = cv2.connectedComponentsWithStats(_mask(hsv, MARKER_HSV))
+    parts = [i for i in range(1, count) if low <= stats[i][4] <= high]
+    return _dot_between_ends(hsv, labels, stats, centers, parts, span_low, span_high)
+
+
+def _dot_between_ends(hsv, labels, stats, centers, parts, span_low, span_high):
+    """A glowing flat dot with a ring end on each side in the same row; returns the dot."""
+
+    def glows(i):
+        return np.percentile(hsv[labels == i][:, 2], 90) >= FAR_MARKER_DOT_MIN_V
+
+    best, best_area = None, 0
     for c in parts:
         x, y, bw, bh, a = (int(v) for v in stats[c])
         if bw < FAR_MARKER_DOT_ASPECT * bh or a <= best_area:
