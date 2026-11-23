@@ -20,11 +20,13 @@ CONF_SPIKE_STEPS = "扣球微调档位(秒)"
 CONF_TIMING_TEST_EXP_ONLY = "分档测试只在刷经验时进行"
 # 2026-11-24 星沉湾 totals for the old -0.06..+0.06 spike tiers rose with the delay, the
 # latest tier hitting 12/12: the tiers now scan from the base towards later to find where
-# late becomes too late.
+# late becomes too late. Serves are settled: around 66 per tier at 星沉湾 by 2026-11-24
+# 05:58, the 2.50s base came out perfect 85% against 50-71% for ±0.02-0.04s, so serves
+# stay at the base ("0") and only spikes rotate.
 TIMING_TEST_DEFAULTS = {
     CONF_TIMING_TEST: False,
     CONF_TIMING_TEST_EXP_ONLY: True,
-    CONF_SERVE_STEPS: "-0.04,-0.02,0,0.02,0.04",
+    CONF_SERVE_STEPS: "0",
     CONF_SPIKE_STEPS: "0,0.03,0.06,0.09,0.12",
 }
 TIMING_TEST_DESCRIPTIONS = {
@@ -32,7 +34,7 @@ TIMING_TEST_DESCRIPTIONS = {
     "累计结果按场地(理想馆/星沉湾)写入 logs/volleyball/timing_test_stats.json, 跨次运行累加; 关闭时按原时间打, 仍统计完美发球",
     CONF_TIMING_TEST_EXP_ONLY: "开启后分档测试只在刷经验(星沉湾)时进行, 周赛按原时间打, 不拿已知较差的档位去打比赛; "
     "关闭则周赛也测试",
-    CONF_SERVE_STEPS: "加在发球等待时间上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒, 例如 -0.04,-0.02,0,0.02,0.04",
+    CONF_SERVE_STEPS: "加在发球等待时间上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒, 例如 -0.04,-0.02,0,0.02,0.04; 默认 0 即不测发球(2.50秒已测定为最佳)",
     CONF_SPIKE_STEPS: "加在扣球提示消失后 0.6 秒上的各档微调, 逗号分隔, 每档 -0.3 到 0.3 秒",
 }
 STEP_LIMIT = 0.3
