@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ok import TaskDisabledException
+from ok import TaskDisabledException, WaitFailedException
 from ok.task.exceptions import CannotFindException
 
 from src.Labels import Labels
@@ -473,6 +473,40 @@ class TestDailyRoutineStart(unittest.TestCase):
                 task.lw_record_task_failure("coffee", SimpleNamespace(info=dict(info)))
 
                 self.assertEqual(task.task_failure_details["coffee"], expected)
+
+    def test_bare_wait_failure_names_condition_location_and_last_log(self):
+        task = object.__new__(DailyRoutineTask)
+        task.task_failure_details = {}
+        child = object.__new__(BaseNTETask)
+
+        def find_traval_button():
+            return None
+
+        def wait_until(condition, time_out=0):
+            # Stand-in for the ok wait chain: raises with no message on timeout.
+            child.retry_on_action(condition, attempt=0, raise_if_failed=True)
+
+        try:
+            wait_until(find_traval_button, time_out=10)
+        except WaitFailedException as error:
+            caught = error
+        child_info = SimpleNamespace(info={"Log": "正在选择第 3 个异象追猎目标并前往传送"})
+
+        task.lw_record_task_failure("daily_anomaly_hunter", child_info, caught)
+
+        reason, last_log = task.task_failure_details["daily_anomaly_hunter"]
+        self.assertIn("WaitFailedException: 等待 find_traval_button 超时(10秒)", reason)
+        self.assertIn("位置: BaseNTETask.retry_on_action:", reason)
+        self.assertEqual(last_log, "最后日志: 正在选择第 3 个异象追猎目标并前往传送")
+
+    def test_bare_error_prefers_child_error_over_last_log(self):
+        task = object.__new__(DailyRoutineTask)
+        task.task_failure_details = {}
+        child = SimpleNamespace(info={"Error": "主界面检测失败", "Log": "l"})
+
+        task.lw_record_task_failure("coffee", child, RuntimeError())
+
+        self.assertEqual(task.task_failure_details["coffee"], ["RuntimeError", "主界面检测失败"])
 
     def test_failure_capture_ignores_messages_from_an_earlier_run(self):
         task = object.__new__(DailyRoutineTask)
