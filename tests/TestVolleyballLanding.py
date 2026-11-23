@@ -24,6 +24,8 @@ MARKER_BGR = (252, 203, 151)  # H~105, V~252, like the landing marker
 LINE_BGR = (200, 150, 95)  # same hue as the marker but darker, like court lines
 HAIR_BGR = (200, 164, 22)  # H~96, S~227, like the teammate's cyan hair
 SHOE_BGR = (40, 70, 110)  # dark brown wooden heels
+SKIN_BGR = (150, 175, 215)  # H~11, S~77, V~215, like her legs
+BALL_SHADOW_BGR = (60, 85, 112)  # H~12, S~118, V~112: the ball's shadow on the floor
 NEAR_US = (199, 1012)  # supplied screenshot: 1.43 ring radii from our ring
 NEAR_MATE = (1000, 860)
 
@@ -31,6 +33,9 @@ NEAR_MATE = (1000, 860)
 def draw_player(frame, head, feet):
     cv2.ellipse(frame, head, (28, 42), 0, 0, 360, HAIR_BGR, -1)
     fx, fy = feet
+    # Legs from the hair down onto each heel.
+    cv2.line(frame, (head[0], head[1] + 42), (fx - 18, fy - 14), SKIN_BGR, 10)
+    cv2.line(frame, (head[0], head[1] + 42), (fx + 14, fy - 8), SKIN_BGR, 10)
     cv2.rectangle(frame, (fx - 30, fy - 14), (fx - 6, fy - 6), SHOE_BGR, -1)
     cv2.rectangle(frame, (fx + 2, fy - 8), (fx + 26, fy), SHOE_BGR, -1)
 
@@ -106,6 +111,15 @@ class TestVolleyballLanding(unittest.TestCase):
         reading = analyze_landing(frame)
         self.assertAlmostEqual(reading.teammate[0], 994, delta=8)
         self.assertTrue(reading.leave_to_teammate(0.0))
+
+    def test_ball_shadow_below_her_heels_is_not_her_feet(self):
+        # 理想馆 2026-11-24: the in-flight ball's shadow, below and in front of her heels,
+        # was taken as her feet; the landing 2.9 radii from her came out at 4.3, ours.
+        frame = court(marker=NEAR_MATE)
+        cv2.ellipse(frame, (960, 880), (12, 5), 0, 0, 360, BALL_SHADOW_BGR, -1)
+        reading = analyze_landing(frame)
+        self.assertAlmostEqual(reading.teammate[1], 830, delta=3)
+        self.assertTrue(reading.leave_to_teammate(0.5))
 
     def test_brown_loungers_behind_the_court_are_not_feet(self):
         frame = court(marker=NEAR_MATE, mate=None)

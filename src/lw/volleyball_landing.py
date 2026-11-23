@@ -55,6 +55,15 @@ SHOE_AREA_RATIO = (0.000005, 0.00018)
 SHOE_MIN_FILL = 0.35  # dark leg outlines are thin lines, heels are compact
 SHOE_BELOW_HAIR_RATIO = 0.08  # of the frame height
 SHOE_SIDE_RATIO = 0.09  # of the frame width, either side of the hair
+# A heel has her leg right above it; the in-flight ball's shadow on the floor is just as
+# dark-brown but has bare floor above (live run 2026-11-24: the shadow, lower than her real
+# heels, was taken as her feet and a 2.9-radii ball turned into a 4.3-radii one for us).
+# Replayed over 540 logged snapshots it dropped both ball shadows and mostly wrong picks
+# (floor under 残虹's skirt, a scoreboard); real heels lost were cut by the screen edge.
+SKIN_HSV = ((0, 40, 150), (25, 160, 255))  # legs: H~6-11, S~67-100, V~210
+# The dark blob is often just the sole's edge, so the box reaches a fixed height above it.
+SHOE_LEG_BOX = (0.03, 0.012)  # height above the blob, side padding; of the frame height/width
+SHOE_LEG_MIN_RATIO = 0.5
 # Our own heels sit inside our ring; anything there is never the teammate.
 OWN_SHOE_RADII = (0.8, 4.0, 2.0)  # |dx| <= 0.8 rx, -4 ry <= dy <= 2 ry
 # Wooden loungers behind the far sideline share the heel color; live run 2026-11-02 put
@@ -345,6 +354,16 @@ def find_teammate_feet(frame, ring) -> tuple[float, float] | None:
             if area * area_ratio[0] <= a <= area * area_ratio[1]
         ]
 
+    skin = _mask(hsv, SKIN_HSV)
+
+    def leg_above(x, y, bw, bh):
+        pad = SHOE_LEG_BOX[1] * w
+        left, right = round((x - ox - pad) * scale), round((x - ox + bw + pad) * scale)
+        top = round((y - oy) * scale)
+        box = skin[max(0, top - round(SHOE_LEG_BOX[0] * h * scale)):top, max(0, left):right]
+        # A leg is a vertical run: count rows holding skin, so floor beside it cannot dilute.
+        return box.size > 0 and (np.count_nonzero(box, axis=1) >= 2).mean() >= SHOE_LEG_MIN_RATIO
+
     hair = [
         b for b in blobs(HAIR_HSV, HAIR_AREA_RATIO)
         if b[2] <= HAIR_MAX_ASPECT * b[3] and b[3] <= HAIR_MAX_ASPECT * b[2]
@@ -361,6 +380,8 @@ def find_teammate_feet(frame, ring) -> tuple[float, float] | None:
         if sy < TEAMMATE_FEET_MIN_Y * h:
             continue
         if abs(sx - rcx) <= side_x * rx and -own_up * ry <= sy - rcy <= own_down * ry:
+            continue
+        if not leg_above(x, y, bw, bh):
             continue
         shoes.append((sx, sy))
     # Umbrella stripes can pass the hair colors too: the hair that has heels under it wins.
