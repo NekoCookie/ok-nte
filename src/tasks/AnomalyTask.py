@@ -238,8 +238,7 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
             return False
 
         btn = min(btns, key=lambda x: x.y)
-        self.operate_click(btn)
-        self.click_traval_button()
+        self.lw_click_f1_travel(btn)  # [lw] 点副本按钮没打开地图时重点
         self.wait_in_team(time_out=300)
 
         stamina_units = stamina // self.TASK_COST

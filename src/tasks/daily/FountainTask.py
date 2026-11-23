@@ -101,8 +101,7 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
         self.ensure_main(time_out=30)
         self.open_f1_domain_page()
         self.operate_click(*self.DOMAIN_ENTRY_POS, after_sleep=1)
-        self.operate_click(*self.DOMAIN_CONFIRM_POS, after_sleep=2)
-        self.click_traval_button()
+        self.lw_click_f1_travel(*self.DOMAIN_CONFIRM_POS)  # [lw] 点"前往"没打开地图时重点
         self.wait_in_team(time_out=300, settle_time=0.25)
         self.sleep(0.5)
         box = self.box_of_screen(*self.PHONE_BOOTH_BOX, name="fountain_phone_booth")

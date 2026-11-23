@@ -5,6 +5,7 @@ from ok import WaitFailedException
 
 from src.lw.nte_task_ext import NTETaskExtMixin
 from src.tasks.AnomalyHunter import AnomalyHunter
+from src.tasks.BaseNTETask import BaseNTETask
 
 
 class _F1Task(NTETaskExtMixin):
@@ -86,6 +87,45 @@ class TestAnomalyHunterFinish(unittest.TestCase):
         AnomalyHunter.travel_to_hunter_target(hunter, 3)
 
         hunter.log_info.assert_called_once_with("正在前往异象追猎目标: 黑之书 (列表第 4 个)")
+
+
+class TestMapTeleportClick(unittest.TestCase):
+    def _task(self, travel_buttons):
+        task = object.__new__(BaseNTETask)
+        for name in ("ensure_main", "send_key", "operate_click", "sleep", "log_info"):
+            setattr(task, name, mock.Mock())
+        task.find_one = mock.Mock(return_value=True)
+        task.wait_feature = mock.Mock(return_value=True)  # side panel's close button seen
+        task.click_traval_button = mock.Mock(return_value=True)
+        buttons = list(travel_buttons)
+
+        def wait_until(condition, time_out=0, pre_action=None, raise_if_not_found=False):
+            if getattr(condition, "__name__", "") == "find_traval_button":
+                button = buttons.pop(0)
+                if button is None and raise_if_not_found:
+                    raise WaitFailedException()
+                return button
+            return condition()
+
+        task.wait_until = wait_until
+        return task
+
+    def test_teleport_icon_is_clicked_again_when_no_travel_button_shows(self):
+        # 2026-11-22: clicked the nearest teleport, the side panel never opened.
+        task = self._task([None, "btn"])
+
+        task._execute_map_teleport(lambda: "teleport", zoom=None)
+
+        teleport_clicks = [c for c in task.operate_click.call_args_list if c.args == ("teleport",)]
+        self.assertEqual(len(teleport_clicks), 2)
+        task.click_traval_button.assert_called_once_with("btn")
+
+    def test_gives_up_after_three_clicks(self):
+        task = self._task([None, None, None])
+
+        with self.assertRaises(WaitFailedException):
+            task._execute_map_teleport(lambda: "teleport", zoom=None)
+        task.click_traval_button.assert_not_called()
 
 
 if __name__ == "__main__":

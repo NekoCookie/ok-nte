@@ -8,7 +8,7 @@
 # - lw_click_f1_sidebar: F1 探索指南侧栏按图标识别点击, 以目标页面特征确认, 游戏调整侧栏后仍能点准
 #   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
 # - lw_click_f1_travel: F1 条目点"前往"后没打开地图就重点, 等到地图传送按钮再传送
-#   (接线: AnomalyHunter.travel_to_hunter_target 一行)
+#   (接线: AnomalyHunter/AnomalyTask/CinemaDateTask/FountainTask 点"前往"处各一行)
 # - lw_click_settlement_button: 副本结算页按按钮文字点击, 点到按钮消失为止, 防点击丢失后卡在结算页
 #   (接线: AnomalyTask 再次挑战/退出 各一行)
 # - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
@@ -199,8 +199,9 @@ class NTETaskExtMixin(_TaskProxy):
         """Open the F1 sidebar page ``activity`` or ``domain`` by recognizing its icon."""
         return click_sidebar_page(self, {"activity": ACTIVITY, "domain": DOMAIN}[page])
 
-    def lw_click_f1_travel(self, x: float, y: float, time_out: float = 15) -> bool:
-        """Click an F1 entry's "前往" at ``(x, y)`` until the map's travel button shows, then travel.
+    def lw_click_f1_travel(self, x: "float | Box", y: float = -1, time_out: float = 15) -> bool:
+        """Click an F1 entry's "前往" (a Box, or ratios ``x, y``) until the map's travel
+        button shows, then travel.
 
         A single click sometimes only highlighted "前往" without opening the map, and the
         task then waited for a travel button that never came. Re-click only while the F1

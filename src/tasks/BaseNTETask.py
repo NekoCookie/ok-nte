@@ -54,6 +54,7 @@ class BaseNTETask(
 ):  # [lw] NTETaskExtMixin provides user confirmation handling
     CONF_CLAIM_REWARD_COUNT = "领取奖励次数"
     DEFAULT_MOVE = False
+    LW_MAP_TELEPORT_CLICKS = 3  # [lw] 地图传送点图标最多点几次
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -497,20 +498,31 @@ class BaseNTETask(
         self.log_info(f"found map teleport {teleport}")
 
         # 3. 点击传送点并执行传送(Travel)
-        self.operate_click(teleport)
-        if not self.wait_feature(Labels.close_button, threshold=0.8, time_out=1):
-            box = self.box_of_screen(0.578, 0.426, 0.607, 0.580)
-            to_find = [Labels.map_big_teleport, Labels.map_small_teleport]
-            max_conf = 0
-            max_box = None
-            for feature_name in to_find:
-                feature = self.find_sift_feature(feature_name, box=box)
-                if feature and feature.confidence > max_conf:
-                    max_conf = feature.confidence
-                    max_box = feature
-            if max_box:
-                self.operate_click(box, after_sleep=1)
-        self.click_traval_button()
+        # [lw] 点图标偶尔没弹出右侧面板: 5秒没等到传送按钮就重点图标, 共3次
+        travel_btn = None
+        for attempt in range(1, self.LW_MAP_TELEPORT_CLICKS + 1):
+            self.log_info(f"点击地图传送点, 第 {attempt} 次")
+            self.operate_click(teleport)
+            if not self.wait_feature(Labels.close_button, threshold=0.8, time_out=1):
+                box = self.box_of_screen(0.578, 0.426, 0.607, 0.580)
+                to_find = [Labels.map_big_teleport, Labels.map_small_teleport]
+                max_conf = 0
+                max_box = None
+                for feature_name in to_find:
+                    feature = self.find_sift_feature(feature_name, box=box)
+                    if feature and feature.confidence > max_conf:
+                        max_conf = feature.confidence
+                        max_box = feature
+                if max_box:
+                    self.operate_click(box, after_sleep=1)
+            travel_btn = self.wait_until(
+                self.find_traval_button,
+                time_out=5,
+                raise_if_not_found=attempt == self.LW_MAP_TELEPORT_CLICKS,
+            )
+            if travel_btn:
+                break
+        self.click_traval_button(travel_btn)
 
         return teleport
 

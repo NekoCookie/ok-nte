@@ -70,9 +70,7 @@ class CinemaDateTask(NTEOneTimeTask, BaseNTETask):
             block=True,
         )
         self.sleep(0.5)
-        self.operate_click(0.862, 0.780)
-        self.sleep(0.5)
-        self.click_traval_button()
+        self.lw_click_f1_travel(0.862, 0.780)  # [lw] 点"前往"没打开地图时重点
         self.ensure_main(esc=False, time_out=300)
 
     def _go_to_front_desk(self):
