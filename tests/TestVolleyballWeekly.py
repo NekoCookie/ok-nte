@@ -617,6 +617,24 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertEqual(self.task.operate_click.call_count, 1)
         self.assertEqual(self.task.match_count, 1)
 
+    def test_champion_page_reopened_after_the_title_is_closed_with_its_x(self):
+        # User 2026-11-24: started again after this week's title, the court opened the
+        # champion page directly; nine centre taps in 45s did nothing until the timeout.
+        self.task.is_in_team = Mock(return_value=None)
+        champion = WeeklyScreen(WeeklyPage.COMPLETE, button=self.button, champion=True)
+        for now in (0, 5, 10):
+            self.tick(champion, now)
+        clicks = [call.args[0] for call in self.task.operate_click.call_args_list]
+        self.assertEqual(clicks[:2], [self.button, self.button])
+        self.assertEqual(clicks[2], self.task.box_of_screen(*self.task.WEEKLY_CLOSE_ROI))
+        self.task.info_set.assert_any_call(
+            self.task.INFO_LEVEL_STATUS, "周赛: 本周已获得冠军, 关闭结算页"
+        )
+        # Closed: the open world finishes the event without another match.
+        self.task.is_in_team.return_value = Box(0, 0, 10, 10)
+        self.assertTrue(self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 12))
+        self.assertTrue(self.task.lw_weekly_complete())
+
     def test_event_ending_on_a_won_knockout_match_is_champion_when_ocr_misses_the_title(self):
         # User 2026-11-17: the championship was won but the page was taken as eliminated.
         leave = WeeklyScreen(WeeklyPage.LEAVE, button=Box(150, 1000, 70, 40, name="离开"))

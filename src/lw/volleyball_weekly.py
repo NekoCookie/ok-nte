@@ -38,6 +38,7 @@ class WeeklyAction(StrEnum):
     CLOSE = "close"
     START = "start"
     TAP = "tap"
+    CLOSE_REWARD = "close_reward"
     LEAVE = "leave"
 
 
@@ -127,6 +128,10 @@ class VolleyballWeeklyMixin:
     WEEKLY_TAP_ROI = (0.47, 0.42, 0.53, 0.48)
     WEEKLY_TAP_DELAY_SECONDS = 3.0
     WEEKLY_TAP_RETRY_SECONDS = 5.0
+    # User 2026-11-24: started again after this week's title, the court interaction opens
+    # the champion page directly; taps do nothing there (nine in 45s) and only its X closes
+    # it. After a final the first tap always moved on, so two unanswered taps mean the X.
+    WEEKLY_CHAMPION_TAPS = 2
     WEEKLY_TAP_AFTER = frozenset({WeeklyAction.START, WeeklyAction.SKIP_INTRO, WeeklyAction.TAP})
     WEEKLY_LEVEL_RE = re.compile(r"^L[vV][.·]?[0-9]+$", re.IGNORECASE)
     WEEKLY_REWARD_ROI = (0.23, 0.28, 0.56, 0.64)
@@ -439,6 +444,16 @@ class VolleyballWeeklyMixin:
             # The event is over: reaching the open world after this page also finishes it.
             self._lw_weekly_settled = True
             self._lw_weekly_roles_verified = False
+            if screen.champion and (
+                self._lw_weekly_action == WeeklyAction.CLOSE_REWARD
+                or self._lw_weekly_action == WeeklyAction.TAP
+                and self._lw_weekly_attempts >= self.WEEKLY_CHAMPION_TAPS
+            ):
+                if self.lw_weekly_click(
+                    WeeklyAction.CLOSE_REWARD, self.box_of_screen(*self.WEEKLY_CLOSE_ROI), now
+                ):
+                    self.info_set(self.INFO_LEVEL_STATUS, "周赛: 本周已获得冠军, 关闭结算页")
+                return True
             if self.lw_weekly_click(WeeklyAction.TAP, screen.button, now):
                 self.info_set(
                     self.INFO_LEVEL_STATUS,
