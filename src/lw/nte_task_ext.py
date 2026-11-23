@@ -7,6 +7,8 @@
 #   (接线: GiftTask._enter_gift_page_from_main 一行调用)
 # - lw_click_f1_sidebar: F1 探索指南侧栏按图标识别点击, 以目标页面特征确认, 游戏调整侧栏后仍能点准
 #   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
+# - lw_click_f1_travel: F1 条目点"前往"后没打开地图就重点, 等到地图传送按钮再传送
+#   (接线: AnomalyHunter.travel_to_hunter_target 一行)
 # - lw_click_settlement_button: 副本结算页按按钮文字点击, 点到按钮消失为止, 防点击丢失后卡在结算页
 #   (接线: AnomalyTask 再次挑战/退出 各一行)
 # - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
@@ -17,7 +19,7 @@ from typing import TYPE_CHECKING
 from ok import Box, Logger
 
 from src.Labels import Labels
-from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page
+from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page, page_shown
 
 if TYPE_CHECKING:
     from src.tasks.BaseNTETask import BaseNTETask
@@ -196,6 +198,26 @@ class NTETaskExtMixin(_TaskProxy):
     def lw_click_f1_sidebar(self, page: str) -> bool:
         """Open the F1 sidebar page ``activity`` or ``domain`` by recognizing its icon."""
         return click_sidebar_page(self, {"activity": ACTIVITY, "domain": DOMAIN}[page])
+
+    def lw_click_f1_travel(self, x: float, y: float, time_out: float = 15) -> bool:
+        """Click an F1 entry's "前往" at ``(x, y)`` until the map's travel button shows, then travel.
+
+        A single click sometimes only highlighted "前往" without opening the map, and the
+        task then waited for a travel button that never came. Re-click only while the F1
+        page is still shown, so a map that opens late is never clicked into.
+        """
+
+        def click_while_on_f1_page():
+            if page_shown(self, DOMAIN):
+                self.operate_click(x, y, interval=3, action_name="lw_click_f1_travel")
+
+        travel_btn = self.wait_until(
+            self.find_traval_button,
+            pre_action=click_while_on_f1_page,
+            time_out=time_out,
+            raise_if_not_found=True,
+        )
+        return self.click_traval_button(travel_btn)
 
     def lw_click_settlement_button(self, label: str, fallback: tuple[float, float]) -> bool:
         """Click the settlement-page button captioned ``label`` until the button is gone.

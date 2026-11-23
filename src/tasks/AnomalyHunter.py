@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from ok import TaskDisabledException
+from ok import TaskDisabledException, WaitFailedException
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
@@ -157,7 +157,11 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
 
         self.log_info("异象追猎任务完成，尝试传送到最近的电话亭")
         self.sleep(0.5)
-        self.click_nearest_map_teleport()
+        try:
+            self.click_nearest_map_teleport()
+        except WaitFailedException:
+            # [lw] 挑战已打完、体力已花掉, 回电话亭失败不应把整个任务判失败
+            self.log_warning("挑战已完成, 但没能传送回最近的电话亭, 留在原地")
         self.sleep(0.5)
         self.ensure_main()
         self.log_warning(
@@ -191,7 +195,10 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
         return self.HUNTER_TARGETS.index(target)
 
     def travel_to_hunter_target(self, target_idx: int):
-        self.log_info(f"正在选择第 {target_idx} 个异象追猎目标并前往传送")
+        # [lw] 写目标名字, 序号按游戏列表从1数, 失败详情里"当时在"引用这句
+        self.log_info(
+            f"正在前往异象追猎目标: {self.HUNTER_TARGETS[target_idx]} (列表第 {target_idx + 1} 个)"
+        )
         page_idx = target_idx
         y_start = self.HUNTER_TRAVEL_Y_START
         if target_idx >= self.HUNTER_FIRST_PAGE_SIZE:
@@ -200,8 +207,7 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
             y_start = self.HUNTER_NEXT_PAGE_TRAVEL_Y_START
 
         y = y_start + page_idx * self.HUNTER_TRAVEL_Y_STEP
-        self.operate_click(self.HUNTER_TRAVEL_X, y)
-        self.click_traval_button()
+        self.lw_click_f1_travel(self.HUNTER_TRAVEL_X, y)  # [lw] 点"前往"没打开地图时重点
         self.wait_in_team(time_out=300)
 
     def turn_to_next_hunter_page(self):
