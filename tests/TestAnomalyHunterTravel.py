@@ -80,6 +80,35 @@ class TestAnomalyHunterFinish(unittest.TestCase):
 
         hunter.ensure_main.assert_called()
 
+    def _three_runs(self, respawns):
+        hunter = self._hunter()
+        hunter.config[AnomalyHunter.CONF_STAMINA_TARGET] = 180
+        hunter.get_stamina = mock.Mock(return_value=180)
+        hunter.in_combat = mock.Mock()
+        hunter.wait_until = mock.Mock(return_value=respawns)
+        return hunter
+
+    def test_boss_respawning_in_place_is_fought_without_travelling_again(self):
+        # 2026-11-25: every round reopened F1 and teleported, ~28s between fights.
+        hunter = self._three_runs(respawns=True)
+
+        self.assertTrue(hunter.do_run())
+
+        self.assertEqual(hunter.do_combat_and_claim.call_count, 3)
+        hunter.start_hunter_attempt.assert_called_once()
+        hunter.exit_anomaly.assert_called_once()  # only after the last fight
+        # Waited after the first two fights only; the last one goes straight home.
+        self.assertEqual(hunter.wait_until.call_count, 2)
+        hunter.wait_until.assert_called_with(hunter.in_combat, time_out=10, raise_if_not_found=False)
+
+    def test_boss_not_back_in_ten_seconds_falls_back_to_the_full_trip(self):
+        hunter = self._three_runs(respawns=False)
+
+        self.assertTrue(hunter.do_run())
+
+        self.assertEqual(hunter.start_hunter_attempt.call_count, 3)
+        self.assertEqual(hunter.exit_anomaly.call_count, 3)
+
     def test_travel_log_names_the_target_counting_from_one(self):
         hunter = self._hunter()
         hunter.lw_click_f1_travel = mock.Mock()

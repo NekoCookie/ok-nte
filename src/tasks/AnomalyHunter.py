@@ -4,6 +4,7 @@ from ok import TaskDisabledException, WaitFailedException
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
+from src.lw.hunter_respawn import wait_hunter_respawn  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 
@@ -129,6 +130,7 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
         failed_count = 0
         consecutive_failures = 0
         attempt_count = 0
+        respawned = False  # [lw] BOSS 已在原地刷新, 本轮不用重新传送
         while success_count < stamina_units:
             attempt_count += 1
             self.info_set("当前目标", target)
@@ -136,12 +138,18 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
             self.info_set("尝试次数", attempt_count)
             self.log_info(f"准备挑战异象追猎目标: {target}")
 
-            self.start_hunter_attempt(target, target_idx, reopen_page=attempt_count > 1)
-            self.wait_in_team(settle_time=0.25)
+            if not respawned:  # [lw]
+                self.start_hunter_attempt(target, target_idx, reopen_page=attempt_count > 1)
+                self.wait_in_team(settle_time=0.25)
+            respawned = False  # [lw]
 
             if self.do_combat_and_claim():
                 success_count += 1
                 consecutive_failures = 0
+                # [lw] 还要再打就先原地等 BOSS 刷新, 等不到才走下面的退出+重新传送
+                respawned = success_count < stamina_units and wait_hunter_respawn(self)
+                if respawned:
+                    continue
             else:
                 failed_count += 1
                 consecutive_failures += 1
