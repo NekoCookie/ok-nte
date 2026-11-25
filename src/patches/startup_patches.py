@@ -38,4 +38,7 @@ def install_startup_patches(config):
         from src.lw.config_group_ui import install_config_group_widgets  # [lw]
 
         install_config_group_widgets()  # [lw]
+        from src.lw.touch_scroll_patch import install_touch_scroll_patch  # [lw] 主窗口创建慢一倍
+
+        install_touch_scroll_patch()  # [lw]
     _PATCH_INSTALLED = True
