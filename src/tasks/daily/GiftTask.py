@@ -6,7 +6,7 @@ from ok import CannotFindException, TaskDisabledException
 
 from src.gifts.GiftManager import GiftManager
 from src.gifts.layout import GIFT_LAYOUT
-from src.lw.gift_ext import GiftTaskExtMixin  # [lw]
+from src.lw.gift_ext import GIFT_CLICK_RETRIES, GiftTaskExtMixin  # [lw]
 from src.Labels import Labels
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
@@ -365,8 +365,10 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
                 )
                 self.screenshot("gift_not_found")
                 return
-            if not self._give_once(gift_box, remaining):
-                summary["failed"].append(f"{profile['display_name']}: 点击后剩余赠送次数未减少")
+            if not self.lw_give_with_retry(gift_box, remaining):  # [lw] 没送出去就重送
+                summary["failed"].append(
+                    f"{profile['display_name']}: 点击后剩余赠送次数未减少(已重试{GIFT_CLICK_RETRIES}次)"  # [lw]
+                )
                 self.screenshot("gift_count_unchanged")
                 return
             self.sleep(3)

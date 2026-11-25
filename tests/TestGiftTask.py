@@ -119,7 +119,11 @@ class TestGiftTask(unittest.TestCase):
         task.ocr = lambda *_args, **_kwargs: False
         task._read_character_gift_remaining = lambda: 3
         task._find_gift_box = lambda _profile: object()
-        task._give_once = lambda _box, _previous: False
+        task.find_one = lambda *_args, **_kwargs: None
+        task.get_unlimit_gift_box = lambda box: box
+        task.log_info = lambda _message: None
+        attempts = []
+        task._give_once = lambda _box, _previous: attempts.append(1) and False
         summary = {"success": 0, "skipped": [], "failed": []}
 
         GiftTask._give_profile(
@@ -130,6 +134,38 @@ class TestGiftTask(unittest.TestCase):
         )
         self.assertEqual(summary["success"], 0)
         self.assertEqual(len(summary["failed"]), 1)
+        self.assertEqual(len(attempts), 3)  # first try plus two retries
+
+    def _retry_task(self, give_results, counters):
+        task = object.__new__(GiftTask)
+        task.find_one = lambda *_args, **_kwargs: None
+        task.get_unlimit_gift_box = lambda box: box
+        task.log_info = lambda _message: None
+        results, reads = list(give_results), list(counters)
+        task.gives = []
+        task._give_once = lambda box, previous: task.gives.append(previous) or results.pop(0)
+        task._read_character_gift_remaining = lambda: reads.pop(0)
+        return task
+
+    def test_gift_not_taken_by_the_game_is_sent_again(self):
+        # 2026-11-25: 哈尼娅's second gift never went out and the last two were given up.
+        task = self._retry_task(give_results=[False, True], counters=[2])
+
+        self.assertTrue(GiftTask.lw_give_with_retry(task, "slot", 2))
+        self.assertEqual(task.gives, [2, 2])
+
+    def test_late_counter_counts_as_sent_without_clicking_again(self):
+        task = self._retry_task(give_results=[False], counters=[1])
+
+        self.assertTrue(GiftTask.lw_give_with_retry(task, "slot", 2))
+        self.assertEqual(task.gives, [2])
+
+    def test_unlimited_gift_is_not_retried(self):
+        task = self._retry_task(give_results=[False], counters=[2])
+        task.find_one = lambda label, box: label == Labels.unlimit_gift
+
+        self.assertFalse(GiftTask.lw_give_with_retry(task, "slot", 2))
+        self.assertEqual(task.gives, [2])
 
     def test_used_up_gift_is_reported_as_failure_for_daily_retry(self):
         task = object.__new__(GiftTask)
