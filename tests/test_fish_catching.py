@@ -16,6 +16,75 @@ class TestFishCatchingVision(unittest.TestCase):
     def test_default_rounds_allow_infinite_mode(self):
         self.assertEqual(FishCatchingTask.DEFAULT_ROUNDS, 0)
 
+    def test_do_run_uses_shared_round_lifecycle(self):
+        from src.tasks.mixin.RoundMixin import RoundState
+
+        task = object.__new__(FishCatchingTask)
+        task.name = "自动捕鱼"
+        task.config = {task.CONF_ROUNDS: 2, task.CONF_TIMEOUT_SECONDS: 1}
+        task._round_state = RoundState()
+        task.info_set = mock.Mock()
+        task.log_info = mock.Mock()
+        task.log_error = mock.Mock()
+        task.log_warning = mock.Mock()
+        task.ensure_catch_prepare = mock.Mock(return_value=True)
+        task.click_catch_start = mock.Mock()
+        task.run_fish_catch_round = mock.Mock(return_value=True)
+        task.wait_for_catch_start = mock.Mock(return_value=Box(0, 0, 10, 10))
+
+        task.do_run()
+
+        self.assertEqual(task.run_fish_catch_round.call_count, 2)
+        task.wait_for_catch_start.assert_called_once()
+        self.assertEqual(task._round_state.success_count, 2)
+
+    @staticmethod
+    def _prepare_task():
+        task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
+        task.has_catch_result = mock.Mock(return_value=False)
+        task.log_info = mock.Mock()
+        task.wait_until = lambda condition, **kwargs: condition()
+        return task
+
+    def test_prepare_skips_interaction_when_already_in_catch_scene(self):
+        task = self._prepare_task()
+        task.read_catch_timer = mock.Mock(return_value=46)
+        task.find_catch_start_button = mock.Mock(return_value=None)
+        task.enter_catch_from_interaction = mock.Mock()
+
+        self.assertFalse(task.ensure_catch_prepare())
+        task.enter_catch_from_interaction.assert_not_called()
+
+    def test_prepare_returns_scene_when_interaction_flow_ends_in_catch_scene(self):
+        task = self._prepare_task()
+        task.read_catch_timer = mock.Mock(return_value=None)
+        task.find_catch_start_button = mock.Mock(return_value=None)
+        task.enter_catch_from_interaction = mock.Mock(return_value="scene")
+
+        self.assertFalse(task.ensure_catch_prepare())
+
+    def test_interaction_confirm_is_not_clicked_once_catch_scene_is_loaded(self):
+        task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
+        task.log_info = mock.Mock()
+        task.find_catch_start_button = mock.Mock(return_value=None)
+        task.find_interac = mock.Mock(return_value=Box(0, 0, 10, 10))
+        task.find_confirm = mock.Mock(return_value=Box(2400, 1200, 80, 80))
+        task.box_of_screen = mock.Mock(return_value=Box(0, 0, 10, 10))
+        task.send_key = mock.Mock()
+        task.operate_click = mock.Mock()
+        timers = iter([None, None, None, 45, 45, 45])
+        task.read_catch_timer = lambda: next(timers, 45)
+
+        def fake_wait_until(condition, pre_action=None, post_action=None, **kwargs):
+            if pre_action:
+                pre_action()
+            return condition()
+
+        task.wait_until = fake_wait_until
+
+        self.assertEqual(task.enter_catch_from_interaction(), "scene")
+        task.operate_click.assert_not_called()
+
     def test_blind_click_position_matches_reference_box_center(self):
         self.assertEqual(FishCatchingTaskMixin.BLIND_CLICK_POSITION, (0.490, 0.404))
 
@@ -75,48 +144,64 @@ class TestFishCatchingVision(unittest.TestCase):
             {"interval": 2, "action_name": "fish_catch_open_sell"},
         )
 
-    def test_skill_order_is_e_w_q(self):
+    @staticmethod
+    def _skill_task(cooldowns):
         task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
-        cooldowns = {"e": 0.0, "w": 0.0, "q": 0.0}
-        task.read_fish_skill_cooldown = mock.Mock(side_effect=lambda key: cooldowns[key])
+        task.read_fish_skill_cooldowns = mock.Mock(side_effect=lambda: dict(cooldowns))
         task.log_debug = mock.Mock()
+        task.log_info = mock.Mock()
+        task.reset_fish_skill_state()
+        return task
+
+    def test_skill_order_is_e_w_q(self):
+        cooldowns = {"e": 0.0, "w": 0.0, "q": 0.0}
+        task = self._skill_task(cooldowns)
 
         self.assertEqual(task.next_fish_skill(), "e")
         cooldowns["e"] = 10.0
         self.assertEqual(task.next_fish_skill(), "w")
         cooldowns["w"] = 5.0
         self.assertEqual(task.next_fish_skill(), "q")
+        cooldowns["q"] = 0.7
+        self.assertIsNone(task.next_fish_skill())
 
-    def test_skill_cd_ocr_is_used_before_local_fallback(self):
-        task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
-        task.box_of_screen = mock.Mock(return_value=Box(0, 0, 500, 500))
-        task.ocr = mock.Mock(return_value=[Box(10, 10, 20, 20, name="1.8")])
-        task.log_debug = mock.Mock()
-        task._fish_skill_last_cast = {"e": time.monotonic() - 20.0}
+    def test_ready_skill_is_used_as_soon_as_screen_shows_no_cooldown(self):
+        cooldowns = {"e": 3.0, "w": 0.0, "q": 0.0}
+        task = self._skill_task(cooldowns)
 
-        self.assertAlmostEqual(task.read_fish_skill_cooldown("e"), 1.8)
-        self.assertIs(task.ocr.call_args.kwargs["frame_processor"], gf.isolate_text_to_black)
-
-    def test_skill_cd_ocr_skips_skills_still_in_local_cooldown(self):
-        task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
-        now = time.monotonic()
-        task._fish_skill_last_cast = {
-            "e": now - 10.0,
-            "w": now,
-            "q": now,
-        }
-        task.read_fish_skill_cooldown = mock.Mock(return_value=0.0)
-        task.log_debug = mock.Mock()
-
+        self.assertEqual(task.next_fish_skill(), "w")
+        cooldowns["e"] = 0.0
         self.assertEqual(task.next_fish_skill(), "e")
-        task.read_fish_skill_cooldown.assert_called_once_with("e")
 
-    def test_cast_skill_selects_key_then_clicks_reference_center(self):
+    def test_backed_off_skill_is_skipped(self):
+        cooldowns = {"e": 0.0, "w": 0.0, "q": 0.0}
+        task = self._skill_task(cooldowns)
+        task._fish_skill["backoff_until"]["e"] = time.monotonic() + 5
+
+        self.assertEqual(task.next_fish_skill(), "w")
+
+    @staticmethod
+    def _cast_task(readings):
         task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
         task.send_key = mock.Mock()
         task.sleep = mock.Mock()
+        task.next_frame = mock.Mock()
         task.operate_click = mock.Mock(return_value=True)
-        task._fish_skill_last_cast = {}
+        task.log_info = mock.Mock()
+        values = iter(readings)
+        last = {"value": readings[-1]}
+
+        def read():
+            last["value"] = next(values, last["value"])
+            return dict(last["value"])
+
+        task.read_fish_skill_cooldowns = read
+        task.FISH_SKILL_CONFIRM_TIMEOUT = 0.05
+        task.reset_fish_skill_state()
+        return task
+
+    def test_cast_skill_selects_key_then_clicks_reference_center(self):
+        task = self._cast_task([{"q": 0.0, "w": 0.0, "e": 9.8}])
 
         self.assertTrue(task.cast_fish_skill("e"))
         task.send_key.assert_called_once_with(
@@ -128,17 +213,80 @@ class TestFishCatchingVision(unittest.TestCase):
             down_time=0.01,
             action_name="fish_catch_target",
         )
-        self.assertIn("e", task._fish_skill_last_cast)
 
-    def test_failed_skill_click_does_not_start_local_cooldown(self):
+    def test_swallowed_cast_is_reclicked_until_cooldown_appears(self):
+        ready = {"q": 0.0, "w": 0.0, "e": 0.0}
+        task = self._cast_task([ready, ready, {"q": 0.0, "w": 4.6, "e": 0.0}])
+        task.FISH_SKILL_CONFIRM_TIMEOUT = 2.0
+        clock = iter(i * 0.25 for i in range(100))
+
+        with mock.patch("src.lw.fish_catch_ext.time.monotonic", side_effect=lambda: next(clock)):
+            self.assertTrue(task.cast_fish_skill("w"))
+
+        self.assertGreaterEqual(task.operate_click.call_count, 2)
+        task.send_key.assert_called_once()
+        self.assertEqual(task._fish_skill["misses"].get("w"), 0)
+
+    def test_unconfirmed_skill_backs_off_but_base_skill_never_does(self):
+        ready = {"q": 0.0, "w": 0.0, "e": 0.0}
+        task = self._cast_task([ready])
+
+        self.assertFalse(task.cast_fish_skill("w"))
+        self.assertGreater(task._fish_skill["backoff_until"]["w"], time.monotonic())
+        self.assertFalse(task.cast_fish_skill("q"))
+        self.assertNotIn("q", task._fish_skill["backoff_until"])
+
+    def test_skill_locked_after_repeated_misses_uses_long_backoff(self):
+        ready = {"q": 0.0, "w": 0.0, "e": 0.0}
+        task = self._cast_task([ready])
+        for _ in range(task.FISH_SKILL_MISS_LIMIT):
+            task.cast_fish_skill("e")
+
+        remaining = task._fish_skill["backoff_until"]["e"] - time.monotonic()
+        self.assertGreater(remaining, task.FISH_SKILL_MISS_BACKOFF)
+        task.log_info.assert_called_once()
+
+    def test_skill_bar_ocr_assigns_cooldown_digits_by_icon_position(self):
         task = FishCatchingTaskMixin.__new__(FishCatchingTaskMixin)
-        task.send_key = mock.Mock()
-        task.sleep = mock.Mock()
+        task.box_of_screen = lambda x1, y1, x2, y2, name=None: Box(
+            int(x1 * 2560), int(y1 * 1440), int((x2 - x1) * 2560), int((y2 - y1) * 1440), name=name
+        )
+        task.ocr = mock.Mock(
+            return_value=[
+                Box(195, 1225, 30, 30, name="0.7"),
+                Box(650, 1225, 40, 30, name="12.5"),
+            ]
+        )
+        task.log_debug = mock.Mock()
+
+        self.assertEqual(task.read_fish_skill_cooldowns(), {"q": 0.7, "w": 0.0, "e": 12.5})
+        task.ocr.assert_called_once()
+        self.assertIs(task.ocr.call_args.kwargs["frame_processor"], gf.isolate_text_to_black)
+
+    def test_failed_skill_click_is_not_confirmed(self):
+        task = self._cast_task([{"q": 0.0, "w": 0.0, "e": 0.0}])
         task.operate_click = mock.Mock(return_value=False)
-        task._fish_skill_last_cast = {}
 
         self.assertFalse(task.cast_fish_skill("e"))
-        self.assertEqual(task._fish_skill_last_cast, {})
+        task.operate_click.assert_called_once()
+
+    def test_trace_writes_skill_events_to_log_folder(self):
+        import tempfile
+        from pathlib import Path
+
+        from src.lw.fish_catch_trace import FishCatchTrace
+
+        with tempfile.TemporaryDirectory() as folder:
+            task = self._cast_task([{"q": 0.0, "w": 0.0, "e": 9.8}])
+            task._fish_trace = FishCatchTrace(Path(folder) / "run")
+            task.box_of_screen = mock.Mock(return_value=Box(0, 0, 4, 4))
+            task.frame = np.zeros((10, 10, 3), dtype=np.uint8)
+            task.cast_fish_skill("e")
+            task.stop_fish_trace()
+            text = (Path(folder) / "run" / "trace.log").read_text(encoding="utf-8")
+
+        self.assertIn("放 E: 已按键+点击", text)
+        self.assertIn("放 E: 确认 CD=9.8", text)
 
     def test_detects_separate_neon_fish_shapes(self):
         image = np.zeros((240, 400, 3), dtype=np.uint8)

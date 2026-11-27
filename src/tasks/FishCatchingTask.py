@@ -33,6 +33,7 @@ class FishCatchingTask(FishCatchingTaskMixin, NTEOneTimeTask, BaseNTETask):  # [
 
     def run(self):
         super().run()
+        self.start_fish_trace()  # [lw]
         try:
             return self.do_run()
         except TaskDisabledException:
@@ -41,20 +42,20 @@ class FishCatchingTask(FishCatchingTaskMixin, NTEOneTimeTask, BaseNTETask):  # [
             self.screenshot("fish_catching_unexpected_exception")
             self.log_error("FishCatchingTask error", exc)
             raise
+        finally:
+            self.stop_fish_trace()  # [lw]
 
     def do_run(self):
-        total = self.configured_rounds(default=self.DEFAULT_ROUNDS)
-        count = 0
-        while self.should_run_round(count + 1, total):
-            count += 1
-            self.log_info(f"开始第 {self.rounds_info_text(count, total)} 轮捕鱼")
+        self.start_rounds()
+        while self.begin_round():
             prepare_ready = self.ensure_catch_prepare()
             if prepare_ready:
                 self.click_catch_start()
             if not self.run_fish_catch_round(self.config.get(self.CONF_TIMEOUT_SECONDS)):
-                self.log_error("点击开始捕鱼后未进入捕鱼场景, 任务结束")
+                self.add_failed("点击开始捕鱼后未进入捕鱼场景, 任务结束")
                 break
-            if self.should_run_round(count + 1, total):
+            self.add_success()
+            if self.has_remaining_rounds():
                 ready = None
                 for attempt in range(self.CATCH_START_RETRY_LIMIT):
                     ready = self.wait_for_catch_start(self.CATCH_START_WAIT_SECONDS)
@@ -65,6 +66,6 @@ class FishCatchingTask(FishCatchingTaskMixin, NTEOneTimeTask, BaseNTETask):  # [
                         f"{self.CATCH_START_RETRY_LIMIT}"
                     )
                 if not ready:
-                    self.log_warning("捕鱼结束后未回到开始界面, 停止任务")
+                    self.stop_rounds("捕鱼结束后未回到开始界面")
                     break
-        self.log_info(f"自动捕鱼结束, 共完成 {count} 轮", notify=True)
+        self.finish_rounds()
