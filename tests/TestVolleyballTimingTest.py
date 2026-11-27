@@ -224,9 +224,24 @@ class TestPreciseSpikeK(unittest.TestCase):
         with patch("src.lw.volleyball_ext.time.perf_counter", side_effect=lambda: task.now), \
                 patch("src.lw.volleyball_ext.time.sleep", side_effect=sleep):
             task.run_spike()
-        # First clear seen at 0.14; K exactly 0.6 later (0.74), not on the next capture (0.77).
+        # First clear seen at 0.14; K exactly the base delay later, not on the next capture.
         self.assertEqual(len(task.sent_at), 1)
-        self.assertAlmostEqual(task.sent_at[0][1], 0.74, places=6)
+        self.assertAlmostEqual(
+            task.sent_at[0][1], 0.14 + task.SPIKE_DELAY_AFTER_CLEAR_SECONDS, places=6
+        )
+
+
+class TestTimingTestConfigLayout(unittest.TestCase):
+    def test_switch_folds_every_tier_setting_when_off(self):
+        from src.lw.volleyball_timing_test import (
+            CONF_TIMING_TEST,
+            TIMING_TEST_CONFIG_TYPE,
+            TIMING_TEST_DEFAULTS,
+        )
+
+        children = TIMING_TEST_CONFIG_TYPE[CONF_TIMING_TEST]["sub_configs"][True]
+        self.assertEqual(set(children), set(TIMING_TEST_DEFAULTS) - {CONF_TIMING_TEST})
+        self.assertNotIn(False, TIMING_TEST_CONFIG_TYPE[CONF_TIMING_TEST]["sub_configs"])
 
 
 if __name__ == "__main__":

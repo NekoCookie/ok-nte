@@ -26,6 +26,7 @@ from src.lw.volleyball_service import (  # [lw]
     lw_service_k_ready,
 )
 from src.lw.volleyball_timing_test import (  # [lw]
+    TIMING_TEST_CONFIG_TYPE,
     TIMING_TEST_DEFAULTS,
     TIMING_TEST_DESCRIPTIONS,
     lw_serve_k_sent,
@@ -201,6 +202,7 @@ class VolleyballTask(
                     "type": "drop_down",
                     "options": ["未标注", "开启", "关闭"],
                 },
+                **TIMING_TEST_CONFIG_TYPE,  # [lw]
             }
         )
         self.instructions = (  # [lw]

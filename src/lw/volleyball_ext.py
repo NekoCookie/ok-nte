@@ -199,7 +199,8 @@ class VolleyballSpikeExtMixin(_TaskProxy):
     SPIKE_CUE_STEADY_CONFIRM_FRAMES = 3  # a run with any held-only frame (no entry burst)
     SPIKE_CLEAR_CONFIRM_SECONDS = 0.08
     SPIKE_CLEAR_TIMEOUT_SECONDS = 1.0
-    SPIKE_DELAY_AFTER_CLEAR_SECONDS = 0.6
+    # 2026-11-27 星沉湾分档实测: 0.60 44%, 0.63 72%, 0.66 88%(50/57), 0.69 76%, 0.72 55%.  # [lw]
+    SPIKE_DELAY_AFTER_CLEAR_SECONDS = 0.66
     SPIKE_K_LOOKAHEAD_SECONDS = 0.08  # about one capture turn
     SPIKE_POST_K_LOCK_SECONDS = 0.35
     SPIKE_RECOVERY_RALLY_FRAMES = 2

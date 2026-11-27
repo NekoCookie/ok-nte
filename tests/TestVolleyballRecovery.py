@@ -17,6 +17,9 @@ from src.tasks.VolleyballTask import VolleyballTask
 
 
 class SpikeTimingHarness(VolleyballSpikeExtMixin):
+    # Flow tests below are written against a 0.6s base; the tuned live value is a separate concern.
+    SPIKE_DELAY_AFTER_CLEAR_SECONDS = 0.6
+
     def __init__(self, observations):
         super().__init__()
         self.now = 0.0
