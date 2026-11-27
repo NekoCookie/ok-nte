@@ -30,17 +30,12 @@ class HideSeekTask(HideSeekTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
             raise
 
     def do_run(self):
-        total = self.configured_rounds(default=0)
-        count = 0
         start_score = None
-        while self.should_run_round(count + 1, total):
-            count += 1
-            round_text = self.rounds_info_text(count, total)
-            self.info_set("轮次", round_text)
-            self.log_info(f"开始第 {round_text} 局捉迷藏")
+        self.start_rounds()
+        while self.begin_round():
             button = self.wait_for_start_button(time_out=60)
             if button is None:
-                self.log_error("未识别到开始匹配按钮, 任务结束")
+                self.add_failed("未识别到开始匹配按钮, 任务结束")
                 break
             score = self.read_match_score()
             if score is not None:
@@ -60,5 +55,6 @@ class HideSeekTask(HideSeekTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
             self.operate_click(button, action_name="hide_seek_start_match", interval=1)
             self.wait_enter_match()
             self.wait_round_end()
-            self.log_info(f"第 {round_text} 局挂机结束")
-        self.log_info(f"自动捉迷藏结束, 共完成 {count} 局", notify=True)
+            self.add_success()
+            self.log_round_info("挂机结束")
+        self.finish_rounds()
