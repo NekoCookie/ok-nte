@@ -115,6 +115,7 @@ def portrait_dead(frame, box) -> bool:
 
 DIAG_DIR = os.path.join("logs", "dead_portrait_diag")
 DIAG_MAX_FILES = 60
+DIAG_KEEP_FILES = 200
 _diag_saved = 0
 
 
@@ -137,6 +138,10 @@ def save_diag_frame(frame, label: str) -> str | None:
     global _diag_saved
     if _diag_saved >= DIAG_MAX_FILES or not isinstance(frame, np.ndarray):
         return None
+    if _diag_saved == 0:
+        from src.lw.diag_retention import prune_files
+
+        prune_files(DIAG_DIR, keep=DIAG_KEEP_FILES)  # [lw] 跨启动累加, 只留最新一批
     _diag_saved += 1
     now = time.time()
     stamp = time.strftime("%H-%M-%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"

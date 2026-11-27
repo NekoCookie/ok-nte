@@ -21,6 +21,7 @@ logger = Logger.get_logger(__name__)
 
 DIAG_DIR = os.path.join("logs", "dark_star_ring_diag")
 DIAG_MAX_FILES = 80
+DIAG_KEEP_FILES = 200
 START_AFTER = 0.5
 INTERVAL = 0.2
 STRIP_TOP = 1200 / 1440  # bottom HUD strip: ring icon, health bar, E and Q icons
@@ -34,6 +35,10 @@ def save_strip(frame, label: str) -> str | None:
     global _saved
     if _saved >= DIAG_MAX_FILES or not isinstance(frame, np.ndarray):
         return None
+    if _saved == 0:
+        from src.lw.diag_retention import prune_files
+
+        prune_files(DIAG_DIR, keep=DIAG_KEEP_FILES)  # [lw] 跨启动累加, 只留最新一批
     _saved += 1
     now = time.time()
     stamp = time.strftime("%H-%M-%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"

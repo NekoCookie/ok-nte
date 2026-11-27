@@ -209,6 +209,7 @@ def diagnostic_sleep(task, seconds):
 class VolleyballDiagnosticsMixin:
     CONF_DIAGNOSTICS = "诊断截图"
     CONF_NR_LABEL = "诊断NR状态"
+    DIAG_KEEP_RUNS = 5  # 每次运行一个文件夹(最多上万张图), 只留最近 5 次  # [lw]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -220,6 +221,9 @@ class VolleyballDiagnosticsMixin:
         if not self.config.get(self.CONF_DIAGNOSTICS, True):
             return
         self._lw_diag_error_reported = False
+        from src.lw.diag_retention import prune_run_folders
+
+        prune_run_folders(Path("logs") / "volleyball", keep=self.DIAG_KEEP_RUNS - 1)
         folder = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         self._lw_volleyball_recorder = VolleyballRecorder(
             Path("logs") / "volleyball" / folder,
