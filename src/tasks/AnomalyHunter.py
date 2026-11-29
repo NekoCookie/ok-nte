@@ -5,6 +5,7 @@ from ok import TaskDisabledException, WaitFailedException
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
 from src.lw.hunter_respawn import wait_hunter_respawn  # [lw]
+from src.lw.hunter_treasure import walk_to_boss_treasure as lw_walk_to_boss_treasure  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 
@@ -242,7 +243,8 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
         self, script=[["w"]], time_out=10, run=False, raise_if_not_found=False
     ):
         def cond():
-            return self.find_interac() or self.in_combat()
+            # [lw] 上次没领的宝箱标记在画面里就别再往前冲 10 秒, 会跑离宝箱
+            return self.find_interac() or self.in_combat() or self.find_boss_treasure()
 
         if cond():
             return True
@@ -302,13 +304,8 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
     def walk_to_boss_treasure(self):
         if self.rotate_and_find_treasure():
             self.log_warning("前往BOSS宝箱中")
-            if self.walk_to_box(
-                self.find_boss_treasure,
-                time_out=self.BOSS_TREASURE_WALK_TIMEOUT,
-                end_condition=self.find_interac,
-                y_offset=0.1,
-                x_threshold=0.15,
-            ):
+            # [lw] 宝箱在画面外时先按指路三角转身再走, 走的途中跑出画面就重新转向
+            if lw_walk_to_boss_treasure(self, self.BOSS_TREASURE_WALK_TIMEOUT):
                 return True
             self.log_warning("前往BOSS宝箱超时, 判定为失败")
             self.screenshot("anomaly_hunter_treasure_walk_timeout")  # [lw]
