@@ -176,7 +176,8 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
             f"异象追猎执行结果: 成功次数: {success_count},"
             f"失败次数: {failed_count}，共计消耗体力: {success_count * self.TASK_COST}"
         )
-        return True
+        # [lw] 连续失败提前收手(体力没刷完)要报失败, 日常才会记失败原因并重试这一项
+        return success_count >= stamina_units
 
     def start_hunter_attempt(self, target: str, target_idx: int, reopen_page=False):
         if reopen_page:
@@ -310,6 +311,7 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
             ):
                 return True
             self.log_warning("前往BOSS宝箱超时, 判定为失败")
+            self.screenshot("anomaly_hunter_treasure_walk_timeout")  # [lw]
         return False
 
     def is_claim_btn_ready(self):
@@ -354,3 +356,6 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
                 pre_action=lambda: self.operate_click(0.609, 0.659, after_sleep=2),
             ):
                 return True
+            return  # [lw]
+        self.log_warning("交互 5 秒没出现奖励领取页面")  # [lw] 写进日常失败原因
+        self.screenshot("anomaly_hunter_claim_page_missing")  # [lw]

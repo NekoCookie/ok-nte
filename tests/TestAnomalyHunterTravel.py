@@ -109,6 +109,29 @@ class TestAnomalyHunterFinish(unittest.TestCase):
         self.assertEqual(hunter.start_hunter_attempt.call_count, 3)
         self.assertEqual(hunter.exit_anomaly.call_count, 3)
 
+    def test_giving_up_before_the_stamina_is_spent_reports_failure(self):
+        # 2026-11-30: the chest was never claimed three times, 0 stamina spent, yet the
+        # daily routine counted the item as done and never retried it.
+        hunter = self._three_runs(respawns=False)
+        hunter.do_combat_and_claim = mock.Mock(return_value=None)
+
+        self.assertFalse(hunter.do_run())
+
+        self.assertEqual(hunter.do_combat_and_claim.call_count, AnomalyHunter.MAX_CONSECUTIVE_FAILURES)
+        hunter.ensure_main.assert_called()
+
+    def test_claim_page_that_never_opens_is_logged_and_captured(self):
+        hunter = self._hunter()
+        hunter.rotate_and_find_treasure = mock.Mock(return_value=True)
+        hunter.walk_to_boss_treasure = mock.Mock(return_value=True)
+        hunter.wait_until = mock.Mock(return_value=None)
+        hunter.screenshot = mock.Mock()
+
+        self.assertFalse(AnomalyHunter.do_combat_and_claim(hunter))
+
+        hunter.log_warning.assert_called_with("交互 5 秒没出现奖励领取页面")
+        hunter.screenshot.assert_called_once_with("anomaly_hunter_claim_page_missing")
+
     def test_travel_log_names_the_target_counting_from_one(self):
         hunter = self._hunter()
         hunter.lw_click_f1_travel = mock.Mock()
