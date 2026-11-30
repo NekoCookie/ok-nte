@@ -4,21 +4,30 @@
 (2026-11-30 截图: 三角在标记右侧 = 宝箱在右边画面外, 在左下 = 宝箱在身后偏左)。
 walk_to_box 只看标记坐标, 会把这个"指路标记"当成宝箱本身: 横移或倒退跑个不停, 撞墙也不停。
 这里先认出指路三角, 按它的方向转身(点方向键让角色转向 + 中键把镜头摆回身后),
-等标记不再带三角才开始走; 走的途中宝箱再跑出画面就停下重新转。
+等标记不再带三角才开始走; 走的途中宝箱再跑出画面就停下重新转向。
+
+同一个图标也标在活着的 BOSS 头上(2026-11-30 晚: BOSS 一时锁不到, 战斗被判结束, 标记其实是
+BOSS)。所以走的途中一旦进入战斗, 先打完再接着找宝箱。标记上方的距离字("5m")不是三角:
+三角按独立色块认, 色块中心要落在紧贴菱形外的一圈里, 距离字离得更远。
 """
 
 import math
 import time
 
+import cv2
 import numpy as np
 
-# 2560 宽画面里实测: 三角中心离标记中心约 33px, 菱形外框半径约 22px。
-TRIANGLE_RING_PX = (26, 46)
+# 2560 宽画面里实测: 三角中心离标记中心约 33px, 菱形外框半径约 22px, 距离字中心约 44px。
+TRIANGLE_SEARCH_PX = 56
+TRIANGLE_CENTER_RING_PX = (26, 39)
 TRIANGLE_MIN_PIXELS = 25
 TRIANGLE_MAX_PIXELS = 400
 WHITE_LEVEL = 200
 FACE_TURN_LIMIT = 4
+# 宝箱在正前方但在画面上沿之外: 往前走一段再看。
+FORWARD_STEP_SECONDS = 1.0
 TREASURE_WALK_TOTAL_SECONDS = 30
+TREASURE_WALK_FIGHTS = 2
 
 
 class TreasureOffScreen(Exception):
@@ -34,23 +43,28 @@ def offscreen_direction(frame, box) -> float | None:
     if frame is None or box is None:
         return None
     scale = frame.shape[1] / 2560
-    r_in, r_out = (r * scale for r in TRIANGLE_RING_PX)
+    reach = TRIANGLE_SEARCH_PX * scale
+    r_in, r_out = (r * scale for r in TRIANGLE_CENTER_RING_PX)
     cx, cy = box.center()
-    x0, x1 = int(max(0, cx - r_out)), int(min(frame.shape[1], cx + r_out + 1))
-    y0, y1 = int(max(0, cy - r_out)), int(min(frame.shape[0], cy + r_out + 1))
+    x0, x1 = int(max(0, cx - reach)), int(min(frame.shape[1], cx + reach + 1))
+    y0, y1 = int(max(0, cy - reach)), int(min(frame.shape[0], cy + reach + 1))
     patch = frame[y0:y1, x0:x1]
     if patch.size == 0:
         return None
-    ys, xs = np.nonzero(patch[..., :3].min(axis=2) >= WHITE_LEVEL)
-    dx = xs + x0 - cx
-    dy = ys + y0 - cy
-    dist = np.hypot(dx, dy)
-    ring = (dist >= r_in) & (dist <= r_out)
-    count = int(ring.sum())
-    area = scale * scale
-    if not TRIANGLE_MIN_PIXELS * area <= count <= TRIANGLE_MAX_PIXELS * area:
+    white = (patch[..., :3].min(axis=2) >= WHITE_LEVEL).astype(np.uint8)
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(white, connectivity=8)
+    area_scale = scale * scale
+    best = None
+    for label in range(1, count):
+        pixels = stats[label, cv2.CC_STAT_AREA]
+        if not TRIANGLE_MIN_PIXELS * area_scale <= pixels <= TRIANGLE_MAX_PIXELS * area_scale:
+            continue
+        dx, dy = centroids[label][0] + x0 - cx, centroids[label][1] + y0 - cy
+        if r_in <= math.hypot(dx, dy) <= r_out and (best is None or pixels > best[0]):
+            best = (pixels, dx, dy)
+    if best is None:
         return None
-    return math.degrees(math.atan2(dy[ring].mean(), dx[ring].mean())) % 360
+    return math.degrees(math.atan2(best[2], best[1])) % 360
 
 
 def turn_key(direction: float) -> str:
@@ -74,16 +88,19 @@ def face_boss_treasure(task) -> bool:
         if direction is None:
             return True
         key = turn_key(direction)
-        task.log_info(f"宝箱在画面外(指路三角 {direction:.0f}°), 按 {key} 转身")
         if key == "w":
-            return True
+            task.log_info(f"宝箱在正前方画面上沿外(指路三角 {direction:.0f}°), 往前走一段")
+            task.send_key("w", down_time=FORWARD_STEP_SECONDS)
+            continue
+        task.log_info(f"宝箱在画面外(指路三角 {direction:.0f}°), 按 {key} 转身")
         task.send_key(key, after_sleep=0.3)
         task.middle_click(after_sleep=1)
     return True
 
 
 def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
-    """转向宝箱后走过去, 出现交互提示即成功; 途中宝箱跑出画面就重新转向, 总时长有上限。"""
+    """转向宝箱后走过去, 出现交互提示即成功; 途中宝箱跑出画面就重新转向, 总时长有上限。
+    途中进入战斗(标记其实是还活着的 BOSS)就先打完, 再重新计时找宝箱。"""
 
     def find_on_screen():
         box = task.find_boss_treasure()
@@ -91,23 +108,37 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
             raise TreasureOffScreen(direction)
         return box
 
+    def arrived_or_fighting():
+        return task.find_interac() or task.in_combat()
+
+    fights = 0
     deadline = time.time() + TREASURE_WALK_TOTAL_SECONDS
-    while (remaining := deadline - time.time()) > 0:
+    while deadline - time.time() > 0:
+        if task.in_combat():
+            if fights >= TREASURE_WALK_FIGHTS:
+                task.log_info(f"走向宝箱途中又进入战斗, 已打过 {fights} 次, 放弃")
+                return False
+            fights += 1
+            task.log_info("走向宝箱途中进入战斗, BOSS 还活着, 先打完再找宝箱")
+            task.combat_once(retarget_turn=False)
+            deadline = time.time() + TREASURE_WALK_TOTAL_SECONDS
+            continue
         if task.find_interac():
             return True
         if not face_boss_treasure(task):
             task.log_info("走向宝箱途中找不到宝箱标记")
             return False
         try:
-            return bool(
-                task.walk_to_box(
-                    find_on_screen,
-                    time_out=min(walk_timeout, remaining),
-                    end_condition=task.find_interac,
-                    y_offset=0.1,
-                    x_threshold=0.15,
-                )
+            task.walk_to_box(
+                find_on_screen,
+                time_out=min(walk_timeout, max(0.5, deadline - time.time())),
+                end_condition=arrived_or_fighting,
+                y_offset=0.1,
+                x_threshold=0.15,
             )
         except TreasureOffScreen as off:
             task.log_info(f"走向宝箱途中宝箱跑出画面(指路三角 {off.direction:.0f}°), 停下重新转向")
+            continue
+        if not task.in_combat():
+            return bool(task.find_interac())
     return False
