@@ -24,7 +24,14 @@ ICON_GRAY_THRESHOLD = 45
 ICON_MIN_HEIGHT = 0.012  # drops stray bright pixels
 ICON_MERGE_GAP = 0.008  # joins a glyph split by a thin dark gap
 STAMINA_ICON_BOX = (0.785, 0.022, 0.814, 0.076)
+# The page title left of the list; "敌影清剿" also shows the stamina icon, so the icon alone
+# took it for the domain page (2026-11-30: learned y=0.8181 and every later run opened it).
+PAGE_TITLE_BOX = (0.10, 0.12, 0.30, 0.18)
+NOT_DOMAIN_TITLES = ("敌影清剿",)
 VERIFY_TIMEOUT = 2.5
+# The best candidate gets longer: right after a game start the page loaded slower than
+# 2.5s, so the right icon was skipped and a wrong one tried next.
+FIRST_VERIFY_TIMEOUT = 5.0
 
 
 @dataclass(frozen=True)
@@ -84,7 +91,14 @@ def page_shown(task, page: SidebarPage):
     if page is ACTIVITY:
         return task.find_one(Labels.f1_activity_panel, threshold=0.7)
     box = task.box_of_screen(*STAMINA_ICON_BOX, name="stamina_icon")
-    return task.find_one(Labels.stamina_icon, box=box)
+    stamina = task.find_one(Labels.stamina_icon, box=box)
+    if not stamina:
+        return None
+    title_box = task.box_of_screen(*PAGE_TITLE_BOX, name="f1_page_title")
+    titles = task.ocr(box=title_box) or []
+    if any(name in (text.name or "") for text in titles for name in NOT_DOMAIN_TITLES):
+        return None
+    return stamina
 
 
 def click_sidebar_page(task, page: SidebarPage) -> bool:
@@ -95,9 +109,10 @@ def click_sidebar_page(task, page: SidebarPage) -> bool:
     if not icons:
         logger.warning(f"F1 侧栏没识别到图标, 按预估位置点击 {page.name}")
         icons = [(0.0566, _learned_y.get(page.name, page.hint_y))]
-    for x, y in order_candidates(icons, page):
+    for index, (x, y) in enumerate(order_candidates(icons, page)):
         task.operate_click(x, y)
-        if task.wait_until(lambda: page_shown(task, page), time_out=VERIFY_TIMEOUT):
+        time_out = FIRST_VERIFY_TIMEOUT if index == 0 else VERIFY_TIMEOUT
+        if task.wait_until(lambda: page_shown(task, page), time_out=time_out):
             if abs(_learned_y.get(page.name, -1.0) - y) > ICON_MERGE_GAP:
                 logger.info(f"F1 侧栏 {page.name} 图标位置 y={y:.4f}")
             _learned_y[page.name] = y

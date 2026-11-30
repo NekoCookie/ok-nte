@@ -988,9 +988,8 @@ class BaseNTETask(
     def open_f1_domain_page(self):
         self.openF1panel()
 
-        box = self.box_of_screen(0.785, 0.022, 0.814, 0.076, name="stamina_icon")
         self.wait_until(
-            lambda: self.find_one(Labels.stamina_icon, box=box),
+            self.lw_f1_domain_shown,  # [lw] 体力图标之外再排除同样带体力的敌影清剿页
             pre_action=lambda: self.lw_click_f1_sidebar("domain"),  # [lw] 识别侧栏图标点击
             settle_time=0.5,
             time_out=10,

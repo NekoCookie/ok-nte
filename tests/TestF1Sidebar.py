@@ -91,3 +91,45 @@ class TestF1Sidebar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Text:
+    def __init__(self, name):
+        self.name = name
+
+
+class _PageTask:
+    def __init__(self, stamina, titles):
+        self.stamina = stamina
+        self.titles = [_Text(t) for t in titles]
+
+    def box_of_screen(self, *args, name=None):
+        return name
+
+    def find_one(self, feature, box=None):
+        return "stamina" if self.stamina else None
+
+    def ocr(self, box=None):
+        return self.titles
+
+
+class TestDomainPageCheck(unittest.TestCase):
+    def test_enemy_sweep_page_has_stamina_but_is_not_the_domain_page(self):
+        # 2026-11-30: "敌影清剿" shows the stamina icon too; it was learned as the domain icon.
+        self.assertFalse(f1_sidebar.page_shown(_PageTask(True, ["敌影清剿"]), DOMAIN))
+
+    def test_domain_page_needs_the_stamina_icon(self):
+        self.assertTrue(f1_sidebar.page_shown(_PageTask(True, ["异象追猎"]), DOMAIN))
+        self.assertFalse(f1_sidebar.page_shown(_PageTask(False, []), DOMAIN))
+
+    def test_first_candidate_waits_longer_for_a_slow_page(self):
+        f1_sidebar._learned_y.clear()
+        task = _FakeTask(opens_at_y=808)
+        task.wait_until = Mock(side_effect=lambda condition, time_out: condition())
+        original = f1_sidebar.page_shown
+        f1_sidebar.page_shown = lambda t, page: t.shown
+        try:
+            click_sidebar_page(task, DOMAIN)
+        finally:
+            f1_sidebar.page_shown = original
+        self.assertEqual(task.wait_until.call_args_list[0].kwargs["time_out"], f1_sidebar.FIRST_VERIFY_TIMEOUT)

@@ -199,6 +199,10 @@ class NTETaskExtMixin(_TaskProxy):
         """Open the F1 sidebar page ``activity`` or ``domain`` by recognizing its icon."""
         return click_sidebar_page(self, {"activity": ACTIVITY, "domain": DOMAIN}[page])
 
+    def lw_f1_domain_shown(self):
+        """The F1 domain page is open (not just any page with the stamina icon)."""
+        return page_shown(self, DOMAIN)
+
     def lw_click_f1_travel(self, x: "float | Box", y: float = -1, time_out: float = 15) -> bool:
         """Click an F1 entry's "前往" (a Box, or ratios ``x, y``) until the map's travel
         button shows, then travel.
