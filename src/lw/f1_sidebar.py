@@ -29,9 +29,10 @@ STAMINA_ICON_BOX = (0.785, 0.022, 0.814, 0.076)
 PAGE_TITLE_BOX = (0.10, 0.12, 0.30, 0.18)
 NOT_DOMAIN_TITLES = ("敌影清剿",)
 VERIFY_TIMEOUT = 2.5
-# The best candidate gets longer: right after a game start the page loaded slower than
-# 2.5s, so the right icon was skipped and a wrong one tried next.
-FIRST_VERIFY_TIMEOUT = 5.0
+# Right after a game start the right page loaded slower than 2.5s and its icon was skipped
+# (2026-11-30). Instead of waiting longer on every click, a round where no icon opened the
+# page is retried once, again starting from the most likely icon.
+CLICK_ROUNDS = 2
 
 
 @dataclass(frozen=True)
@@ -109,13 +110,15 @@ def click_sidebar_page(task, page: SidebarPage) -> bool:
     if not icons:
         logger.warning(f"F1 侧栏没识别到图标, 按预估位置点击 {page.name}")
         icons = [(0.0566, _learned_y.get(page.name, page.hint_y))]
-    for index, (x, y) in enumerate(order_candidates(icons, page)):
-        task.operate_click(x, y)
-        time_out = FIRST_VERIFY_TIMEOUT if index == 0 else VERIFY_TIMEOUT
-        if task.wait_until(lambda: page_shown(task, page), time_out=time_out):
-            if abs(_learned_y.get(page.name, -1.0) - y) > ICON_MERGE_GAP:
-                logger.info(f"F1 侧栏 {page.name} 图标位置 y={y:.4f}")
-            _learned_y[page.name] = y
-            return True
-    logger.warning(f"F1 侧栏 {len(icons)} 个图标都没打开 {page.name}")
+    for round_index in range(CLICK_ROUNDS):
+        if round_index:
+            logger.info(f"F1 侧栏 {len(icons)} 个图标都没打开 {page.name}, 再试一轮")
+        for x, y in order_candidates(icons, page):
+            task.operate_click(x, y)
+            if task.wait_until(lambda: page_shown(task, page), time_out=VERIFY_TIMEOUT):
+                if abs(_learned_y.get(page.name, -1.0) - y) > ICON_MERGE_GAP:
+                    logger.info(f"F1 侧栏 {page.name} 图标位置 y={y:.4f}")
+                _learned_y[page.name] = y
+                return True
+    logger.warning(f"F1 侧栏 {len(icons)} 个图标试了 {CLICK_ROUNDS} 轮都没打开 {page.name}")
     return False

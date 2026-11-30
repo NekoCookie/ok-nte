@@ -78,7 +78,7 @@ class TestF1Sidebar(unittest.TestCase):
         task = _FakeTask(opens_at_y=-100)
 
         self.assertFalse(click_sidebar_page(task, ACTIVITY))
-        self.assertEqual(len(task.clicks), len(ICON_YS))
+        self.assertEqual(len(task.clicks), len(ICON_YS) * f1_sidebar.CLICK_ROUNDS)
 
     def test_already_open_page_is_not_clicked(self):
         task = _FakeTask(opens_at_y=439)
@@ -122,14 +122,25 @@ class TestDomainPageCheck(unittest.TestCase):
         self.assertTrue(f1_sidebar.page_shown(_PageTask(True, ["异象追猎"]), DOMAIN))
         self.assertFalse(f1_sidebar.page_shown(_PageTask(False, []), DOMAIN))
 
-    def test_first_candidate_waits_longer_for_a_slow_page(self):
+    def test_slow_page_is_caught_by_a_second_round_not_a_longer_first_wait(self):
+        # 2026-11-30: right after a game start the domain page took longer than 2.5s.
         f1_sidebar._learned_y.clear()
         task = _FakeTask(opens_at_y=808)
+        clicks_before_loaded = len(ICON_YS)  # the page only appears after a full round
+
+        def operate_click(x, y):
+            task.clicks.append(round(y * HEIGHT))
+            task.shown = len(task.clicks) > clicks_before_loaded and abs(y * HEIGHT - 808) < 5
+
+        task.operate_click = operate_click
         task.wait_until = Mock(side_effect=lambda condition, time_out: condition())
         original = f1_sidebar.page_shown
         f1_sidebar.page_shown = lambda t, page: t.shown
         try:
-            click_sidebar_page(task, DOMAIN)
+            self.assertTrue(click_sidebar_page(task, DOMAIN))
         finally:
             f1_sidebar.page_shown = original
-        self.assertEqual(task.wait_until.call_args_list[0].kwargs["time_out"], f1_sidebar.FIRST_VERIFY_TIMEOUT)
+
+        self.assertEqual(len(task.clicks), len(ICON_YS) + 1)
+        self.assertAlmostEqual(task.clicks[-1], 808, delta=2)
+        self.assertTrue(all(c.kwargs["time_out"] == f1_sidebar.VERIFY_TIMEOUT for c in task.wait_until.call_args_list))
