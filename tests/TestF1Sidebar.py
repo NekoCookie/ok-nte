@@ -1,96 +1,110 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 from src.lw import f1_sidebar
-from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page, find_sidebar_icons
+from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page, find_page_icon
 
 WIDTH, HEIGHT = 2560, 1440
-# Icon centers of the 2026-11 build sidebar (pixels at 2560x1440).
-ICON_YS = (256, 439, 625, 808, 994, 1178)
+# Icon centers of the 2026-11 build sidebar (pixels at 2560x1440): film, activity, book,
+# domain, the round one, enemy sweep.
+ICON_YS = (256, 429, 625, 808, 994, 1178)
+DOMAIN_Y, ACTIVITY_Y = 808, 447
 
 
-def _sidebar_frame(selected_y=None):
+def _paste(frame, page, center_y, center_x=144):
+    icon = cv2.imread(page.template_path, cv2.IMREAD_GRAYSCALE)
+    h, w = icon.shape
+    top, left = center_y - h // 2, center_x - w // 2
+    frame[top : top + h, left : left + w] = icon[..., None]
+
+
+def _sidebar_frame(domain_y=DOMAIN_Y, activity_y=ACTIVITY_Y):
+    """Gray placeholder blocks for the other icons plus the real templates of the two pages."""
     frame = np.full((HEIGHT, WIDTH, 3), 15, dtype=np.uint8)
     for y in ICON_YS:
-        frame[y - 30 : y + 30, 115:175] = 82
-    if selected_y is not None:
-        frame[selected_y - 40 : selected_y + 40, 105:185] = 230
+        frame[y - 25 : y + 25, 120:170] = 82
+        frame[y - 10 : y + 10, 135:155] = 15
+    for y in (domain_y, activity_y):
+        frame[y - 40 : y + 40, 110:180] = 15
+    _paste(frame, DOMAIN, domain_y)
+    _paste(frame, ACTIVITY, activity_y)
     return frame
 
 
-class _FakeTask:
-    def __init__(self, opens_at_y):
-        self.frame = _sidebar_frame()
+class TestFindPageIcon(unittest.TestCase):
+    def test_finds_each_page_icon_where_it_sits(self):
+        frame = _sidebar_frame()
+
+        self.assertAlmostEqual(find_page_icon(frame, DOMAIN)[1] * HEIGHT, DOMAIN_Y, delta=2)
+        self.assertAlmostEqual(find_page_icon(frame, ACTIVITY)[1] * HEIGHT, ACTIVITY_Y, delta=2)
+
+    def test_follows_an_icon_moved_by_a_game_update(self):
+        frame = _sidebar_frame(domain_y=994)
+
+        self.assertAlmostEqual(find_page_icon(frame, DOMAIN)[1] * HEIGHT, 994, delta=2)
+
+    def test_scales_to_a_1080p_window(self):
+        frame = cv2.resize(_sidebar_frame(), (1920, 1080), interpolation=cv2.INTER_AREA)
+
+        self.assertAlmostEqual(find_page_icon(frame, DOMAIN)[1] * 1080, DOMAIN_Y * 0.75, delta=2)
+
+    def test_no_icon_in_a_dark_frame(self):
+        self.assertIsNone(find_page_icon(np.zeros((HEIGHT, WIDTH, 3), np.uint8), DOMAIN))
+
+
+class _ClickTask:
+    """Shows the page once the icon at ``opens_at_y`` was clicked ``clicks_needed`` times."""
+
+    def __init__(self, opens_at_y=DOMAIN_Y, clicks_needed=1, frame=None):
+        self.frame = _sidebar_frame() if frame is None else frame
         self.opens_at_y = opens_at_y
-        self.shown = False
+        self.clicks_needed = clicks_needed
         self.clicks = []
+        self.timeouts = []
 
     def operate_click(self, x, y):
         self.clicks.append(round(y * HEIGHT))
-        self.shown = abs(y * HEIGHT - self.opens_at_y) < 5
+
+    @property
+    def shown(self):
+        hits = [y for y in self.clicks if abs(y - self.opens_at_y) < 5]
+        return len(hits) >= self.clicks_needed
 
     def wait_until(self, condition, time_out):
+        self.timeouts.append(time_out)
         return condition()
 
 
-class TestF1Sidebar(unittest.TestCase):
-    def setUp(self):
-        f1_sidebar._learned_y.clear()
-        self.page_shown = f1_sidebar.page_shown
-        f1_sidebar.page_shown = lambda task, page: task.shown
-
-    def tearDown(self):
-        f1_sidebar.page_shown = self.page_shown
-        f1_sidebar._learned_y.clear()
-
-    def test_finds_every_sidebar_icon_including_the_selected_one(self):
-        icons = find_sidebar_icons(_sidebar_frame(selected_y=439))
-
-        self.assertEqual(len(icons), len(ICON_YS))
-        for (_, y), expected in zip(icons, ICON_YS):
-            self.assertAlmostEqual(y * HEIGHT, expected, delta=2)
-        self.assertTrue(all(abs(x * WIDTH - 145) < 2 for x, _ in icons))
-
-    def test_dark_frame_has_no_icons(self):
-        self.assertEqual(find_sidebar_icons(np.zeros((HEIGHT, WIDTH, 3), np.uint8)), [])
-
-    def test_clicks_the_hinted_icon_first(self):
-        task = _FakeTask(opens_at_y=808)
+@patch.object(f1_sidebar, "page_shown", lambda task, page: task.shown)
+class TestClickSidebarPage(unittest.TestCase):
+    def test_clicks_the_recognized_icon_once(self):
+        task = _ClickTask()
 
         self.assertTrue(click_sidebar_page(task, DOMAIN))
-        self.assertEqual(len(task.clicks), 1)
-        self.assertAlmostEqual(task.clicks[0], 808, delta=2)
+        self.assertEqual(task.clicks, [DOMAIN_Y])
 
-    def test_moved_icon_is_found_by_the_page_it_opens_and_remembered(self):
-        task = _FakeTask(opens_at_y=994)  # a later build moved the activity entry down
+    def test_slow_page_is_caught_by_clicking_the_same_icon_again(self):
+        # 2026-11-30: right after a game start the domain page took longer than 2.5s.
+        task = _ClickTask(clicks_needed=2)
 
-        self.assertTrue(click_sidebar_page(task, ACTIVITY))
-        self.assertAlmostEqual(task.clicks[-1], 994, delta=2)
-        task.shown = False
-        task.clicks.clear()
-        self.assertTrue(click_sidebar_page(task, ACTIVITY))
-        self.assertEqual(len(task.clicks), 1)
-        self.assertAlmostEqual(task.clicks[0], 994, delta=2)
+        self.assertTrue(click_sidebar_page(task, DOMAIN))
+        self.assertEqual(task.clicks, [DOMAIN_Y, DOMAIN_Y])  # never another icon
+        self.assertTrue(all(t == f1_sidebar.VERIFY_TIMEOUT for t in task.timeouts))
 
-    def test_reports_failure_when_no_icon_opens_the_page(self):
-        task = _FakeTask(opens_at_y=-100)
+    def test_unrecognized_icon_falls_back_to_the_ru_coordinate(self):
+        task = _ClickTask(opens_at_y=810, frame=np.zeros((HEIGHT, WIDTH, 3), np.uint8))
+
+        self.assertTrue(click_sidebar_page(task, DOMAIN))
+        self.assertEqual(task.clicks, [810])
+
+    def test_reports_failure_after_the_attempts(self):
+        task = _ClickTask(opens_at_y=-100)
 
         self.assertFalse(click_sidebar_page(task, ACTIVITY))
-        self.assertEqual(len(task.clicks), len(ICON_YS) * f1_sidebar.CLICK_ROUNDS)
-
-    def test_already_open_page_is_not_clicked(self):
-        task = _FakeTask(opens_at_y=439)
-        task.shown = True
-        task.operate_click = Mock()
-
-        self.assertTrue(click_sidebar_page(task, ACTIVITY))
-        task.operate_click.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(task.clicks, [ACTIVITY_Y] * f1_sidebar.CLICK_ATTEMPTS)
 
 
 class _Text:
@@ -115,32 +129,13 @@ class _PageTask:
 
 class TestDomainPageCheck(unittest.TestCase):
     def test_enemy_sweep_page_has_stamina_but_is_not_the_domain_page(self):
-        # 2026-11-30: "敌影清剿" shows the stamina icon too; it was learned as the domain icon.
+        # 2026-11-30: "敌影清剿" shows the stamina icon too and was taken for the domain page.
         self.assertFalse(f1_sidebar.page_shown(_PageTask(True, ["敌影清剿"]), DOMAIN))
 
     def test_domain_page_needs_the_stamina_icon(self):
         self.assertTrue(f1_sidebar.page_shown(_PageTask(True, ["异象追猎"]), DOMAIN))
         self.assertFalse(f1_sidebar.page_shown(_PageTask(False, []), DOMAIN))
 
-    def test_slow_page_is_caught_by_a_second_round_not_a_longer_first_wait(self):
-        # 2026-11-30: right after a game start the domain page took longer than 2.5s.
-        f1_sidebar._learned_y.clear()
-        task = _FakeTask(opens_at_y=808)
-        clicks_before_loaded = len(ICON_YS)  # the page only appears after a full round
 
-        def operate_click(x, y):
-            task.clicks.append(round(y * HEIGHT))
-            task.shown = len(task.clicks) > clicks_before_loaded and abs(y * HEIGHT - 808) < 5
-
-        task.operate_click = operate_click
-        task.wait_until = Mock(side_effect=lambda condition, time_out: condition())
-        original = f1_sidebar.page_shown
-        f1_sidebar.page_shown = lambda t, page: t.shown
-        try:
-            self.assertTrue(click_sidebar_page(task, DOMAIN))
-        finally:
-            f1_sidebar.page_shown = original
-
-        self.assertEqual(len(task.clicks), len(ICON_YS) + 1)
-        self.assertAlmostEqual(task.clicks[-1], 808, delta=2)
-        self.assertTrue(all(c.kwargs["time_out"] == f1_sidebar.VERIFY_TIMEOUT for c in task.wait_until.call_args_list))
+if __name__ == "__main__":
+    unittest.main()
