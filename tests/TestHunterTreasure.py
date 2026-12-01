@@ -15,8 +15,8 @@ from src.lw.hunter_treasure import (
 
 
 class _Box:
-    def __init__(self, cx, cy):
-        self.cx, self.cy = cx, cy
+    def __init__(self, cx, cy, height=34):
+        self.cx, self.cy, self.height = cx, cy, height
 
     def center(self):
         return self.cx, self.cy
@@ -60,7 +60,16 @@ class TestOffscreenDirection(unittest.TestCase):
 
     def test_scales_with_the_window_width(self):
         frame = cv2.resize(_marker_frame((33, 0)), (1280, 720), interpolation=cv2.INTER_AREA)
-        self.assertEqual(turn_key(offscreen_direction(frame, _Box(640, 350))), "d")
+        self.assertEqual(turn_key(offscreen_direction(frame, _Box(640, 350, height=17))), "d")
+
+    def test_distance_label_over_a_far_small_marker_is_not_a_pointer(self):
+        # 2026-12-02: chest 21m away, marker matched at 0.8x (box 27px high) and "21m" sat
+        # 37px above it, inside the full-size triangle ring; read as a pointer straight up.
+        frame = np.full((1440, 2560, 3), 30, np.uint8)
+        cv2.circle(frame, (1380, 483), 12, (255, 255, 255), 2)
+        cv2.putText(frame, "21m", (1362, 452), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+
+        self.assertIsNone(offscreen_direction(frame, _Box(1380, 483, height=27)))
 
 
 class _Task:
@@ -74,6 +83,8 @@ class _Task:
         self.in_combat = mock.Mock(return_value=False)
         self.combat_once = mock.Mock()
         self.walk_to_box = mock.Mock(side_effect=self._arrive)
+        self.rotate_and_find = mock.Mock(return_value=None)
+        self.is_boss = mock.Mock(return_value=False)
 
     def _arrive(self, *args, **kwargs):
         self.find_interac.return_value = "interact"
@@ -151,8 +162,47 @@ class TestFaceAndWalk(unittest.TestCase):
         task = _Task([_marker_frame()])
         task.find_boss_treasure = mock.Mock(return_value=None)
 
-        self.assertFalse(walk_to_boss_treasure(task, walk_timeout=15))
+        with mock.patch.object(hunter_treasure, "_find_far_marker", return_value=None):
+            self.assertFalse(walk_to_boss_treasure(task, walk_timeout=15))
         task.walk_to_box.assert_not_called()
+        task.rotate_and_find.assert_called_once()
+
+    def test_far_marker_missed_by_the_near_templates_is_still_found(self):
+        # 2026-12-02: right after teleporting the chest was 21m away; the 1.0x/0.9x
+        # templates missed its 0.8x marker and the run was failed on the spot.
+        task = _Task([_marker_frame()])
+        near = task.find_boss_treasure
+        task.find_boss_treasure = mock.Mock(return_value=None)
+
+        with mock.patch.object(hunter_treasure, "_find_far_marker", side_effect=lambda _t: near()):
+            self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
+        task.rotate_and_find.assert_not_called()
+
+    def test_lost_marker_is_searched_for_once_by_rotating(self):
+        task = _Task([_marker_frame()])
+        near = task.find_boss_treasure
+        misses = iter([True])  # first look (before rotating) finds nothing
+        task.find_boss_treasure = mock.Mock(side_effect=lambda: None if next(misses, False) else near())
+        task.rotate_and_find = mock.Mock(return_value=True)
+
+        with mock.patch.object(hunter_treasure, "_find_far_marker", return_value=None):
+            self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
+        task.rotate_and_find.assert_called_once()
+
+    def test_arrival_seen_during_the_walk_counts_even_if_the_prompt_flickers_off(self):
+        # 2026-12-02 05:19: the walk ended on the "F" prompt next to the chest, the prompt was
+        # gone on the very next frame, and the run was judged a timeout.
+        task = _Task([_marker_frame()])
+
+        def walk(_find, end_condition, **_kwargs):
+            task.find_interac.return_value = "interact"
+            ended = end_condition()
+            task.find_interac.return_value = None
+            return ended
+
+        task.walk_to_box = mock.Mock(side_effect=walk)
+
+        self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
 
 
 if __name__ == "__main__":
