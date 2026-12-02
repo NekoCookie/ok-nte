@@ -43,6 +43,11 @@ TREASURE_WALK_TOTAL_SECONDS = 30
 TREASURE_WALK_FIGHTS = 2
 # RU 只试 1.0/0.9 倍; 宝箱 21m 时标记约 0.8 倍。0.7 倍会认到交互提示里的同款小图标, 那时已在宝箱旁。
 FAR_MARKER_SCALES = (0.8, 0.7)
+# F 提示条: 粉色才能领, 灰色时按 F 不出领奖页面(2026-12-02 17:52/17:57 两次, 灰色提示按 5 秒没反应;
+# 05:19 站在宝箱跟前时是粉色)。按 2560 宽量: 提示条在交互图标右侧, 粉色像素约占 38%, 灰色为 0。
+PROMPT_BAR_OFFSET_PX = (5, 300)  # 交互图标右缘往右
+PROMPT_BAR_INSET_PX = 20  # 图标上下各收进
+PROMPT_PINK_MIN_RATIO = 0.15
 # 失败现场图存 logs 下: screenshots/ 每次启动会被清空, 用户重启后就看不到了。
 DIAG_DIR = os.path.join("logs", "anomaly_hunter_diag")
 DIAG_KEEP_FILES = 60
@@ -156,7 +161,8 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
 
     def arrived_or_fighting():
         # 记下走到时认到的交互提示: 提示会闪, 走完再认一次可能落空(2026-12-02 已站在宝箱旁仍判失败)
-        if box := task.find_interac():
+        # 灰色提示不算到达, 接着往宝箱走
+        if box := find_active_interac(task):
             arrived.append(box)
             return box
         return task.in_combat()
@@ -174,7 +180,7 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
             task.combat_once(retarget_turn=False)
             deadline = time.time() + TREASURE_WALK_TOTAL_SECONDS
             continue
-        if task.find_interac():
+        if find_active_interac(task):
             return True
         if not face_boss_treasure(task):
             if searched or not task.rotate_and_find(
@@ -199,11 +205,55 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
         if arrived:
             return True
         if not task.in_combat():
-            if task.find_interac():
+            if find_active_interac(task):
                 return True
+            if prompt := task.find_interac():
+                task.log_info(
+                    f"走完交互提示仍是灰色(粉色占比 {_fmt(prompt_pink_ratio(task.frame, prompt))}), 接着走"
+                )
+                continue
             task.log_info(f"走完没出现交互提示, 最后看到: {describe_marker(find_treasure_marker(task))}")
             return False
+    # 时间用完时提示还是灰的, 也交给领取那步试按 F, 领不到会记原因并存图
+    if task.find_interac():
+        task.log_info("走向宝箱时间用完, 交互提示仍是灰色, 试着领取")
+        return True
     return False
+
+
+def prompt_pink_ratio(frame, box) -> float | None:
+    """交互图标右侧提示条里粉色像素的占比; 量不了返回 None。"""
+    if not isinstance(frame, np.ndarray) or not all(
+        hasattr(box, attr) for attr in ("x", "y", "width", "height")
+    ):
+        return None
+    scale = frame.shape[1] / 2560
+    x0 = int(box.x + box.width + PROMPT_BAR_OFFSET_PX[0] * scale)
+    x1 = int(box.x + box.width + PROMPT_BAR_OFFSET_PX[1] * scale)
+    inset = int(PROMPT_BAR_INSET_PX * scale)
+    y0, y1 = int(box.y + inset), int(box.y + box.height - inset)
+    bar = frame[max(0, y0):max(0, y1), max(0, x0):max(0, x1)]
+    if bar.size == 0:
+        return None
+    hsv = cv2.cvtColor(bar[..., :3], cv2.COLOR_BGR2HSV)
+    pink = (hsv[..., 0] >= 145) & (hsv[..., 0] <= 178) & (hsv[..., 1] >= 60) & (hsv[..., 2] >= 80)
+    return float(pink.mean())
+
+
+def _fmt(ratio) -> str:
+    return "?" if ratio is None else f"{ratio:.2f}"
+
+
+def prompt_active(frame, box) -> bool:
+    """F 提示条是粉色(能领)。量不了时当作能领, 不挡住原来的流程。"""
+    ratio = prompt_pink_ratio(frame, box)
+    return ratio is None or ratio >= PROMPT_PINK_MIN_RATIO
+
+
+def find_active_interac(task):
+    """认到 F 提示且提示条是粉色才返回提示框。"""
+    box = task.find_interac()
+    return box if box and prompt_active(task.frame, box) else None
 
 
 def describe_marker(box) -> str:
@@ -254,9 +304,14 @@ def search_and_walk_to_treasure(task, walk_timeout: float) -> bool:
     """打完后找宝箱并走过去; 每一步看到什么都写日志, 失败时存现场图。"""
     start_frame = task.frame
     # 打完就站在宝箱旁时标记变成金圈认不到, F 提示已出现就直接去领(提示会闪, 多看几帧)
-    if task.wait_until(task.find_interac, time_out=1, raise_if_not_found=False):
-        task.log_info("打完已在宝箱旁(交互提示已出现), 直接领取")
-        return True
+    if prompt := task.wait_until(task.find_interac, time_out=1, raise_if_not_found=False):
+        if prompt_active(task.frame, prompt):
+            task.log_info("打完已在宝箱旁(交互提示是粉色), 直接领取")
+            return True
+        task.log_info(
+            f"打完交互提示已出现但是灰色(粉色占比 {_fmt(prompt_pink_ratio(task.frame, prompt))}),"
+            " 按 F 领不了, 先走近宝箱"
+        )
 
     looks = []
     boss_seen = []

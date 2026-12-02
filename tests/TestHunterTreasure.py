@@ -1,3 +1,4 @@
+import time
 import unittest
 from unittest import mock
 
@@ -96,6 +97,12 @@ class _Task:
 
 
 class TestFaceAndWalk(unittest.TestCase):
+    def setUp(self):
+        # Synthetic frames carry no prompt bar; colour is covered by TestPromptColour.
+        patcher = mock.patch.object(hunter_treasure, "prompt_active", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_turns_toward_the_pointer_until_the_marker_is_on_screen(self):
         task = _Task([_marker_frame((0, 34)), _marker_frame((33, 0)), _marker_frame()])
 
@@ -204,6 +211,56 @@ class TestFaceAndWalk(unittest.TestCase):
 
         self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
 
+
+class _Prompt:
+    x, y, width, height = 1536, 751, 63, 65
+
+
+def _prompt_frame(bgr):
+    frame = np.full((1440, 2560, 3), 40, np.uint8)
+    frame[760:810, 1600:1950] = bgr
+    return frame
+
+
+class TestPromptColour(unittest.TestCase):
+    PINK = (130, 70, 200)  # BGR, the claimable "F 炭团的谢礼" bar
+    GREY = (95, 85, 80)
+
+    def test_pink_bar_is_claimable_and_grey_is_not(self):
+        # 2026-12-02 17:52 / 17:57: grey prompt, F pressed for 5s, no reward page.
+        self.assertTrue(hunter_treasure.prompt_active(_prompt_frame(self.PINK), _Prompt()))
+        self.assertFalse(hunter_treasure.prompt_active(_prompt_frame(self.GREY), _Prompt()))
+
+    def test_unmeasurable_prompt_does_not_block(self):
+        self.assertTrue(hunter_treasure.prompt_active(None, _Prompt()))
+        self.assertTrue(hunter_treasure.prompt_active(_prompt_frame(self.GREY), "interact"))
+
+    def test_grey_prompt_keeps_walking_until_it_turns_pink(self):
+        task = _Task([_marker_frame()])
+        colours = iter([False] * 4 + [True])  # grey for the whole first walk, then pink
+
+        def walk(_find, end_condition, **_kwargs):
+            task.find_interac.return_value = "interact"
+            return end_condition()
+
+        task.walk_to_box = mock.Mock(side_effect=walk)
+        with mock.patch.object(
+            hunter_treasure, "prompt_active", side_effect=lambda *_: next(colours, True)
+        ):
+            self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
+        task.walk_to_box.assert_called()
+        self.assertEqual(next(colours, "used up"), "used up")  # pink was waited for
+
+    def test_prompt_still_grey_when_time_runs_out_still_tries_to_claim(self):
+        task = _Task([_marker_frame()])
+        task.find_interac.return_value = "interact"
+        task.walk_to_box = mock.Mock(side_effect=lambda *_a, **_k: time.sleep(0.01))
+
+        with mock.patch.object(hunter_treasure, "prompt_active", return_value=False), mock.patch.object(
+            hunter_treasure, "TREASURE_WALK_TOTAL_SECONDS", 0.05
+        ):
+            self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
+        self.assertGreater(task.walk_to_box.call_count, 1)
 
 if __name__ == "__main__":
     unittest.main()

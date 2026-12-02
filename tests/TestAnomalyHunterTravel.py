@@ -125,6 +125,7 @@ class TestAnomalyHunterFinish(unittest.TestCase):
         hunter.rotate_and_find_treasure = mock.Mock(return_value=True)
         hunter.walk_to_boss_treasure = mock.Mock(return_value=True)
         hunter.wait_until = mock.Mock(return_value=None)
+        hunter.find_interac = mock.Mock(return_value=None)
 
         with mock.patch.object(AnomalyHunter, "frame", new=None), mock.patch(
             "src.tasks.AnomalyHunter.lw_save_diag_frame", return_value="x.png"
@@ -214,9 +215,22 @@ class TestAnomalyHunterChestAfterFight(unittest.TestCase):
         # marker had turned into the gold ring, four turns found no marker, run failed.
         hunter = self._hunter(interac="F")
 
-        self.assertTrue(hunter.walk_to_boss_treasure())
+        with mock.patch("src.lw.hunter_treasure.prompt_active", return_value=True):
+            self.assertTrue(hunter.walk_to_boss_treasure())
 
         hunter.rotate_and_find.assert_not_called()
+
+    @mock.patch("src.lw.hunter_treasure.prompt_pink_ratio", return_value=0.0)
+    @mock.patch("src.lw.hunter_treasure.prompt_active", return_value=False)
+    @mock.patch("src.lw.hunter_treasure.walk_to_boss_treasure", return_value=True)
+    def test_grey_prompt_after_the_fight_walks_to_the_chest_first(self, walk, _active, _ratio):
+        # 2026-12-02 17:52 / 17:57: grey "F" 4m from the chest; pressing F did nothing.
+        hunter = self._hunter(interac="F")
+
+        self.assertTrue(hunter.walk_to_boss_treasure())
+
+        hunter.rotate_and_find.assert_called_once()
+        walk.assert_called_once()
 
     @mock.patch("src.lw.hunter_treasure.find_treasure_marker", return_value=None)
     @mock.patch("src.lw.hunter_treasure.save_diag_frame", return_value="x.png")

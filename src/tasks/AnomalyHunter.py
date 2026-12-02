@@ -5,6 +5,7 @@ from ok import TaskDisabledException, WaitFailedException
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
 from src.lw.hunter_respawn import wait_hunter_respawn  # [lw]
+from src.lw.hunter_treasure import prompt_pink_ratio as lw_prompt_pink_ratio  # [lw]
 from src.lw.hunter_treasure import save_diag_frame as lw_save_diag_frame  # [lw]
 from src.lw.hunter_treasure import (  # [lw]
     search_and_walk_to_treasure as lw_search_and_walk_to_treasure,
@@ -352,4 +353,7 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
                 return True
             return  # [lw]
         self.log_warning("交互 5 秒没出现奖励领取页面")  # [lw] 写进日常失败原因
-        self.log_info(f"现场图: {lw_save_diag_frame(self.frame, 'claim_page_missing')}")  # [lw]
+        self.log_info(  # [lw] 现场图 + 提示条粉色占比(灰色时按 F 领不了)
+            f"现场图: {lw_save_diag_frame(self.frame, 'claim_page_missing')}"
+            f", 交互提示粉色占比: {lw_prompt_pink_ratio(self.frame, self.find_interac())}"
+        )
