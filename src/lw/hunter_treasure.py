@@ -16,12 +16,17 @@ RU 的 find_boss_treasure 只试 1.0/0.9 倍模板, 远处(2026-12-02 刚传送�
 """
 
 import math
+import os
 import time
 
 import cv2
 import numpy as np
 
+from ok import Logger
+
 from src.Labels import Labels
+
+logger = Logger.get_logger(__name__)
 
 # 2560 宽画面里实测(标记按 1.0 倍模板认到, 框高 34px): 三角中心离标记中心约 33px,
 # 菱形外框半径约 22px, 距离字中心约 44px。下面的像素值都按框高 34px 写, 用时按实际框高缩放。
@@ -38,6 +43,10 @@ TREASURE_WALK_TOTAL_SECONDS = 30
 TREASURE_WALK_FIGHTS = 2
 # RU 只试 1.0/0.9 倍; 宝箱 21m 时标记约 0.8 倍。0.7 倍会认到交互提示里的同款小图标, 那时已在宝箱旁。
 FAR_MARKER_SCALES = (0.8, 0.7)
+# 失败现场图存 logs 下: screenshots/ 每次启动会被清空, 用户重启后就看不到了。
+DIAG_DIR = os.path.join("logs", "anomaly_hunter_diag")
+DIAG_KEEP_FILES = 60
+_diag_pruned = False
 
 
 class TreasureOffScreen(Exception):
@@ -190,5 +199,97 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
         if arrived:
             return True
         if not task.in_combat():
-            return bool(task.find_interac())
+            if task.find_interac():
+                return True
+            task.log_info(f"走完没出现交互提示, 最后看到: {describe_marker(find_treasure_marker(task))}")
+            return False
+    return False
+
+
+def describe_marker(box) -> str:
+    """一次找宝箱看到的东西, 写进日志: 标记中心、框高(34px=1.0倍模板)、相似度。"""
+    if not box:
+        return "无"
+    cx, cy = box.center()
+    confidence = getattr(box, "confidence", None)
+    conf = f" 相似{confidence:.2f}" if isinstance(confidence, (int, float)) else ""
+    return f"标记({cx:.0f},{cy:.0f}) 高{getattr(box, 'height', '?')}{conf}"
+
+
+def save_diag_frame(frame, label: str) -> str | None:
+    """把现场图存到 DIAG_DIR(只留最新 DIAG_KEEP_FILES 张), 返回文件名; 存不了返回 None。"""
+    global _diag_pruned
+    if not isinstance(frame, np.ndarray):
+        return None
+    if not _diag_pruned:
+        from src.lw.diag_retention import prune_files
+
+        prune_files(DIAG_DIR, keep=DIAG_KEEP_FILES)
+        _diag_pruned = True
+    now = time.time()
+    stamp = time.strftime("%m%d-%H%M%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
+    name = f"{stamp}_{label}.png"
+    try:
+        os.makedirs(DIAG_DIR, exist_ok=True)
+        ok, buffer = cv2.imencode(".png", frame)
+        if not ok:
+            return None
+        buffer.tofile(os.path.join(DIAG_DIR, name))
+    except OSError as error:
+        logger.warning(f"anomaly hunter diag frame not saved: {error}")
+        return None
+    return name
+
+
+def save_failure_frames(task, start_frame, label: str):
+    """失败时存两张: 刚打完那一帧和失败时这一帧, 并把文件名写进日志。"""
+    names = [
+        save_diag_frame(start_frame, f"{label}_after_fight"),
+        save_diag_frame(task.frame, f"{label}_at_failure"),
+    ]
+    task.log_info(f"异象追猎现场图: {DIAG_DIR} {', '.join(n for n in names if n) or '未保存'}")
+
+
+def search_and_walk_to_treasure(task, walk_timeout: float) -> bool:
+    """打完后找宝箱并走过去; 每一步看到什么都写日志, 失败时存现场图。"""
+    start_frame = task.frame
+    # 打完就站在宝箱旁时标记变成金圈认不到, F 提示已出现就直接去领(提示会闪, 多看几帧)
+    if task.wait_until(task.find_interac, time_out=1, raise_if_not_found=False):
+        task.log_info("打完已在宝箱旁(交互提示已出现), 直接领取")
+        return True
+
+    looks = []
+    boss_seen = []
+
+    def look():
+        if box := task.find_interac():
+            looks.append("交互提示")
+            return box
+        # 打完后宝箱可能离得远, 标记变小, 也用小一号模板找(开打前的检查不用: BOSS 头上是同款图标)
+        box = find_treasure_marker(task)
+        looks.append(describe_marker(box))
+        return box
+
+    def boss_alive():
+        if task.is_boss():
+            boss_seen.append(True)
+            return True
+        return False
+
+    found = task.rotate_and_find(look, boss_alive)
+    task.log_info(f"打完找宝箱, 每次看到: {' | '.join(looks) or '未看'}")
+    if not found:
+        if boss_seen:
+            task.log_warning("找宝箱时 BOSS 等级字还在, 战斗可能没真正结束, 没找到宝箱")
+        else:
+            task.log_warning("转了一圈没找到BOSS宝箱标记")
+        save_failure_frames(task, start_frame, "treasure_not_found")
+        return False
+
+    task.log_warning("前往BOSS宝箱中")
+    # 宝箱在画面外时先按指路三角转身再走, 走的途中跑出画面就重新转向
+    if walk_to_boss_treasure(task, walk_timeout):
+        return True
+    task.log_warning("前往BOSS宝箱超时, 判定为失败")
+    save_failure_frames(task, start_frame, "treasure_walk_failed")
     return False

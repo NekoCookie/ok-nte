@@ -125,12 +125,14 @@ class TestAnomalyHunterFinish(unittest.TestCase):
         hunter.rotate_and_find_treasure = mock.Mock(return_value=True)
         hunter.walk_to_boss_treasure = mock.Mock(return_value=True)
         hunter.wait_until = mock.Mock(return_value=None)
-        hunter.screenshot = mock.Mock()
 
-        self.assertFalse(AnomalyHunter.do_combat_and_claim(hunter))
+        with mock.patch.object(AnomalyHunter, "frame", new=None), mock.patch(
+            "src.tasks.AnomalyHunter.lw_save_diag_frame", return_value="x.png"
+        ) as save:
+            self.assertFalse(AnomalyHunter.do_combat_and_claim(hunter))
 
         hunter.log_warning.assert_called_with("交互 5 秒没出现奖励领取页面")
-        hunter.screenshot.assert_called_once_with("anomaly_hunter_claim_page_missing")
+        save.assert_called_once_with(None, "claim_page_missing")
 
     def test_travel_log_names_the_target_counting_from_one(self):
         hunter = self._hunter()
@@ -181,15 +183,31 @@ class TestMapTeleportClick(unittest.TestCase):
 
 
 class TestAnomalyHunterChestAfterFight(unittest.TestCase):
-    def _hunter(self, interac):
+    def setUp(self):
+        patcher = mock.patch.object(AnomalyHunter, "frame", new=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _hunter(self, interac, boss=False):
         hunter = object.__new__(AnomalyHunter)
-        for name in ("log_info", "log_warning", "screenshot"):
+        for name in ("log_info", "log_warning"):
             setattr(hunter, name, mock.Mock())
         hunter.find_interac = mock.Mock(return_value=interac)
         hunter.wait_until = mock.Mock(side_effect=lambda cond, **_kw: cond())
-        hunter.rotate_and_find = mock.Mock(return_value=None)
-        hunter.is_boss = mock.Mock(return_value=False)
+        hunter.is_boss = mock.Mock(return_value=boss)
+
+        def rotate_and_find(find, interrupt):
+            if result := find():
+                return result
+            if interrupt():
+                return None
+            return find()
+
+        hunter.rotate_and_find = mock.Mock(side_effect=rotate_and_find)
         return hunter
+
+    def _logged(self, hunter):
+        return [str(c.args[0]) for c in hunter.log_warning.call_args_list + hunter.log_info.call_args_list]
 
     def test_standing_at_the_chest_after_the_fight_claims_it_without_searching(self):
         # 2026-12-02 17:40: the fight ended right beside the chest with "F" showing; the
@@ -200,13 +218,27 @@ class TestAnomalyHunterChestAfterFight(unittest.TestCase):
 
         hunter.rotate_and_find.assert_not_called()
 
-    def test_no_prompt_and_no_marker_is_logged_with_a_screenshot(self):
+    @mock.patch("src.lw.hunter_treasure.find_treasure_marker", return_value=None)
+    @mock.patch("src.lw.hunter_treasure.save_diag_frame", return_value="x.png")
+    def test_no_prompt_and_no_marker_logs_every_look_and_keeps_the_frames(self, save, _find):
         hunter = self._hunter(interac=None)
 
         self.assertFalse(hunter.walk_to_boss_treasure())
 
-        hunter.rotate_and_find.assert_called_once()
-        hunter.screenshot.assert_called_once_with("anomaly_hunter_treasure_not_found")
+        logged = self._logged(hunter)
+        self.assertIn("转了一圈没找到BOSS宝箱标记", logged)
+        self.assertTrue(any("每次看到: 无 | 无" in line for line in logged))
+        labels = [c.args[1] for c in save.call_args_list]
+        self.assertEqual(labels, ["treasure_not_found_after_fight", "treasure_not_found_at_failure"])
+
+    @mock.patch("src.lw.hunter_treasure.find_treasure_marker", return_value=None)
+    @mock.patch("src.lw.hunter_treasure.save_diag_frame", return_value=None)
+    def test_search_cut_short_by_a_living_boss_says_so(self, _save, _find):
+        hunter = self._hunter(interac=None, boss=True)
+
+        self.assertFalse(hunter.walk_to_boss_treasure())
+
+        self.assertTrue(any("BOSS 等级字还在" in line for line in self._logged(hunter)))
 
 
 if __name__ == "__main__":

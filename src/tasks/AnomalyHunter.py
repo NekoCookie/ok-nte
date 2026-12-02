@@ -5,8 +5,10 @@ from ok import TaskDisabledException, WaitFailedException
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
 from src.lw.hunter_respawn import wait_hunter_respawn  # [lw]
-from src.lw.hunter_treasure import find_treasure_marker as lw_find_treasure_marker  # [lw]
-from src.lw.hunter_treasure import walk_to_boss_treasure as lw_walk_to_boss_treasure  # [lw]
+from src.lw.hunter_treasure import save_diag_frame as lw_save_diag_frame  # [lw]
+from src.lw.hunter_treasure import (  # [lw]
+    search_and_walk_to_treasure as lw_search_and_walk_to_treasure,
+)
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 
@@ -303,24 +305,8 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
         return self.rotate_and_find(self.find_boss_treasure, self.is_boss)
 
     def walk_to_boss_treasure(self):
-        # [lw] 打完就站在宝箱旁时标记变成金圈认不到, F 提示已出现就直接去领(提示会闪, 多看几帧)
-        if self.wait_until(self.find_interac, time_out=1, raise_if_not_found=False):
-            self.log_info("打完已在宝箱旁(交互提示已出现), 直接领取")
-            return True
-        # [lw] 打完后宝箱可能离得远, 标记变小, 也用小一号模板找; 开打前的检查不用(BOSS头上是同款图标)
-        if self.rotate_and_find(
-            lambda: self.find_interac() or lw_find_treasure_marker(self), self.is_boss
-        ):
-            self.log_warning("前往BOSS宝箱中")
-            # [lw] 宝箱在画面外时先按指路三角转身再走, 走的途中跑出画面就重新转向
-            if lw_walk_to_boss_treasure(self, self.BOSS_TREASURE_WALK_TIMEOUT):
-                return True
-            self.log_warning("前往BOSS宝箱超时, 判定为失败")
-            self.screenshot("anomaly_hunter_treasure_walk_timeout")  # [lw]
-        else:  # [lw] 打完转一圈也没找到宝箱标记: 记原因并截图
-            self.log_warning("转了一圈没找到BOSS宝箱标记")
-            self.screenshot("anomaly_hunter_treasure_not_found")
-        return False
+        # [lw] 先看 F 提示, 再转圈找(含远处小标记)、按指路三角转身走过去; 每步写日志, 失败存现场图
+        return lw_search_and_walk_to_treasure(self, self.BOSS_TREASURE_WALK_TIMEOUT)
 
     def is_claim_btn_ready(self):
         return self.find_confirm(
@@ -366,4 +352,4 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
                 return True
             return  # [lw]
         self.log_warning("交互 5 秒没出现奖励领取页面")  # [lw] 写进日常失败原因
-        self.screenshot("anomaly_hunter_claim_page_missing")  # [lw]
+        self.log_info(f"现场图: {lw_save_diag_frame(self.frame, 'claim_page_missing')}")  # [lw]
