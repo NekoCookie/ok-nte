@@ -168,7 +168,9 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
         if task.find_interac():
             return True
         if not face_boss_treasure(task):
-            if searched or not task.rotate_and_find(lambda: find_treasure_marker(task), task.is_boss):
+            if searched or not task.rotate_and_find(
+                lambda: task.find_interac() or find_treasure_marker(task), task.is_boss
+            ):
                 task.log_info("走向宝箱途中找不到宝箱标记")
                 return False
             searched = True

@@ -180,5 +180,34 @@ class TestMapTeleportClick(unittest.TestCase):
         task.click_traval_button.assert_not_called()
 
 
+class TestAnomalyHunterChestAfterFight(unittest.TestCase):
+    def _hunter(self, interac):
+        hunter = object.__new__(AnomalyHunter)
+        for name in ("log_info", "log_warning", "screenshot"):
+            setattr(hunter, name, mock.Mock())
+        hunter.find_interac = mock.Mock(return_value=interac)
+        hunter.wait_until = mock.Mock(side_effect=lambda cond, **_kw: cond())
+        hunter.rotate_and_find = mock.Mock(return_value=None)
+        hunter.is_boss = mock.Mock(return_value=False)
+        return hunter
+
+    def test_standing_at_the_chest_after_the_fight_claims_it_without_searching(self):
+        # 2026-12-02 17:40: the fight ended right beside the chest with "F" showing; the
+        # marker had turned into the gold ring, four turns found no marker, run failed.
+        hunter = self._hunter(interac="F")
+
+        self.assertTrue(hunter.walk_to_boss_treasure())
+
+        hunter.rotate_and_find.assert_not_called()
+
+    def test_no_prompt_and_no_marker_is_logged_with_a_screenshot(self):
+        hunter = self._hunter(interac=None)
+
+        self.assertFalse(hunter.walk_to_boss_treasure())
+
+        hunter.rotate_and_find.assert_called_once()
+        hunter.screenshot.assert_called_once_with("anomaly_hunter_treasure_not_found")
+
+
 if __name__ == "__main__":
     unittest.main()

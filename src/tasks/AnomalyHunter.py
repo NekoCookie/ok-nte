@@ -303,8 +303,14 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
         return self.rotate_and_find(self.find_boss_treasure, self.is_boss)
 
     def walk_to_boss_treasure(self):
+        # [lw] 打完就站在宝箱旁时标记变成金圈认不到, F 提示已出现就直接去领(提示会闪, 多看几帧)
+        if self.wait_until(self.find_interac, time_out=1, raise_if_not_found=False):
+            self.log_info("打完已在宝箱旁(交互提示已出现), 直接领取")
+            return True
         # [lw] 打完后宝箱可能离得远, 标记变小, 也用小一号模板找; 开打前的检查不用(BOSS头上是同款图标)
-        if self.rotate_and_find(lambda: lw_find_treasure_marker(self), self.is_boss):
+        if self.rotate_and_find(
+            lambda: self.find_interac() or lw_find_treasure_marker(self), self.is_boss
+        ):
             self.log_warning("前往BOSS宝箱中")
             # [lw] 宝箱在画面外时先按指路三角转身再走, 走的途中跑出画面就重新转向
             if lw_walk_to_boss_treasure(self, self.BOSS_TREASURE_WALK_TIMEOUT):
