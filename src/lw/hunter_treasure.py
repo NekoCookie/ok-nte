@@ -48,6 +48,10 @@ FAR_MARKER_SCALES = (0.8, 0.7)
 PROMPT_BAR_OFFSET_PX = (5, 300)  # 交互图标右缘往右
 PROMPT_BAR_INSET_PX = 20  # 图标上下各收进
 PROMPT_PINK_MIN_RATIO = 0.15
+# 用户观察(2026-12-02): 灰色提示多在黑羽开大处于魔女状态时(两张灰色现场图黑羽头像旁都挂着黑羽毛,
+# 粉色的没有), 围着宝箱稍微挪一下就会变粉。灰色时先左右小步挪几下再看。
+NUDGE_KEYS = ("a", "d", "d", "a")
+NUDGE_SECONDS = 0.3
 # 失败现场图存 logs 下: screenshots/ 每次启动会被清空, 用户重启后就看不到了。
 DIAG_DIR = os.path.join("logs", "anomaly_hunter_diag")
 DIAG_KEEP_FILES = 60
@@ -183,6 +187,9 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
         if find_active_interac(task):
             return True
         if not face_boss_treasure(task):
+            # 就站在宝箱上(标记成了金圈认不到)但提示是灰的: 挪一下让它变粉
+            if task.find_interac() and nudge_until_prompt_pink(task):
+                return True
             if searched or not task.rotate_and_find(
                 lambda: task.find_interac() or find_treasure_marker(task), task.is_boss
             ):
@@ -256,6 +263,17 @@ def find_active_interac(task):
     return box if box and prompt_active(task.frame, box) else None
 
 
+def nudge_until_prompt_pink(task) -> bool:
+    """交互提示是灰色时左右小步挪几下, 变粉色就返回 True。"""
+    for key in NUDGE_KEYS:
+        task.send_key(key, down_time=NUDGE_SECONDS, after_sleep=0.3)
+        task.next_frame()
+        if find_active_interac(task):
+            task.log_info(f"按 {key} 挪了一下, 交互提示变粉色了")
+            return True
+    return False
+
+
 def describe_marker(box) -> str:
     """一次找宝箱看到的东西, 写进日志: 标记中心、框高(34px=1.0倍模板)、相似度。"""
     if not box:
@@ -310,8 +328,11 @@ def search_and_walk_to_treasure(task, walk_timeout: float) -> bool:
             return True
         task.log_info(
             f"打完交互提示已出现但是灰色(粉色占比 {_fmt(prompt_pink_ratio(task.frame, prompt))}),"
-            " 按 F 领不了, 先走近宝箱"
+            f" 按 F 领不了, 先左右挪几下; 现场图: {save_diag_frame(task.frame, 'prompt_grey')}"
         )
+        if nudge_until_prompt_pink(task):
+            return True
+        task.log_info("挪了几下提示还是灰色, 走向宝箱")
 
     looks = []
     boss_seen = []

@@ -83,6 +83,7 @@ class _Task:
         self.find_interac = mock.Mock(return_value=None)
         self.in_combat = mock.Mock(return_value=False)
         self.combat_once = mock.Mock()
+        self.next_frame = mock.Mock()
         self.walk_to_box = mock.Mock(side_effect=self._arrive)
         self.rotate_and_find = mock.Mock(return_value=None)
         self.is_boss = mock.Mock(return_value=False)
@@ -261,6 +262,21 @@ class TestPromptColour(unittest.TestCase):
         ):
             self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
         self.assertGreater(task.walk_to_box.call_count, 1)
+
+    def test_standing_on_the_chest_with_a_grey_prompt_side_steps_instead_of_giving_up(self):
+        # Marker turned into the gold ring right on the chest, prompt grey: nudge it pink.
+        task = _Task([_marker_frame()])
+        task.find_boss_treasure = mock.Mock(return_value=None)
+        task.find_interac.return_value = "interact"
+        colours = iter([False, False, True])
+
+        with mock.patch.object(hunter_treasure, "_find_far_marker", return_value=None), mock.patch.object(
+            hunter_treasure, "prompt_active", side_effect=lambda *_: next(colours, True)
+        ):
+            self.assertTrue(walk_to_boss_treasure(task, walk_timeout=15))
+        self.assertEqual([c.args[0] for c in task.send_key.call_args_list], ["a", "d"])
+        task.rotate_and_find.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

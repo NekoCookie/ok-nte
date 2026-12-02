@@ -220,15 +220,40 @@ class TestAnomalyHunterChestAfterFight(unittest.TestCase):
 
         hunter.rotate_and_find.assert_not_called()
 
+    def _grey_prompt_hunter(self):
+        hunter = self._hunter(interac="F")
+        hunter.send_key = mock.Mock()
+        hunter.next_frame = mock.Mock()
+        return hunter
+
+    @mock.patch("src.lw.hunter_treasure.save_diag_frame", return_value=None)
+    @mock.patch("src.lw.hunter_treasure.prompt_pink_ratio", return_value=0.0)
+    @mock.patch("src.lw.hunter_treasure.walk_to_boss_treasure", return_value=True)
+    def test_grey_prompt_turns_pink_after_a_side_step_and_is_claimed(self, walk, _ratio, _save):
+        # 2026-12-02 17:52 / 17:57: grey "F" (Blackbird in Witch form); pressing F did
+        # nothing. The user: moving around the chest a little turns it pink.
+        hunter = self._grey_prompt_hunter()
+        colours = iter([False, False, True])
+
+        with mock.patch(
+            "src.lw.hunter_treasure.prompt_active", side_effect=lambda *_: next(colours, True)
+        ):
+            self.assertTrue(hunter.walk_to_boss_treasure())
+
+        self.assertEqual([c.args[0] for c in hunter.send_key.call_args_list], ["a", "d"])
+        hunter.rotate_and_find.assert_not_called()
+        walk.assert_not_called()
+
+    @mock.patch("src.lw.hunter_treasure.save_diag_frame", return_value=None)
     @mock.patch("src.lw.hunter_treasure.prompt_pink_ratio", return_value=0.0)
     @mock.patch("src.lw.hunter_treasure.prompt_active", return_value=False)
     @mock.patch("src.lw.hunter_treasure.walk_to_boss_treasure", return_value=True)
-    def test_grey_prompt_after_the_fight_walks_to_the_chest_first(self, walk, _active, _ratio):
-        # 2026-12-02 17:52 / 17:57: grey "F" 4m from the chest; pressing F did nothing.
-        hunter = self._hunter(interac="F")
+    def test_prompt_still_grey_after_side_steps_walks_to_the_chest(self, walk, *_):
+        hunter = self._grey_prompt_hunter()
 
         self.assertTrue(hunter.walk_to_boss_treasure())
 
+        self.assertEqual(hunter.send_key.call_count, 4)
         hunter.rotate_and_find.assert_called_once()
         walk.assert_called_once()
 
