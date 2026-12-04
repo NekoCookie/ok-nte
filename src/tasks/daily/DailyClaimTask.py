@@ -96,8 +96,7 @@ class DailyClaimTask(DailyClaimExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
 
         target = self.get_activity_reward_box()
         if not target:
-            self.log_error("无法找到活跃度奖励领取框")
-            return False
+            return self.lw_no_activity_reward_box()  # [lw] 活跃度满且都领过不算失败
         self.wait_until(
             lambda: not self.get_activity_reward_box(),
             pre_action=lambda: self.operate_click(target, interval=1),

@@ -7,13 +7,15 @@
 #   (接线: GiftTask._enter_gift_page_from_main 一行调用)
 # - lw_click_f1_sidebar: F1 探索指南侧栏按图标识别点击, 以目标页面特征确认, 游戏调整侧栏后仍能点准
 #   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
-# - lw_click_f1_travel: F1 条目点"前往"后没打开地图就重点, 等到地图传送按钮再传送
+# - lw_click_f1_travel: F1 条目点"前往"后没打开地图就重点, 等到地图传送按钮再传送;
+#   点了"传送"地图还停着(传送按钮又出现 3 秒)就再点, 最多 3 次
 #   (接线: AnomalyHunter/AnomalyTask/CinemaDateTask/FountainTask 点"前往"处各一行)
 # - lw_click_settlement_button: 副本结算页按按钮文字点击, 点到按钮消失为止, 防点击丢失后卡在结算页
 #   (接线: AnomalyTask 再次挑战/退出 各一行)
 # - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
 #   防一个任务卡在对话里拖垮后面整串日常 (接线: BaseNTETask.is_main 一行)
 import re
+import time
 from typing import TYPE_CHECKING
 
 from ok import Box, Logger
@@ -40,6 +42,11 @@ cancel_text_re = re.compile("取消")
 PHONE_MENU_ROI = (0.70, 0.40, 0.97, 0.84)
 PHONE_MENU_ICON_DY = 0.062
 # 副本结算页底部按钮行(退出 / 再次挑战), 2026-11 版本 2560x1440 实测
+# 点了地图"传送"后, 传送按钮又连续出现这么久(秒)就算没传送成功, 再点; 最多再点几次; 最多盯多久
+TRAVEL_RECLICK_AFTER_SECONDS = 3
+TRAVEL_RECLICK_TIMES = 3
+TRAVEL_CONFIRM_SECONDS = 30
+
 SETTLEMENT_BUTTON_ROI = (0.25, 0.80, 0.80, 0.92)
 SETTLEMENT_BUTTON_TRIES = 5
 # NPC 选项对话的选项图标列(同 SkipDialogTask.check_options)
@@ -222,7 +229,44 @@ class NTETaskExtMixin(_TaskProxy):
             time_out=time_out,
             raise_if_not_found=True,
         )
-        return self.click_traval_button(travel_btn)
+        clicked = self.click_traval_button(travel_btn)
+        self.lw_reclick_travel_if_map_stays()
+        return clicked
+
+    def lw_reclick_travel_if_map_stays(self, time_out: float = TRAVEL_CONFIRM_SECONDS) -> int:
+        """After "传送" was clicked, click it again while the map stays open.
+
+        12-04 19:08 and 19:14 one click hid the travel button for a moment, so
+        ``click_traval_button`` took it as travelling, but the map stayed open with the
+        button for 5 minutes until the 300s main-screen wait failed. Re-click only when
+        the button has been shown for a few seconds in a row, so a map that is closing
+        or a loading screen is never clicked. Returns how many times it re-clicked.
+        """
+        clicks = 0
+        shown_since = None
+        deadline = time.time() + time_out
+        while time.time() < deadline and not self.is_in_team():
+            btn = self.find_traval_button()
+            now = time.time()
+            if not btn:
+                shown_since = None
+            elif shown_since is None:
+                shown_since = now
+            elif now - shown_since >= TRAVEL_RECLICK_AFTER_SECONDS:
+                if clicks >= TRAVEL_RECLICK_TIMES:
+                    break
+                clicks += 1
+                if clicks == 1:
+                    from src.lw.hunter_treasure import save_diag_frame
+
+                    self.log_info(f"现场图: {save_diag_frame(self.frame, 'travel_not_started')}")
+                self.log_info(
+                    f"点了传送 {TRAVEL_RECLICK_AFTER_SECONDS} 秒后地图还在, 再点一次传送 (第 {clicks} 次)"
+                )
+                self.operate_click(btn)
+                shown_since = None
+            self.next_frame()
+        return clicks
 
     def lw_click_settlement_button(self, label: str, fallback: tuple[float, float]) -> bool:
         """Click the settlement-page button captioned ``label`` until the button is gone.

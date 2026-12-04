@@ -16,6 +16,7 @@ class _F1Task(NTETaskExtMixin):
         self.screen = (True, None)
         self.operate_click = mock.Mock()
         self.click_traval_button = mock.Mock(return_value=True)
+        self.lw_reclick_travel_if_map_stays = mock.Mock(return_value=0)
 
     def find_traval_button(self):
         return self.screen[1]
@@ -46,6 +47,7 @@ class TestF1Travel(unittest.TestCase):
         # Clicked on the starting F1 screen and the two after it; never into the opening map.
         self.assertEqual(task.operate_click.call_count, 3)
         task.click_traval_button.assert_called_once_with("btn")
+        task.lw_reclick_travel_if_map_stays.assert_called_once_with()
 
     def test_raises_when_the_map_never_opens(self):
         task = _F1Task([(True, None)] * 3)
@@ -53,6 +55,63 @@ class TestF1Travel(unittest.TestCase):
         with self.assertRaises(WaitFailedException):
             task.lw_click_f1_travel(0.867, 0.706)
         task.click_traval_button.assert_not_called()
+
+
+class _MapTask(NTETaskExtMixin):
+    """After "传送" was clicked: one ``(in_team, travel_button)`` screen per frame, 1s apart."""
+
+    def __init__(self, screens):
+        self.clock = [1000.0]
+        self.screens = list(screens)
+        self.index = 0
+        self.frame = None
+        self.operate_click = mock.Mock()
+        self.log_info = mock.Mock()
+
+    def _screen(self):
+        return self.screens[min(self.index, len(self.screens) - 1)]
+
+    def is_in_team(self):
+        return self._screen()[0]
+
+    def find_traval_button(self):
+        return self._screen()[1]
+
+    def next_frame(self):
+        self.index += 1
+        self.clock[0] += 1.0
+
+
+@mock.patch("src.lw.hunter_treasure.save_diag_frame", mock.Mock(return_value="x.png"))
+class TestTravelReclick(unittest.TestCase):
+    def _run(self, task, time_out=30):
+        with mock.patch("src.lw.nte_task_ext.time.time", lambda: task.clock[0]):
+            return task.lw_reclick_travel_if_map_stays(time_out=time_out)
+
+    def test_map_that_stays_open_is_clicked_again(self):
+        # 2026-12-04 19:08: one click hid the button for a moment, then the map stayed 5 minutes.
+        task = _MapTask([(False, "btn")] * 10 + [(True, None)])
+
+        self.assertEqual(self._run(task), 2)
+        task.operate_click.assert_called_with("btn")
+
+    def test_gives_up_after_three_extra_clicks(self):
+        task = _MapTask([(False, "btn")])
+
+        self.assertEqual(self._run(task), 3)
+        self.assertEqual(task.operate_click.call_count, 3)
+
+    def test_loading_screen_is_never_clicked(self):
+        task = _MapTask([(False, None)] * 20 + [(True, None)])
+
+        self.assertEqual(self._run(task), 0)
+        task.operate_click.assert_not_called()
+
+    def test_button_seen_only_briefly_is_not_clicked(self):
+        task = _MapTask([(False, "btn"), (False, None)] * 6 + [(True, None)])
+
+        self.assertEqual(self._run(task), 0)
+        task.operate_click.assert_not_called()
 
 
 class TestAnomalyHunterFinish(unittest.TestCase):
