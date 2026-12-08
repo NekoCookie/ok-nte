@@ -327,7 +327,7 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
             box = min(claims, key=lambda x: x.x)
         btn = box.copy(x_offset=box.width * 3)
         self.operate_click(btn)
-        return True
+        return self.lw_confirm_claim_settlement(double)  # [lw] 确认结算页出现, 没出现重点或按没领到重试
 
     def click_sub_idx(self, idx):
         y = 0.1715 + idx * (0.2806 - 0.1715)

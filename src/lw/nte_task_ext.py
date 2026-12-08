@@ -12,6 +12,8 @@
 #   (接线: AnomalyHunter/AnomalyTask/CinemaDateTask/FountainTask 点"前往"处各一行)
 # - lw_click_settlement_button: 副本结算页按按钮文字点击, 点到按钮消失为止, 防点击丢失后卡在结算页
 #   (接线: AnomalyTask 再次挑战/退出 各一行)
+# - lw_confirm_claim_settlement: 异象副本点领取后确认结算页出现, 没出现且领取按钮还在就重点,
+#   否则存现场图按没领到处理 (接线: AnomalyTask.do_combat_and_claim 一行)
 # - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
 #   防一个任务卡在对话里拖垮后面整串日常 (接线: BaseNTETask.is_main 一行)
 import re
@@ -49,6 +51,10 @@ TRAVEL_CONFIRM_SECONDS = 30
 
 SETTLEMENT_BUTTON_ROI = (0.25, 0.80, 0.80, 0.92)
 SETTLEMENT_BUTTON_TRIES = 5
+# 点领取后等结算页按钮文字出现的秒数(实测 2 秒内出现), 以及最多等几轮(每轮之间领取按钮还在就重点)
+SETTLEMENT_PAGE_RE = re.compile("再次挑战|退出")
+CLAIM_SETTLEMENT_WAIT = 5
+CLAIM_SETTLEMENT_TRIES = 3
 # NPC 选项对话的选项图标列(同 SkipDialogTask.check_options)
 DIALOG_OPTION_ICON_ROI = (0.6887, 0.5160, 0.7121, 0.7764)
 
@@ -293,6 +299,37 @@ class NTETaskExtMixin(_TaskProxy):
                 return True
         logger.warning(f"settlement button {label} still shown after retries")
         return False
+
+    def lw_confirm_claim_settlement(self, double: bool) -> bool:
+        """After the reward claim was clicked, wait for the settlement page (退出 / 再次挑战).
+
+        12-08 23:56 the third anomaly run clicked the claim like the first one, but no
+        settlement page came; the run was counted as claimed, the 再次挑战 caption was
+        missing, the blind click at its old position did nothing, and the task then
+        waited 200s for a fight in the cleared domain until it failed. Re-click the claim
+        while its buttons are still shown; otherwise report it as not claimed, so the
+        caller exits and retries the target, and keep a frame of what was on screen.
+        """
+        for attempt in range(CLAIM_SETTLEMENT_TRIES):
+            if self.wait_until(self._lw_find_settlement_buttons, time_out=CLAIM_SETTLEMENT_WAIT):
+                return True
+            claims = None if attempt == CLAIM_SETTLEMENT_TRIES - 1 else self.find_all_claim()
+            if attempt == 0 or not claims:
+                from src.lw.hunter_treasure import save_diag_frame
+
+                self.log_info(f"现场图: {save_diag_frame(self.frame, 'claim_no_settlement')}")
+            if not claims:
+                break
+            box = max(claims, key=lambda x: x.x) if double else min(claims, key=lambda x: x.x)
+            self.log_info(
+                f"点领取 {CLAIM_SETTLEMENT_WAIT} 秒后没出结算页, 领取按钮还在, 再点一次 (第 {attempt + 1} 次)"
+            )
+            self.operate_click(box.copy(x_offset=box.width * 3))
+        self.log_warning("点了领取但没出现结算页(退出/再次挑战), 按没领到处理")
+        return False
+
+    def _lw_find_settlement_buttons(self):
+        return self.ocr(box=self.box_of_screen(*SETTLEMENT_BUTTON_ROI), match=SETTLEMENT_PAGE_RE)
 
     def lw_click_phone_menu(self, label: str) -> bool:
         """Click the ESC phone-menu icon whose caption matches ``label``.

@@ -74,5 +74,51 @@ class TestSettlementButton(unittest.TestCase):
         self.assertEqual(task.operate_click.call_count, 5)
 
 
+CLAIM = SimpleNamespace(name="claim", x=900, y=920, width=40, height=40)
+CLAIM_RIGHT = SimpleNamespace(name="claim", x=1560, y=920, width=40, height=40)
+for _claim in (CLAIM, CLAIM_RIGHT):
+    _claim.copy = mock.Mock(return_value=("click", _claim.x))
+
+
+class _ClaimTask(_SettlementTask):
+    def __init__(self, ocr_results, claims_seen):
+        super().__init__(ocr_results)
+        self.claims_seen = list(claims_seen)
+        self.frame = None
+        self.log_info = mock.Mock()
+        self.log_warning = mock.Mock()
+
+    def find_all_claim(self):
+        return self.claims_seen.pop(0) if len(self.claims_seen) > 1 else self.claims_seen[0]
+
+
+class TestClaimSettlement(unittest.TestCase):
+    def test_settlement_shown_after_the_claim(self):
+        task = _ClaimTask([[BUTTON]], [[]])
+
+        self.assertTrue(task.lw_confirm_claim_settlement(double=True))
+        task.operate_click.assert_not_called()
+
+    def test_claim_still_shown_is_clicked_again_on_the_same_side(self):
+        # Live 12-08 23:56: the claim click was lost and the task went on as if claimed.
+        task = _ClaimTask([[], [BUTTON]], [[CLAIM, CLAIM_RIGHT]])
+
+        self.assertTrue(task.lw_confirm_claim_settlement(double=True))
+        task.operate_click.assert_called_once_with(("click", CLAIM_RIGHT.x))
+
+    def test_no_settlement_and_no_claim_counts_as_not_claimed(self):
+        task = _ClaimTask([[]], [[]])
+
+        self.assertFalse(task.lw_confirm_claim_settlement(double=False))
+        task.operate_click.assert_not_called()
+
+    def test_gives_up_after_a_bounded_number_of_claim_clicks(self):
+        task = _ClaimTask([[]], [[CLAIM, CLAIM_RIGHT]])
+
+        self.assertFalse(task.lw_confirm_claim_settlement(double=False))
+        self.assertEqual(task.operate_click.call_count, 2)
+        task.operate_click.assert_called_with(("click", CLAIM.x))
+
+
 if __name__ == "__main__":
     unittest.main()
