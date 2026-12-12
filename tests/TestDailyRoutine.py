@@ -9,7 +9,7 @@ from ok.task.exceptions import CannotFindException
 
 from src.Labels import Labels
 from src.lw.daily_routine_ext import DailyRoutineAccountResult, DailyRoutineExtMixin
-from src.lw.daily_routine_ui_ext import DailyRoutineTabExtMixin
+from src.lw.daily_routine_ui_ext import DailyRoutineTabExtMixin, RoutineTaskInfoCard
 from src.tasks.AnomalyHunter import AnomalyHunter
 from src.tasks.AnomalyTask import AnomalyTask
 from src.tasks.BaseNTETask import BaseNTETask
@@ -797,6 +797,28 @@ class TestDailyRoutineFailureIsolation(unittest.TestCase):
         self.assertEqual(task.task_status["failed"], [])
         self.assertEqual(task.task_status["pending"], [])
 
+    def test_progress_rows_follow_selected_items_and_finish(self):
+        task = self.make_routine()
+        task.task_for_id = Mock(side_effect=task.children.get)
+
+        self.assertTrue(task.do_run())
+
+        progress = [call.args[1] for call in task.info_set.call_args_list if call.args[0] == "进度"]
+        queued = [call.args[1] for call in task.info_set.call_args_list if call.args[0] == "待执行"]
+        self.assertEqual(progress, ["0/3", "1/3", "2/3", "3/3", "3/3 已结束"])
+        self.assertEqual(queued, ["fountain、daily_claim", "daily_claim", "无", "无"])
+
+    def test_progress_of_a_second_pass_names_its_round(self):
+        task = self.make_routine()
+        task.do_run()
+        task.info_set.reset_mock()
+
+        task.do_run()
+
+        progress = [call.args[1] for call in task.info_set.call_args_list if call.args[0] == "进度"]
+        self.assertEqual(progress[0], "第2轮 0/3")
+        self.assertEqual(progress[-1], "第2轮 3/3 已结束")
+
     def test_manual_stop_is_never_swallowed(self):
         for phase in ("preflight", "child", "screenshot", "cleanup"):
             with self.subTest(phase=phase):
@@ -988,3 +1010,47 @@ class TestDailyRoutineUiExtensions(unittest.TestCase):
         tab.lw_install_switch_account_card()
 
         task_card_class.assert_not_called()
+
+
+class TestRoutineTaskInfoCard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls._qt_app = QApplication.instance() or QApplication([])
+
+    def test_card_shows_the_running_routine_like_the_trigger_tab(self):
+        import time
+
+        from PySide6.QtWidgets import QWidget
+
+        routine_task = SimpleNamespace(
+            name="日常任务",
+            enabled=True,
+            start_time=time.time() - 65,
+            info={"进度": "2/5", "当前任务": "一咖舍"},
+        )
+        other_task = SimpleNamespace(name="钓鱼", enabled=True, start_time=0, info={})
+        fake_og = SimpleNamespace(
+            executor=SimpleNamespace(current_task=other_task),
+            app=SimpleNamespace(tr=lambda text: text),
+        )
+        host = QWidget()
+        card = RoutineTaskInfoCard(lambda: (routine_task, None), host)
+        card.timer.stop()
+
+        with patch("ok.ui.qt.tasks.TaskTab.og", fake_og):
+            card.refresh()
+            self.assertTrue(card.task_info_container.isHidden())
+
+            fake_og.executor.current_task = routine_task
+            card.refresh()
+            card.refresh()  # The framework writes the title before computing the task name.
+
+        self.assertFalse(card.task_info_container.isHidden())
+        self.assertIn("日常任务", card.task_info_container.titleLabel.text())
+        self.assertIn("0h 1m", card.task_info_container.titleLabel.text())
+        table = card.task_info_table
+        rows = {table.item(row, 0).text(): table.item(row, 1).text() for row in range(table.rowCount())}
+        self.assertEqual(rows, {"进度": "2/5", "当前任务": "一咖舍"})
+        host.deleteLater()

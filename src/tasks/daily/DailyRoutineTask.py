@@ -341,6 +341,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):
             self.log_warning("日常任务中的任务已在运行或排队，跳过重复入队")
             return False
         self._reset_task_status(items)
+        self.lw_begin_routine_progress(selected)  # [lw]
         self.log_info("开始执行日常任务")
         for item in items:
             self._execute_routine_item(item)
@@ -363,6 +364,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):
 
         self.current_task_key = task_id
         self.info_set("当前任务", task.name)
+        self.lw_show_routine_progress(task_id)  # [lw]
         self.log_info(f"开始任务: {task.name}")
         error = None
         try:

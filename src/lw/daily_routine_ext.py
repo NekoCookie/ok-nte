@@ -51,12 +51,42 @@ class DailyRoutineExtMixin:
         self._active_retry_task_ids: frozenset[str] = frozenset()
         self._current_daily_account_uid: str | None = None
         self._recorded_status_id: int | None = None
+        self._progress_round = 0
+        self._progress_task_ids: tuple[str, ...] = ()
 
     def lw_begin_daily_run(self):
         self.account_results = []
         self.task_failure_details = {}
         self._active_retry_task_ids = frozenset()
         self._recorded_status_id = None
+        self._progress_round = 0
+
+    def lw_begin_routine_progress(self, selected):
+        """Start this pass's "进度" row; an account switch or retry starts another pass."""
+
+        self._progress_round = getattr(self, "_progress_round", 0) + 1
+        self._progress_task_ids = tuple(item["id"] for item in selected)
+        self.info_set("进度", self._progress_text(0))
+
+    def lw_show_routine_progress(self, task_id):
+        """Show which selected item is running and what is still queued after it."""
+
+        task_ids = getattr(self, "_progress_task_ids", ())
+        position = task_ids.index(task_id) + 1 if task_id in task_ids else 0
+        self.info_set("进度", self._progress_text(position))
+        queued = [str(self._task_display_name(queued_id)) for queued_id in task_ids[position:]]
+        self.info_set("待执行", "、".join(queued) or "无")
+
+    def _lw_finish_routine_progress(self):
+        total = len(getattr(self, "_progress_task_ids", ()))
+        self.info_set("进度", f"{self._progress_text(total)} 已结束")
+        self.info_set("待执行", "无")
+
+    def _progress_text(self, position):
+        total = len(getattr(self, "_progress_task_ids", ()))
+        progress_round = getattr(self, "_progress_round", 1)
+        prefix = f"第{progress_round}轮 " if progress_round > 1 else ""
+        return f"{prefix}{position}/{total}"
 
     def lw_take_retry_plan(self):
         retry_plan = self._retry_plan
@@ -180,6 +210,7 @@ class DailyRoutineExtMixin:
     def lw_finish_routine_main(self):
         """Keep item outcomes even if returning to the main screen fails at the end."""
 
+        self._lw_finish_routine_progress()
         try:
             self.ensure_main()
         except TaskDisabledException:

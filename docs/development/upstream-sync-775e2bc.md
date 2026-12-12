@@ -249,6 +249,8 @@ LW消费者通过日常配置视图的持久化赋值一次保存成对项目标
 | DR-02 | 保存失败截图或最终返回主界面发生普通异常 | 记录诊断失败, 保留已有项目成功/失败结果, 不阻断剩余项目或结果汇总; 最终收尾失败不把已完成项目改成失败 | `test_failed_screenshot_does_not_stop_remaining_items`, `test_final_main_recovery_failure_preserves_successful_results` | 自动通过; 实机待验证 |
 | DR-03 | 在预检、子任务、失败截图或收尾时手动停止 | `TaskDisabledException` 原样传播, 不继续启动剩余项目 | `test_manual_stop_is_never_swallowed` | 自动通过 |
 | DR-04 | Windows 拒绝 `BlockInput(True)` 或移动光标抛异常 | 保护失败给出节流日志, 保持原后台输入行为; 光标异常向任务传播且 finally 解除保护/尝试还原鼠标; 不声称全流程隔离物理输入 | `ProtectedOperationTest` | 自动通过; 本地日志可确认 SetCursorPos 错误, 无保护返回值证据, 根因和真实输入干扰待验证 |
+| DR-05 | 日常任务运行时, 日常页顶部显示与实时触发页相同的信息卡 | 用户 12-13 要求。RU 日常页是自定义页, 没有框架 `TaskTab` 的信息卡; LW 在页面顶部插入同一张卡, 刷新、标题(运行中/已完成+已运行时长)、关闭按钮直接复用框架 `TaskTab` 方法, 行高沿用 `update_task_info_table_height`; 只跟随日常任务与切换账号任务, 结束后保留结果直到下次运行或手动关闭 | `TestRoutineTaskInfoCard.test_card_shows_the_running_routine_like_the_trigger_tab` | 自动通过; 实机待验证卡片位置与刷新 |
+| DR-06 | 信息卡显示日常进度与后续项 | `do_run` 开始时写"进度 0/N", 每项开始写"进度 k/N"与"待执行"(之后的已选项, 无则"无"), 收尾写"N/N 已结束"; 换号第二轮或重试按轮数加"第2轮"前缀。RU `do_run`/`_execute_routine_item` 各一行 `[lw]` 钩子, 结果统计与失败契约不变 | `TestDailyRoutineFailureIsolation.test_progress_rows_follow_selected_items_and_finish`, `test_progress_of_a_second_pass_names_its_round` | 自动通过 |
 
 专项 66 项通过; 测试截图目录隔离后再次全量 unittest discover, 当前 1177 项通过,
 修改文件语法和差异检查通过。
