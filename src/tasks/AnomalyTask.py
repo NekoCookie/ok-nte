@@ -226,6 +226,7 @@ class AnomalyTask(NTEOneTimeTask, BaseCombatTask):
                 self.log_info("体力不足以领取单倍奖励, 单次自定义循环结束")
                 return None
             self.log_warning("体力不足，退出任务", notify=True)
+            self.lw_stamina_short(stamina, self.TASK_COST)  # [lw] 体力读清楚了算今天无需执行
             return False
 
         # 共同操作 2

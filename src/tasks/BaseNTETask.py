@@ -872,6 +872,7 @@ class BaseNTETask(
             return text
 
         boxes = self.wait_ocr(0.814, 0.029, 0.898, 0.083, raise_if_not_found=False)
+        self.lw_stamina_text = None  # [lw] 读出"当前/上限"才算识别到体力
         if not boxes:
             self.screenshot("stamina_error")
             return -1
@@ -880,6 +881,7 @@ class BaseNTETask(
             box.name = fix_stamina_ocr_slash(box.name)
             if match := stamina_re.search(box.name):
                 current = int(match.group(1))
+                self.lw_stamina_text = match.group(0)  # [lw]
         self.info_set("当前体力", current)
         return current
 

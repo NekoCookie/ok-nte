@@ -115,6 +115,7 @@ class AnomalyHunter(NTEOneTimeTask, BaseCombatTask):
 
         if stamina < self.TASK_COST:
             self.log_warning("体力不足，退出异象追猎任务", notify=True)
+            self.lw_stamina_short(stamina, self.TASK_COST)  # [lw] 体力读清楚了算今天无需执行
             return False
 
         stamina_units = stamina // self.TASK_COST

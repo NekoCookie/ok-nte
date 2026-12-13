@@ -60,6 +60,8 @@ def make_routine(store, outcomes, cycle=False, switch_back=False):
             outcome = outcomes.get(task_id, True)
             if isinstance(outcome, list):
                 outcome = outcome.pop(0)
+            if callable(outcome):
+                outcome = outcome(child)
             if outcome == "stop":
                 raise TaskDisabledException()
             return outcome
@@ -216,6 +218,111 @@ class TestResumeSecondAccount(_StoreCase):
         self.assertTrue(saved["finished"])
         self.assertEqual([p["uid"] for p in saved["passes"]], ["1001", "1002"])
         self.assertEqual(saved["passes"][0]["success"], ITEMS)
+
+
+class TestTodaySkip(_StoreCase):
+    def test_skip_reason_is_recorded_as_skipped_not_failed(self):
+        def nothing_to_do(child):
+            child.lw_daily_skip_reason = "体力不足 13/320"
+            return False
+
+        task = make_routine(self.store, {"coffee": nothing_to_do})
+        task.lw_run_daily()
+
+        result = task.account_results[0]
+        self.assertEqual(result.failed, ())
+        self.assertIn("coffee", result.skipped)
+        self.assertEqual(dict(result.skip_details)["coffee"], ("体力不足 13/320",))
+        self.assertFalse(task.lw_can_retry_failed_items())
+        self.assertEqual(self.saved()["passes"][0]["details"]["coffee"], ["体力不足 13/320"])
+        # 重启后读回来, 原因还在
+        restored = task._lw_results_from_state(self.store.load())[0]
+        self.assertEqual(dict(restored.skip_details)["coffee"], ("体力不足 13/320",))
+
+    def test_next_round_sees_todays_earlier_success(self):
+        make_routine(self.store, {}).lw_run_daily()
+        seen = {}
+
+        def remember(child):
+            seen["at"] = child.lw_today_success_at
+            return True
+
+        again = make_routine(self.store, {"coffee": remember})
+        again.lw_run_daily()
+
+        self.assertRegex(seen["at"], r"^\d\d:\d\d$")
+        self.assertIn("coffee", self.saved()["day_success"]["default"])
+
+    def test_first_run_of_the_day_has_no_earlier_success(self):
+        seen = {}
+
+        def remember(child):
+            seen["at"] = child.lw_today_success_at
+            return True
+
+        make_routine(self.store, {"coffee": remember}).lw_run_daily()
+
+        self.assertIsNone(seen["at"])
+
+
+class TestStaminaShort(unittest.TestCase):
+    def make(self, text, success_at=None):
+        from src.lw.daily_skip import DailySkipMixin
+
+        task = DailySkipMixin()
+        task.log_info = Mock()
+        task.log_warning = Mock()
+        task.lw_stamina_text = text
+        task.lw_today_success_at = success_at
+        return task
+
+    def test_read_stamina_below_cost_is_nothing_to_do_today(self):
+        task = self.make("13/320", success_at="01:55")
+
+        task.lw_stamina_short(13, 40)
+
+        self.assertIn("体力不足 13/320", task.lw_daily_skip_reason)
+        self.assertIn("今天 01:55 已刷过", task.lw_daily_skip_reason)
+
+    def test_unread_stamina_stays_a_failure(self):
+        for stamina, text in ((-1, None), (0, None)):
+            task = self.make(text)
+
+            task.lw_stamina_short(stamina, 40)
+
+            self.assertIsNone(task.lw_daily_skip_reason)
+            task.log_warning.assert_called_once()
+
+
+class TestCinemaAlreadyDated(unittest.TestCase):
+    def make(self, red_ratio):
+        from types import SimpleNamespace
+
+        from src.lw.cinema_ext import CinemaDateTaskExtMixin
+        from src.lw.daily_skip import DailySkipMixin
+
+        class _Task(CinemaDateTaskExtMixin, DailySkipMixin):
+            height = 1440
+
+        task = _Task()
+        task.log_info = Mock()
+        task.box_of_screen = Mock(return_value="icon_box")
+        task.calculate_color_percentage = Mock(return_value=red_ratio)
+        task.lw_today_success_at = None
+        return task, SimpleNamespace(y=895, height=50, name="法帝娅")
+
+    def test_red_hangup_means_dated_today(self):
+        task, name = self.make(0.2)
+
+        self.assertTrue(task.lw_target_already_dated(name, "法帝娅"))
+        self.assertIn("今天已约过 法帝娅", task.lw_daily_skip_reason)
+        self.assertIn("可能是手动约的", task.lw_daily_skip_reason)
+
+    def test_no_red_keeps_looking(self):
+        task, name = self.make(0.0)
+
+        self.assertFalse(task.lw_target_already_dated(name, "法帝娅"))
+        self.assertIsNone(task.lw_daily_skip_reason)
 
 
 if __name__ == "__main__":

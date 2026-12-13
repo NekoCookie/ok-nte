@@ -33,7 +33,30 @@ def game_day(now: datetime | None = None) -> str:
 
 
 def new_round(cycle: bool, day: str | None = None) -> dict:
-    return {"day": day or game_day(), "finished": False, "cycle": bool(cycle), "passes": []}
+    return {
+        "day": day or game_day(),
+        "finished": False,
+        "cycle": bool(cycle),
+        "passes": [],
+        # 当天各项最后一次成功的时间, 按账号(UID, 不知道时 "default")分开, 同一游戏日跨轮保留
+        "day_success": {},
+    }
+
+
+def _account_key(uid: str | None) -> str:
+    return uid or "default"
+
+
+def record_day_success(state: dict, account_pass: dict, now: datetime | None = None) -> None:
+    """把这一段里新成功的项记进当天记录(已记过的不改时间)。"""
+    now = now.astimezone(_BEIJING) if now else datetime.now(_BEIJING)
+    record = state.setdefault("day_success", {}).setdefault(_account_key(account_pass.get("uid")), {})
+    for task_id in account_pass.get("success", ()):
+        record.setdefault(task_id, now.strftime("%H:%M"))
+
+
+def day_success_at(state: dict, uid: str | None, task_id: str) -> str | None:
+    return state.get("day_success", {}).get(_account_key(uid), {}).get(task_id)
 
 
 def new_pass(name: str = "", uid: str | None = None) -> dict:
@@ -64,7 +87,7 @@ def merge_pass(base: dict, status: dict | None, failure_details: dict | None) ->
         [*(i for i in base.get("skipped", ()) if i not in ran), *status.get("skipped", ())]
     )
     details = {k: v for k, v in base.get("details", {}).items() if k not in succeeded}
-    for task_id in failed_now:
+    for task_id in [*failed_now, *status.get("skipped", ())]:
         if (failure_details or {}).get(task_id):
             details[task_id] = list(failure_details[task_id])
     merged["details"] = details
@@ -111,6 +134,8 @@ class DailyProgressStore:
         for account_pass in passes:
             for key, default in new_pass().items():
                 account_pass.setdefault(key, copy.deepcopy(default))
+        if not isinstance(state.get("day_success"), dict):
+            state["day_success"] = {}
         return state
 
     def save(self, state: dict) -> None:

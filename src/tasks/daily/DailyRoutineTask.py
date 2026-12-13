@@ -386,6 +386,8 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):
             result = False
 
         if not result:
+            if self.lw_record_task_skip(task_id, task):  # [lw] 子任务认清今天无需执行: 记跳过不算失败
+                return
             self.task_status["failed"].append(task_id)
             self.lw_record_task_failure(task_id, task, error)  # [lw]
             self.lw_capture_routine_failure(f"daily_routine_fail_{task_id}")  # [lw]

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from ok import Box, Logger
 
 from src.Labels import Labels
+from src.lw.daily_skip import DailySkipMixin
 from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page, page_shown
 
 if TYPE_CHECKING:
@@ -69,7 +70,7 @@ confirm_pink_color = {
 }
 
 
-class NTETaskExtMixin(_TaskProxy):
+class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
     def lw_find_dialog_leave_option(self):
         """NPC 选项对话里的"离开", 没有选项对话时返回 None。
         先认文字"离开", 不依赖选项排列和哪一项正被高亮; 12-14 喷泉现场图上三项文字都能认到。

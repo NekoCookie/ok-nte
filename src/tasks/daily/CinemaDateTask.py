@@ -4,12 +4,13 @@ import time
 from ok import Box, TaskDisabledException
 
 from src.Labels import Labels
+from src.lw.cinema_ext import CinemaDateTaskExtMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.utils import image_utils as iu
 
 
-class CinemaDateTask(NTEOneTimeTask, BaseNTETask):
+class CinemaDateTask(CinemaDateTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] CinemaDateTaskExtMixin
     CINEMA_DATE_TARGET = "约会目标"
 
     def __init__(self, *args, **kwargs):
@@ -150,6 +151,8 @@ class CinemaDateTask(NTEOneTimeTask, BaseNTETask):
                     if target_box:
                         self.log_info(f"找到目标 {target_box}")
                         break
+                    if self.lw_target_already_dated(target_boxes[0], target):  # [lw] 红色挂断=今天已约过
+                        return False
                 if self.scroll_and_is_end(0.8391, 0.5333, -19, snap_box):
                     break
 

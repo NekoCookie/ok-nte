@@ -35,6 +35,8 @@ class DailyRoutineAccountResult:
     failed: tuple[str, ...]
     skipped: tuple[str, ...]
     failure_details: tuple[tuple[str, tuple[str, ...]], ...]
+    # 今天无需执行(体力不足、今天已约过等)的原因, 只对 skipped 里的项
+    skip_details: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 # Task messages that explain a failed child run, most specific first.
@@ -48,6 +50,7 @@ class DailyRoutineExtMixin:
         super().__init__(*args, **kwargs)
         self.account_results: list[DailyRoutineAccountResult] = []
         self.task_failure_details: dict[str, list[str]] = {}
+        self.task_skip_details: dict[str, list[str]] = {}
         self._retry_plan: tuple[DailyRoutineAccountResult, ...] = ()
         self._retry_return_account: DailyRoutineAccountResult | None = None
         self._retry_home_account: DailyRoutineAccountResult | None = None
@@ -64,6 +67,7 @@ class DailyRoutineExtMixin:
     def lw_begin_daily_run(self):
         self.account_results = []
         self.task_failure_details = {}
+        self.task_skip_details = {}
         self._active_retry_task_ids = frozenset()
         self._recorded_status_id = None
         self._progress_round = 0
@@ -243,6 +247,22 @@ class DailyRoutineExtMixin:
         if isinstance(info, dict):
             for key, _prefix in _FAILURE_MESSAGE_KEYS:
                 info.pop(key, None)
+        task.lw_daily_skip_reason = None
+        task.lw_today_success_at = self._lw_today_success_at(getattr(self, "current_task_key", None))
+
+    def lw_record_task_skip(self, task_id, task):
+        """子任务认清"今天无需执行"(lw_skip_today)时记为跳过并写原因, 不算失败。"""
+
+        reason = getattr(task, "lw_daily_skip_reason", None)
+        if not reason:
+            return False
+        self.task_status["skipped"].append(task_id)
+        if not isinstance(getattr(self, "task_skip_details", None), dict):
+            self.task_skip_details = {}
+        self.task_skip_details[task_id] = [reason]
+        self.log_info(f"今天无需执行: {task.name} ({reason})")
+        self.current_task_key = None
+        return True
 
     def lw_record_task_failure(self, task_id, task, error=None):
         task_details = getattr(task, "failure_details", ())
@@ -291,7 +311,9 @@ class DailyRoutineExtMixin:
         return []
 
     def lw_task_result_display_name(self, task_id, display_name):
-        details = self.task_failure_details.get(task_id, ())
+        details = self.task_failure_details.get(task_id, ()) or getattr(
+            self, "task_skip_details", {}
+        ).get(task_id, ())
         if not details:
             return display_name
         return f"{display_name} ({'; '.join(details)})"
@@ -311,6 +333,12 @@ class DailyRoutineExtMixin:
             for task_id in status.get("failed", ())
             if self.task_failure_details.get(task_id)
         )
+        skip_reasons = getattr(self, "task_skip_details", {})
+        skip_details = tuple(
+            (task_id, tuple(skip_reasons[task_id]))
+            for task_id in status.get("skipped", ())
+            if skip_reasons.get(task_id)
+        )
         self.account_results.append(
             DailyRoutineAccountResult(
                 account_name=account_name or "当前账号",
@@ -319,6 +347,7 @@ class DailyRoutineExtMixin:
                 failed=tuple(status.get("failed", ())),
                 skipped=tuple(status.get("skipped", ())),
                 failure_details=details,
+                skip_details=skip_details,
             )
         )
         self._recorded_status_id = id(status)
@@ -394,7 +423,10 @@ class DailyRoutineExtMixin:
                 self.log_warning("第二个账号的 UID 没记下, 无法接着跑, 改跑新一轮")
                 point = None
         if point is None:
+            previous = state
             state = progress.new_round(cycle) if store else None
+            if state is not None and previous is not None:
+                state["day_success"] = previous.get("day_success", {})  # 同一游戏日跨轮保留
             self._lw_round = state
             self._lw_auto_pass = True
             if state is not None:
@@ -452,7 +484,23 @@ class DailyRoutineExtMixin:
         done = len(progress.done_ids(account_pass))
         names = "、".join(str(self._task_display_name(task_id)) for task_id in pending)
         account = f"{account_pass.get('name')} " if account_pass.get("name") else ""
+        if not done:
+            self.log_info(f"上一轮{account}一项都没跑完, 从头跑: {names}", notify=True)
+            return
         self.log_info(f"接着本轮进度: {account}已跑过 {done} 项, 这次跑: {names}", notify=True)
+
+    def _lw_today_success_at(self, task_id):
+        """当天记录里当前账号这一项最后一次成功的时间(北京时间 HH:MM), 没有返回 None。"""
+
+        state = getattr(self, "_lw_round", None)
+        if state is None or not task_id:
+            return None
+        index = getattr(self, "_lw_pass_index", None)
+        uid = None
+        if index is not None and index < len(state.get("passes", ())):
+            uid = state["passes"][index].get("uid")
+        uid = uid or getattr(self, "_current_daily_account_uid", None)
+        return progress.day_success_at(state, uid, task_id)
 
     def _lw_cycle_enabled(self):
         from src.tasks.SwitchAccountTask import SwitchAccountTask
@@ -502,13 +550,14 @@ class DailyRoutineExtMixin:
         merged = progress.merge_pass(
             self._lw_pass_base,
             getattr(self, "task_status", None),
-            getattr(self, "task_failure_details", None),
+            {**getattr(self, "task_skip_details", {}), **getattr(self, "task_failure_details", {})},
         )
         if account_name:
             merged["name"] = account_name
         if account_uid:
             merged["uid"] = account_uid
         state["passes"][index] = merged
+        progress.record_day_success(state, merged)
         self._lw_progress_store.save(state)
         return merged
 
@@ -528,6 +577,7 @@ class DailyRoutineExtMixin:
     @staticmethod
     def _lw_result_from_pass(account_pass):
         details = account_pass.get("details", {})
+        skipped = account_pass.get("skipped", ())
         return DailyRoutineAccountResult(
             account_name=account_pass.get("name") or "当前账号",
             account_uid=account_pass.get("uid"),
@@ -538,6 +588,9 @@ class DailyRoutineExtMixin:
                 (task_id, tuple(details[task_id]))
                 for task_id in account_pass.get("failed", ())
                 if details.get(task_id)
+            ),
+            skip_details=tuple(
+                (task_id, tuple(details[task_id])) for task_id in skipped if details.get(task_id)
             ),
         )
 
@@ -554,7 +607,9 @@ class DailyRoutineExtMixin:
 
     def _daily_result_names(self, result, status):
         task_ids = getattr(result, status)
-        details_by_task = dict(result.failure_details)
+        details_by_task = dict(
+            result.skip_details if status == "skipped" else result.failure_details
+        )
         return [
             self.lw_task_result_display_name_from_details(
                 task_id,
@@ -571,6 +626,7 @@ class DailyRoutineExtMixin:
 
     def lw_reset_task_failure_details(self):
         self.task_failure_details = {}
+        self.task_skip_details = {}
 
 
 def _describe_bare_error(error):
