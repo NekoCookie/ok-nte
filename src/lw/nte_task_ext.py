@@ -72,9 +72,9 @@ confirm_pink_color = {
 class NTETaskExtMixin(_TaskProxy):
     def lw_find_dialog_leave_option(self):
         """NPC 选项对话里的"离开", 没有选项对话时返回 None。
-        先认文字"离开": 鼠标悬停在哪一项, 哪一项就变粉色高亮, 高亮项的图标认不出来;
-        12-14 喷泉"离开"被高亮后图标认不出, 回主界面一直退不出对话。
-        认不到文字再按 SkipDialogTask.check_options 的方式认图标, 取最下面一项。"""
+        先认文字"离开", 不依赖选项排列和哪一项正被高亮; 12-14 喷泉现场图上三项文字都能认到。
+        认不到文字再按 SkipDialogTask.check_options 的方式认图标, 取最下面一项
+        (同一张图上图标只认到了被高亮的"离开", 没高亮的两项没认到, 图标法不稳定)。"""
         texts = self.ocr(box=self.box_of_screen(*DIALOG_OPTION_TEXT_ROI), match=dialog_leave_text_re)
         if texts:
             return max(texts, key=lambda b: b.y)
