@@ -886,6 +886,50 @@ class TestFurnitureTask(unittest.TestCase):
         self.assertFalse(claimed)
         self.assertIn("房产列表", task._claim_failure_reason)
 
+    def make_house_task(self, teleports, claims):
+        """teleports: 每次传送是否成功; claims: 每次到达后领取是否成功(按调用顺序)。"""
+        task = object.__new__(FurnitureTask)
+        task.log_info = Mock()
+        task.log_error = Mock()
+        task.ensure_main = Mock()
+        task.lw_init_furniture_retry_state()
+        task.LW_SUPPORTED_FURNITURE = (Labels.anomaly_fluff, Labels.anomaly_mammon)
+        task.teleport_to_furniture = Mock(side_effect=teleports)
+        claim_results = list(claims)
+
+        def claim(furniture):
+            if not task.lw_reach_furniture(furniture):
+                return False
+            return claim_results.pop(0)
+
+        task.claim_furniture = Mock(side_effect=claim)
+        return task
+
+    def test_furniture_in_the_same_house_teleports_once(self):
+        # 12-13: fluff and mammon sit in one house; each used to teleport there again.
+        task = self.make_house_task(teleports=[True], claims=[True, True])
+
+        self.assertTrue(task.claim_anomaly_furniture())
+        task.teleport_to_furniture.assert_called_once_with(Labels.anomaly_fluff)
+
+    def test_furniture_not_claimed_in_place_teleports_and_retries_once(self):
+        task = self.make_house_task(teleports=[True, True], claims=[True, False, True])
+
+        self.assertTrue(task.claim_anomaly_furniture())
+        self.assertEqual(
+            [c.args[0] for c in task.teleport_to_furniture.call_args_list],
+            [Labels.anomaly_fluff, Labels.anomaly_mammon],
+        )
+        task.ensure_main.assert_called_once_with()
+        self.assertEqual(task.failure_details, [])
+
+    def test_failed_teleport_does_not_let_the_next_furniture_skip_it(self):
+        task = self.make_house_task(teleports=[False, True], claims=[True])
+
+        self.assertFalse(task.claim_anomaly_furniture())
+        self.assertEqual(task.teleport_to_furniture.call_count, 2)
+        self.assertTrue(task.furniture_results[Labels.anomaly_mammon])
+
     def test_prepare_retry_keeps_only_failed_furniture(self):
         task = object.__new__(FurnitureTask)
         task.furniture_results = {

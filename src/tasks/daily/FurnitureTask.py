@@ -165,7 +165,7 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
         return self.wait_in_team(time_out=300, settle_time=1)
 
     def claim_furniture(self, furniture):
-        if not self.teleport_to_furniture(furniture):
+        if not self.lw_reach_furniture(furniture):  # [lw] 原为 teleport_to_furniture: 已在上一个家具的房子里就先不传送
             self.lw_record_furniture_claim_failure(  # [lw]
                 "未在房产列表中找到目标家具, 或未能传送到对应房产"
             )
