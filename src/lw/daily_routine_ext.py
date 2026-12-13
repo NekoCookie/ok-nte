@@ -1,6 +1,9 @@
+import copy
 from dataclasses import dataclass
 
 from ok import TaskDisabledException, WaitFailedException
+
+from src.lw import daily_progress as progress
 
 # What a timed-out wait_until condition was looking for, in words a player understands.
 _WAIT_TARGET_NAMES = {
@@ -53,6 +56,10 @@ class DailyRoutineExtMixin:
         self._recorded_status_id: int | None = None
         self._progress_round = 0
         self._progress_task_ids: tuple[str, ...] = ()
+        # 进度存盘(只有正常构造的任务才有; 测试用 object.__new__ 构造时不读写文件)
+        self._lw_progress_store = progress.DailyProgressStore()
+        self._lw_clear_round()
+        self.account_results = self._lw_results_from_state(self._lw_progress_store.load())
 
     def lw_begin_daily_run(self):
         self.account_results = []
@@ -64,6 +71,7 @@ class DailyRoutineExtMixin:
     def lw_begin_routine_progress(self, selected):
         """Start this pass's "进度" row; an account switch or retry starts another pass."""
 
+        self._lw_begin_pass()
         self._progress_round = getattr(self, "_progress_round", 0) + 1
         self._progress_task_ids = tuple(item["id"] for item in selected)
         self.info_set("进度", self._progress_text(0))
@@ -71,6 +79,7 @@ class DailyRoutineExtMixin:
     def lw_show_routine_progress(self, task_id):
         """Show which selected item is running and what is still queued after it."""
 
+        self._lw_sync_pass()  # 上一项的结果先存盘
         task_ids = getattr(self, "_progress_task_ids", ())
         position = task_ids.index(task_id) + 1 if task_id in task_ids else 0
         self.info_set("进度", self._progress_text(position))
@@ -101,6 +110,10 @@ class DailyRoutineExtMixin:
 
     def lw_filter_retry_items(self, items):
         retry_ids = getattr(self, "_active_retry_task_ids", frozenset())
+        resume_ids = getattr(self, "_lw_resume_ids", None)
+        if not retry_ids and resume_ids is not None:
+            self._lw_resume_ids = None
+            return [{"id": item["id"], "enabled": True} for item in items if item["id"] in resume_ids]
         if not retry_ids:
             return items
         self.log_info(f"Retry failed tasks: {sorted(retry_ids)}")
@@ -178,10 +191,13 @@ class DailyRoutineExtMixin:
         self.lw_set_current_daily_account(selected_account_uid)
 
     def lw_run_retry_plan(self, retry_plan, return_account):
+        store = getattr(self, "_lw_progress_store", None)
+        self._lw_round = store.load() if store else None
         try:
             for result in retry_plan:
                 self.lw_switch_to_daily_account(result.account_uid)
                 self._active_retry_task_ids = frozenset(result.failed)
+                self._lw_next_pass_index = self._lw_pass_index_for(result)
                 try:
                     self.do_run()
                 finally:
@@ -210,6 +226,7 @@ class DailyRoutineExtMixin:
     def lw_finish_routine_main(self):
         """Keep item outcomes even if returning to the main screen fails at the end."""
 
+        self._lw_sync_pass()
         self._lw_finish_routine_progress()
         try:
             self.ensure_main()
@@ -283,6 +300,12 @@ class DailyRoutineExtMixin:
         if self._recorded_status_id == id(self.task_status):
             return
         status = self.task_status
+        account_pass = self._lw_sync_pass(account_name, account_uid)
+        if account_pass is not None:
+            # 续跑/重试时这一段之前跑过的项也算进本账号的结果
+            self.account_results.append(self._lw_result_from_pass(account_pass))
+            self._recorded_status_id = id(status)
+            return
         details = tuple(
             (task_id, tuple(self.task_failure_details.get(task_id, ())))
             for task_id in status.get("failed", ())
@@ -332,8 +355,7 @@ class DailyRoutineExtMixin:
             if retry_plan:
                 self.lw_run_retry_plan(retry_plan, return_account)
             else:
-                self.do_run()
-                self.lw_daily_account_cycle()
+                self._lw_run_round()
             self.lw_finish_daily_run()
         except TaskDisabledException:
             raise
@@ -345,6 +367,190 @@ class DailyRoutineExtMixin:
             self.lw_finish_daily_run()
             self.log_error("DailyRoutineTask error", error)
             raise
+        finally:
+            self._lw_clear_round()
+
+    # ---- 进度存盘: 重启后接着跑, 失败项重启后仍可重试(规则见 daily_progress) ----
+
+    def _lw_clear_round(self):
+        self._lw_round = None
+        self._lw_auto_pass = False
+        self._lw_pass_index = None
+        self._lw_next_pass_index = None
+        self._lw_pass_base = None
+        self._lw_resume_ids = None
+
+    def _lw_run_round(self):
+        """开始: 本轮(同一游戏日)没跑完就接着跑剩下的项, 否则跑新一轮。"""
+
+        store = getattr(self, "_lw_progress_store", None)
+        cycle = self._lw_cycle_enabled()
+        state = store.load() if store else None
+        point = None
+        if state is not None:
+            point = progress.resume_point(state, self._lw_enabled_ids(), cycle)
+            # 第二个号跑到一半: 要先切回那个号, 得有它的 UID
+            if point and point[0] == 1 and point[1] is not None and not state["passes"][1].get("uid"):
+                self.log_warning("第二个账号的 UID 没记下, 无法接着跑, 改跑新一轮")
+                point = None
+        if point is None:
+            state = progress.new_round(cycle) if store else None
+            self._lw_round = state
+            self._lw_auto_pass = True
+            if state is not None:
+                store.save(state)
+            self.do_run()
+            self.lw_daily_account_cycle()
+        else:
+            self._lw_round = state
+            self._lw_auto_pass = True
+            self._lw_resume_round(*point)
+        if state is not None:
+            state["finished"] = True
+            store.save(state)
+
+    def _lw_resume_round(self, index, pending):
+        passes = self._lw_round["passes"]
+        if index == 0:
+            self._lw_log_resume(passes[0], pending)
+            self._lw_resume_ids = frozenset(pending)
+            self._lw_next_pass_index = 0
+            self.do_run()
+            self.lw_daily_account_cycle()
+            return
+        first = passes[0]
+        if pending is None:
+            # 第一个号跑完、还没换号就断了: 从换号开始, 第一个号的结果由换号流程记录
+            self.log_info("接着本轮进度: 第一个账号已跑完, 换号跑第二个账号", notify=True)
+            self.task_status = {"success": [], "failed": [], "skipped": [], "pending": []}
+            self._lw_pass_index = 0
+            self._lw_pass_base = copy.deepcopy(first)
+            self.lw_daily_account_cycle()
+            return
+        second = passes[1]
+        self.account_results.append(self._lw_result_from_pass(first))
+        self._lw_log_resume(second, pending)
+        self.lw_switch_to_daily_account(second["uid"])
+        self._lw_resume_ids = frozenset(pending)
+        self._lw_next_pass_index = 1
+        try:
+            self.do_run()
+        finally:
+            self.lw_record_current_routine_result(second.get("name") or "账号 2", second["uid"])
+        from src.tasks.SwitchAccountTask import SwitchAccountTask, switch_account
+
+        switch = self.get_task_by_class(SwitchAccountTask)
+        if switch and switch.config.get(SwitchAccountTask.CONF_SWITCH_BACK):
+            self.log_info(f"第二个账号跑完, 切回原账号 {first.get('uid') or '<另一个账号>'}", notify=True)
+            if first.get("uid"):
+                self.lw_switch_to_daily_account(first["uid"])
+            else:
+                selected_account_uid, _ = switch_account(self, "")
+                self.lw_set_current_daily_account(selected_account_uid)
+
+    def _lw_log_resume(self, account_pass, pending):
+        done = len(progress.done_ids(account_pass))
+        names = "、".join(str(self._task_display_name(task_id)) for task_id in pending)
+        account = f"{account_pass.get('name')} " if account_pass.get("name") else ""
+        self.log_info(f"接着本轮进度: {account}已跑过 {done} 项, 这次跑: {names}", notify=True)
+
+    def _lw_cycle_enabled(self):
+        from src.tasks.SwitchAccountTask import SwitchAccountTask
+
+        get_task = getattr(self, "get_task_by_class", None)
+        switch = get_task(SwitchAccountTask) if callable(get_task) else None
+        return bool(switch and switch.config.get(SwitchAccountTask.CONF_CYCLE_WITH_DAILY))
+
+    def _lw_enabled_ids(self):
+        return [item["id"] for item in self.normalize_items() if item["enabled"]]
+
+    def _lw_begin_pass(self):
+        """do_run 开始一段: 定这段对应本轮第几个账号, 记下开始时已存的结果。"""
+
+        state = getattr(self, "_lw_round", None)
+        explicit = getattr(self, "_lw_next_pass_index", None)
+        self._lw_next_pass_index = None
+        if state is None:
+            self._lw_pass_index = None
+            return
+        if explicit is not None:
+            index = explicit
+        elif getattr(self, "_lw_auto_pass", False):
+            previous = getattr(self, "_lw_pass_index", None)
+            index = 0 if previous is None else previous + 1
+        else:
+            self._lw_pass_index = None
+            return
+        passes = state["passes"]
+        while len(passes) <= index:
+            passes.append(progress.new_pass())
+        account_pass = passes[index]
+        uid = getattr(self, "_current_daily_account_uid", None)
+        if index > 0 and uid and not account_pass.get("uid"):
+            account_pass["uid"] = uid  # 换号后这段的账号; 第一个号的 UID 在换号时记
+        self._lw_pass_index = index
+        self._lw_pass_base = copy.deepcopy(account_pass)
+        self._lw_progress_store.save(state)
+
+    def _lw_sync_pass(self, account_name=None, account_uid=None):
+        """把这段到目前为止的结果写进本轮进度并存盘; 不在记录中返回 None。"""
+
+        state = getattr(self, "_lw_round", None)
+        index = getattr(self, "_lw_pass_index", None)
+        if state is None or index is None:
+            return None
+        merged = progress.merge_pass(
+            self._lw_pass_base,
+            getattr(self, "task_status", None),
+            getattr(self, "task_failure_details", None),
+        )
+        if account_name:
+            merged["name"] = account_name
+        if account_uid:
+            merged["uid"] = account_uid
+        state["passes"][index] = merged
+        self._lw_progress_store.save(state)
+        return merged
+
+    def _lw_pass_index_for(self, result):
+        state = getattr(self, "_lw_round", None)
+        if state is None:
+            return None
+        passes = state["passes"]
+        for index, account_pass in enumerate(passes):
+            if result.account_uid and account_pass.get("uid") == result.account_uid:
+                return index
+        for index, account_pass in enumerate(passes):
+            if account_pass.get("name") == result.account_name:
+                return index
+        return 0 if len(passes) == 1 else None
+
+    @staticmethod
+    def _lw_result_from_pass(account_pass):
+        details = account_pass.get("details", {})
+        return DailyRoutineAccountResult(
+            account_name=account_pass.get("name") or "当前账号",
+            account_uid=account_pass.get("uid"),
+            success=tuple(account_pass.get("success", ())),
+            failed=tuple(account_pass.get("failed", ())),
+            skipped=tuple(account_pass.get("skipped", ())),
+            failure_details=tuple(
+                (task_id, tuple(details[task_id]))
+                for task_id in account_pass.get("failed", ())
+                if details.get(task_id)
+            ),
+        )
+
+    def _lw_results_from_state(self, state):
+        """启动时读回今天的结果, 让"重试失败项""查看失败原因"重启后仍可用。"""
+
+        if not state:
+            return []
+        return [
+            self._lw_result_from_pass(account_pass)
+            for account_pass in state["passes"]
+            if progress.done_ids(account_pass)
+        ]
 
     def _daily_result_names(self, result, status):
         task_ids = getattr(result, status)
