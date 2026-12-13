@@ -47,8 +47,8 @@ class TestLeaveDialog(unittest.TestCase):
         task.send_key.assert_not_called()  # space on the menu would pick the hovered option
 
     def test_hovered_leave_is_found_by_text(self):
-        # Live 2026-12-14: the hovered 离开 turns pink and its icon no longer matches;
-        # the two upper icons still do, so the icon fallback would pick 硬币.
+        # Text first: the icon fallback takes the lowest matched icon, which is wrong
+        # whenever the real bottom row is not matched.
         task = _DialogTask([UPPER_ICON], texts=[_text("离开", 1061)])
 
         self.assertTrue(task.lw_leave_dialog())
@@ -102,7 +102,7 @@ class _OptionTask(FountainTaskExtMixin):
 
 class TestSignOption(unittest.TestCase):
     def test_option_found_by_text_wherever_the_highlight_is(self):
-        # Live 2026-12-14: hover put the pink highlight on 离开, the row-1 pink check waited 30s.
+        # Live 2026-12-14: row 1 never turned pink and the pink check waited 30s.
         task = _OptionTask(MENU)
 
         self.assertEqual(task.lw_find_sign_option("签到")[0].name, "虔诚许愿")
