@@ -253,7 +253,7 @@ class DailyRoutineTab(DailyRoutineTabExtMixin, CustomTab):  # [lw]
         self.lw_install_retry_button(action_layout)  # [lw]
         action_layout.addStretch(1)
         self.action_layout = action_layout
-        self.vBoxLayout.addWidget(self.action_bar)
+        self.lw_float_action_bar()  # [lw] 原为 vBoxLayout.addWidget(action_bar): 底栏固定在页面底部, 不随整页滚动
 
         self.select_all_check.toggled.connect(self._set_all_selected)
         self.collapse_button.clicked.connect(self._toggle_all_expansion)
