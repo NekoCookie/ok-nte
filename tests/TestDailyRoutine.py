@@ -981,8 +981,8 @@ class _SwitchAccountTabHarness(DailyRoutineTabExtMixin):
     def __init__(self, switch_account_task):
         self._switch_account_task = switch_account_task
         self._lw_switch_account_card = None
-        self.routine_settings_view = Mock()
-        self.routine_settings_layout = Mock()
+        self._lw_bottom_panel = Mock()
+        self._lw_switch_account_slot = Mock()
 
     def get_task(self, task_class):
         return self._switch_account_task
@@ -990,7 +990,7 @@ class _SwitchAccountTabHarness(DailyRoutineTabExtMixin):
 
 class TestDailyRoutineUiExtensions(unittest.TestCase):
     @patch("src.lw.daily_routine_ui_ext.TaskCard")
-    def test_switch_account_card_is_added_once_below_routine_settings(self, task_card_class):
+    def test_switch_account_card_is_added_once_to_the_bottom_panel(self, task_card_class):
         switch_account_task = Mock()
         tab = _SwitchAccountTabHarness(switch_account_task)
 
@@ -999,8 +999,8 @@ class TestDailyRoutineUiExtensions(unittest.TestCase):
 
         task_card_class.assert_called_once_with(switch_account_task, True)
         card = task_card_class.return_value
-        card.setParent.assert_called_once_with(tab.routine_settings_view)
-        tab.routine_settings_layout.addWidget.assert_called_once_with(card)
+        card.setParent.assert_called_once_with(tab._lw_bottom_panel)
+        tab._lw_switch_account_slot.addWidget.assert_called_once_with(card)
         card.show.assert_called_once_with()
 
     @patch("src.lw.daily_routine_ui_ext.TaskCard")

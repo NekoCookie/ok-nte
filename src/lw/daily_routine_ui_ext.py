@@ -8,6 +8,7 @@ from ok.ui.qt.tasks.TaskTab import TaskTab
 from ok.ui.qt.tasks.TooltipTableWidget import TooltipTableWidget
 from ok.ui.qt.widget.Card import Card
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon, PushButton, ToolButton
 
 from src.lw.task_info_layout import update_task_info_table_height
@@ -63,24 +64,29 @@ class RoutineTaskInfoCard(QObject):
         update_task_info_table_height(self)
 
 
-class _BottomBarPlacer(QObject):
-    """页面尺寸变了就把底栏重新贴到页面底部。"""
+class _BottomPanelPlacer(QObject):
+    """把底部面板贴在页面底部; 页面改尺寸、面板内容变高变矮(切换账号卡展开收起)时重新贴,
+    并让滚动区让出面板的高度。"""
 
-    def __init__(self, page, bar):
+    def __init__(self, page, panel):
         super().__init__(page)
         self._page = page
-        self._bar = bar
+        self._panel = panel
         page.installEventFilter(self)
+        panel.installEventFilter(self)
         self.place()
 
     def place(self):
-        height = self._bar.height()
-        self._bar.setGeometry(0, self._page.height() - height, self._page.width(), height)
-        self._bar.raise_()
+        height = self._panel.sizeHint().height()
+        self._page.setViewportMargins(0, 0, 0, height)
+        self._panel.setGeometry(0, self._page.height() - height, self._page.width(), height)
+        self._panel.raise_()
 
     def eventFilter(self, watched, event):
         if watched is self._page and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.place()
+        elif watched is self._panel and event.type() == QEvent.Type.LayoutRequest:
+            QTimer.singleShot(0, self.place)
         return False
 
 
@@ -102,17 +108,27 @@ class DailyRoutineTabExtMixin:
         self._lw_task_info_card = info_card
 
     def lw_float_action_bar(self):
-        """底栏(全选/展开/重试/开始)固定在页面底部, 不放进滚动内容里。
+        """底部面板固定在页面底部, 不放进滚动内容里: 上面是切换账号卡, 下面是底栏
+        (全选/展开/重试/开始)。
 
         整页本身是滚动区域: 顶部信息卡、设置卡加起来超过窗口高度时整页会滚, 底栏原来在
-        内容最下面, 会被滚出去。现在底栏挂在页面上, 滚动区让出底栏的高度。
+        内容最下面, 会被滚出去。现在面板挂在页面上, 滚动区让出面板的高度。
         """
 
-        bar = self.action_bar
-        bar.setParent(self)
-        self.setViewportMargins(0, 0, 0, bar.height())
-        bar.show()
-        self._lw_action_bar_placer = _BottomBarPlacer(self, bar)
+        panel = QWidget(self)
+        panel.setObjectName("dailyRoutineBottomPanel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self._lw_switch_account_slot = QVBoxLayout()
+        margin = DesignToken.PAGE_MARGIN
+        self._lw_switch_account_slot.setContentsMargins(margin, margin // 2, margin, 0)
+        layout.addLayout(self._lw_switch_account_slot)
+        self.action_bar.setParent(panel)
+        layout.addWidget(self.action_bar)
+        panel.show()
+        self._lw_bottom_panel = panel
+        self._lw_bottom_panel_placer = _BottomPanelPlacer(self, panel)
 
     def lw_task_info_tasks(self):
         if self.executor is None:
@@ -128,8 +144,9 @@ class DailyRoutineTabExtMixin:
             return
 
         card = TaskCard(switch_account_task, True)
-        card.setParent(self.routine_settings_view)
-        self.routine_settings_layout.addWidget(card)
+        # 放在底部固定面板里、底栏上面, 一起固定不随滚动
+        card.setParent(self._lw_bottom_panel)
+        self._lw_switch_account_slot.addWidget(card)
         card.show()
         self._lw_switch_account_card = card
 
