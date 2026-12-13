@@ -57,6 +57,9 @@ CLAIM_SETTLEMENT_WAIT = 5
 CLAIM_SETTLEMENT_TRIES = 3
 # NPC 选项对话的选项图标列(同 SkipDialogTask.check_options)
 DIALOG_OPTION_ICON_ROI = (0.6887, 0.5160, 0.7121, 0.7764)
+# 选项文字列: 图标右侧到选项条右端, 上下同图标列(底部台词在 0.82, 不在框内)
+DIALOG_OPTION_TEXT_ROI = (0.700, 0.5160, 0.920, 0.7764)
+dialog_leave_text_re = re.compile("^离开$")
 
 # 取自 confirm_btn_2 模板(assets/images/0.png)的粉色实测范围
 confirm_pink_color = {
@@ -68,8 +71,13 @@ confirm_pink_color = {
 
 class NTETaskExtMixin(_TaskProxy):
     def lw_find_dialog_leave_option(self):
-        """NPC 选项对话里最下面那一项(通常是"离开")的气泡图标, 没有选项对话时返回 None。
-        识别方式同 SkipDialogTask.check_options: 选项列图标匹配 dialog_history。"""
+        """NPC 选项对话里的"离开", 没有选项对话时返回 None。
+        先认文字"离开": 鼠标悬停在哪一项, 哪一项就变粉色高亮, 高亮项的图标认不出来;
+        12-14 喷泉"离开"被高亮后图标认不出, 回主界面一直退不出对话。
+        认不到文字再按 SkipDialogTask.check_options 的方式认图标, 取最下面一项。"""
+        texts = self.ocr(box=self.box_of_screen(*DIALOG_OPTION_TEXT_ROI), match=dialog_leave_text_re)
+        if texts:
+            return max(texts, key=lambda b: b.y)
         boxes = self.find_feature(
             Labels.dialog_history,
             box=self.box_of_screen(*DIALOG_OPTION_ICON_ROI),

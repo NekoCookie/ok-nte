@@ -247,13 +247,9 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
                     lambda: self.operate(lambda: merged_action(box), block=True), interval=2
                 )
 
-        sign_btn = self.wait_until(
-            self.find_sign_in_btn,
-            pre_action=pre_action,
-            time_out=self.INTERAC_TIMEOUT,
-            raise_if_not_found=True,
-        )
-        self.click_sign_action(sign_btn, sign_mode)
+        # [lw] 原为 wait_until(find_sign_in_btn) + click_sign_action: 按文字认选项, 不靠鼠标悬停高亮
+        sign_btn = self.lw_wait_sign_option(sign_mode, pre_action, self.INTERAC_TIMEOUT)
+        self.lw_click_sign_option(sign_btn, sign_mode)
         # [lw] 原为 wait_skip_dialog_until_world: 点击丢失时补点许愿
         if not self.lw_wait_wish_until_world(sign_btn, sign_mode, self.SIGN_SKIP_TIMEOUT):
             self.log_warning("对话异常，无法返回大世界")
