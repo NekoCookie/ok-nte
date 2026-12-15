@@ -14,11 +14,11 @@ class FishCatchingTask(FishCatchingTaskMixin, NTEOneTimeTask, BaseNTETask):  # [
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.name = "自动捕鱼"
-        self.description = "自动点击捕鱼场景中的彩色鱼"
+        self.group_name = "活动"
+        self.group_icon = task_icon("activity")
+        self.name = "渔获大作战"
+        self.description = "自动放技能点鱼, 背包满了去卖鱼再继续; 在可与NPC交互的位置启动"
         self.icon = task_icon("fish")
-        self.group_name = "都市闲趣"
-        self.group_icon = task_icon("city_fun")
         self.add_rounds_config(default=self.DEFAULT_ROUNDS)
         self.default_config.update(
             {

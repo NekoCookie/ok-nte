@@ -14,8 +14,8 @@ class HideSeekTask(HideSeekTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         self.name = "自动捉迷藏"
         self.description = "徊影憧憧活动自动挂机: 自动点击开始匹配, 对局结束自动开始下一局"
         self.icon = task_icon("activity")
-        self.group_name = "都市闲趣"
-        self.group_icon = task_icon("city_fun")
+        self.group_name = "活动"
+        self.group_icon = task_icon("activity")
         self.add_rounds_config(default=0)
 
     def run(self):

@@ -14,6 +14,8 @@ class CakeGuardTask(CakeGuardTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
         self.name = "自动炭团"
         self.description = "守卫蛋糕: 进战斗自动战斗, 丢失目标后朝怪物血条走回蛋糕, 卡片按配置文字OCR点击"
         self.icon = task_icon("activity")
+        self.group_name = "活动"
+        self.group_icon = task_icon("activity")
         self.configure_cake_guard()
 
     def run(self):

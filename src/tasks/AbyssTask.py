@@ -11,7 +11,7 @@ class AbyssTask(AbyssTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.name = "自动深渊"
+        self.name = "轨外之境"
         self.description = "轨外之境: 从首个未满星站点开始自动挑战, 通关后找乘务员去下一站"
         self.icon = task_icon("ghost_train")
         self.configure_abyss()
@@ -24,7 +24,7 @@ class AbyssTask(AbyssTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
             pass
         except AbyssAbort as e:
             self.screenshot("abyss_abort")
-            self.log_error(f"自动深渊停止: {e}", notify=True)
+            self.log_error(f"轨外之境停止: {e}", notify=True)
         except Exception as e:
             self.screenshot("abyss_unexpected_exception")
             self.log_error("AbyssTask Error", e)
