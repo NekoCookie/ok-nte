@@ -1,7 +1,8 @@
 """[lw] Declarative folded config groups for ok-script config cards.
 
 A group is stored as a boolean config whose True branch lists its children.
-ok-script 3 renders it as the framework's boolean switch that shows or hides the children.
+The Qt config form renders it as an expandable header (see ``config_group_ui``);
+without the Qt UI it falls back to the framework's boolean switch.
 """
 
 CONFIG_GROUP_MARKER = "lw_config_group"

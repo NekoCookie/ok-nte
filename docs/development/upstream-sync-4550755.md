@@ -63,7 +63,7 @@ COCO JSON 模板改为文件夹模板; 用户数据集中到 `user_data`; 新增
 | 严格路线等待改由 planner `_wait_for_strict_route_action` 平A 0.15s | 黑羽等环满的 0.1s 平A 循环 | 新增角色钩子 `lw_strict_route_wait` (`# [lw]`), 黑羽在等首个黯星时接管等待 |
 | RU 去掉 "return_to_source 路线目标落地即返场" | 黑羽首个黯星 (安魂曲只蹭环合入场) | `lw_return_to_requester_before_action` 只对 LW 用 `lw_leave_before_action` 标记的路线生效, RU 其他路线保持新语义 |
 | 日常 `task_status: dict[id, _RoutineStatus]`、`queue_batch_status`、`set_daily_failure_reason` | LW 存盘续跑、重试失败项、账号循环、失败详情 | `status_lists` 转换; 重试按 id 重新排队; 失败原因同时读 RU 的 `INFO_DAILY_FAILURE_REASON` |
-| ok-script 3 界面库 (`ok.ui.qt.kit`), 不再有 qfluentwidgets | 日常页按钮、任务图标、配置分组折叠 | 按钮/图标改用 kit 与 `task_icon`; 配置分组折叠界面暂去掉 (D-01) |
+| ok-script 3 界面库 (`ok.ui.qt.kit`), 不再有 qfluentwidgets | 日常页按钮、任务图标、配置分组折叠 | 按钮/图标改用 kit 与 `task_icon`; 配置分组折叠界面按 kit 重做 (D-01) |
 | 追猎目标按奖励物品命名, 去掉 `get_target_idx` | 999 大世界入场、排球周赛入场 | 改用 `LEGACY_TARGET_MAP["黑之书"]` 与 `TARGET_CHARGING_KNIGHT_SPARK_PLUG` |
 | `SleepCheckSkip` 默认全跳过, 进战后才开启 | LW 战斗测试夹具 | 测试按 RU 语义设定 |
 
@@ -71,7 +71,7 @@ COCO JSON 模板改为文件夹模板; 用户数据集中到 `user_data`; 新增
 
 | 编号 | 决策 | 原因 |
 | --- | --- | --- |
-| D-01 | 移除 `src/lw/config_group_ui.py` (配置分组折叠头) | 依赖 qfluentwidgets, ok-script 3 下不可用; 分组暂显示为普通开关, 待在新界面库下重做 |
+| D-01 | `src/lw/config_group_ui.py` (配置分组折叠头) 按 ok-script 3 kit 重做 | 旧版依赖 qfluentwidgets, ok-script 3 下不可用; 合并时先移除, 后续提交改为替换 `config_form.config_editor` 与 `ConfigForm._mark_sub_config`: 分组行整行可点、右侧 chevron、每次打开收起, 嵌套分组逐级缩进 |
 | D-02 | 移除 `src/lw/daily_task_ext.py` 与 `tests/TestDailyStamina.py`、`TestDailyCoffee.py` | RU 删除旧 `DailyTask`, 体力与咖啡已是日常流程里的独立子任务 |
 | D-03 | 移除 `src/lw/furniture_ext.py`, 家具用 RU 版本 | RU 新版已做到同一房子只传送一次 |
 | D-04 | 移除 `src/tasks/DartTask.py`, 用 RU `onetime/DartTask` | S-04 |
