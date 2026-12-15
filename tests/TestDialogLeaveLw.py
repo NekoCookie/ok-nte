@@ -2,7 +2,6 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from src.lw import fountain_ext
 from src.lw.fountain_ext import FountainTaskExtMixin
 from src.lw.nte_task_ext import NTETaskExtMixin
 
@@ -85,28 +84,34 @@ MENU = [_text("虔诚许愿", 863), _text("硬币，喜欢，捞捞", 963), _tex
 
 
 class _OptionTask(FountainTaskExtMixin):
-    def __init__(self, texts, pink=None):
+    SIGN_MODE_COIN = "捞币"
+    FOUNTAIN_OPTION_BOX = (0.655, 0.570, 0.790, 0.715)
+
+    def __init__(self, texts, template=None):
         self.texts = texts
-        self.pink = pink
+        self.template = template
         self.box_of_screen = lambda *args: args
-        self.operate_click = mock.Mock()
-        self.click_sign_action = mock.Mock()
         self.log_info = mock.Mock()
+
+    def find_one(self, label, box=None):
+        return self.template
 
     def ocr(self, box=None, match=None):
         return [t for t in self.texts if match is None or match.search(t.name)]
 
-    def find_sign_in_btn(self):
-        return self.pink
-
 
 class TestSignOption(unittest.TestCase):
-    def test_option_found_by_text_wherever_the_highlight_is(self):
-        # Live 2026-12-14: row 1 never turned pink and the pink check waited 30s.
+    def test_ru_option_template_is_used_first(self):
+        task = _OptionTask(MENU, template="coin_template")
+
+        self.assertEqual(task.lw_find_sign_option("捞币"), "coin_template")
+
+    def test_option_found_by_text_when_the_template_misses(self):
+        # Live 2026-12-14: row 1 never turned pink and the old pink check waited 30s.
         task = _OptionTask(MENU)
 
-        self.assertEqual(task.lw_find_sign_option("签到")[0].name, "虔诚许愿")
-        self.assertEqual(task.lw_find_sign_option("捞币")[0].name, "硬币，喜欢，捞捞")
+        self.assertEqual(task.lw_find_sign_option("签到").name, "虔诚许愿")
+        self.assertEqual(task.lw_find_sign_option("捞币").name, "硬币，喜欢，捞捞")
 
     def test_text_outside_the_menu_is_ignored(self):
         # The world prompt shares the column; without 离开 the menu is not open yet.
@@ -114,32 +119,13 @@ class TestSignOption(unittest.TestCase):
 
         self.assertIsNone(task.lw_find_sign_option("签到"))
 
-    def test_falls_back_to_the_pink_highlight(self):
-        task = _OptionTask([], pink="pink")
-
-        self.assertEqual(task.lw_find_sign_option("捞币"), ("pink", False))
-
-    def test_text_option_is_clicked_directly(self):
-        task = _OptionTask(MENU)
-        option = task.lw_find_sign_option("捞币")
-
-        task.lw_click_sign_option(option, "捞币")
-        task.operate_click.assert_called_once()
-        task.click_sign_action.assert_not_called()  # no +0.07 coin offset on a text box
-
-    def test_pink_option_keeps_the_original_click(self):
-        task = _OptionTask([], pink="pink")
-
-        task.lw_click_sign_option(("pink", False), "捞币")
-        task.click_sign_action.assert_called_once_with("pink", "捞币")
-
 
 class _FountainTask(FountainTaskExtMixin):
     def __init__(self, frames):
         # frames: list of (menu_visible, in_world) per loop iteration
         self.frames = list(frames)
         self.current = self.frames[0]
-        self.lw_click_sign_option = mock.Mock()
+        self.operate_click = mock.Mock()
         self.check_skip = mock.Mock()
         self.log_info = mock.Mock()
 
@@ -161,27 +147,27 @@ class _FountainTask(FountainTaskExtMixin):
 class TestWishReclick(unittest.TestCase):
     def run_wait(self, task, time_out=20):
         # Each loop iteration sleeps 0.2s of fake time.
-        with mock.patch.object(fountain_ext.time, "time", lambda: task.now):
-            return task.lw_wait_wish_until_world("btn", "签到", time_out)
+        with mock.patch("src.utils.clock.now", lambda: task.now):
+            return task.lw_wait_wish_until_world("btn", time_out)
 
     def test_animation_then_world_needs_no_reclick(self):
         task = _FountainTask([(False, False)] * 5 + [(False, True)])
 
         self.assertTrue(self.run_wait(task))
-        task.lw_click_sign_option.assert_not_called()
+        task.operate_click.assert_not_called()
 
     def test_lost_click_is_retried_while_menu_stays(self):
         # Menu still up after the first click, wish animation after the re-click.
         task = _FountainTask([(True, False)] * 12 + [(False, False)] * 3 + [(False, True)])
 
         self.assertTrue(self.run_wait(task))
-        task.lw_click_sign_option.assert_called_once_with("btn", "签到")
+        task.operate_click.assert_called_once_with("btn", after_sleep=1)
 
     def test_gives_up_after_two_reclicks(self):
         task = _FountainTask([(True, False)])
 
         self.assertFalse(self.run_wait(task))
-        self.assertEqual(task.lw_click_sign_option.call_count, 2)
+        self.assertEqual(task.operate_click.call_count, 2)
 
 
 if __name__ == "__main__":

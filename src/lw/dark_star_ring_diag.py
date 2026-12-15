@@ -16,6 +16,7 @@ import time
 import cv2
 import numpy as np
 from ok import Logger
+from src.utils import clock
 
 logger = Logger.get_logger(__name__)
 
@@ -40,7 +41,7 @@ def save_strip(frame, label: str) -> str | None:
 
         prune_files(DIAG_DIR, keep=DIAG_KEEP_FILES)  # [lw] 跨启动累加, 只留最新一批
     _saved += 1
-    now = time.time()
+    now = time.time()  # wall clock: file name timestamp
     stamp = time.strftime("%H-%M-%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
     name = f"{_saved:03d}_{stamp}_{label}.png"
     strip = frame[int(frame.shape[0] * STRIP_TOP):]
@@ -61,11 +62,11 @@ class RingWaitDiag:
 
     def __init__(self, char):
         self.char = char
-        self.start = time.time()
+        self.start = clock.now()
         self.next_capture = self.start + START_AFTER
 
     def tick(self, ring_full: bool) -> None:
-        now = time.time()
+        now = clock.now()
         if now < self.next_capture:
             return
         self.next_capture = now + INTERVAL

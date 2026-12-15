@@ -57,9 +57,9 @@ def make_task():
 class TestRefreshCdReady(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock(now=1000.0)
-        self.p_time = mock.patch('src.combat.BaseCombatTask.time', self.clock)
+        self.p_time = mock.patch("src.utils.clock.now", self.clock.time)
         # note_skill_on_cd/note_skill_ready 等在 src/lw/combat_ext.py, 必须与 refresh_cd 用同一假钟
-        self.p_time_ext = mock.patch('src.lw.combat_ext.time', self.clock)
+        self.p_time_ext = mock.patch("src.utils.clock.now", self.clock.time)
         self.p_conv = mock.patch('src.combat.BaseCombatTask.convert_cd', lambda t: t.cd)
         self.p_time.start()
         self.p_time_ext.start()
@@ -180,7 +180,7 @@ class TestUltimateTimingDiag(unittest.TestCase):
         task.SKILL_CD_TRUTH_DIAG = True
         task.log_info = mock.MagicMock()
         task.freeze_durations = [(100.0, 4.5, 0.1)]
-        with mock.patch("src.lw.combat_ext.time", clock):
+        with mock.patch("src.utils.clock.now", clock.time):
             clock.advance(0.3)
             task.lw_note_ultimate_phase("Sakiri", "cutscene", 100.0)
             clock.advance(3.0)

@@ -53,7 +53,7 @@ def make_char():
 class TestUltimateCombatSettle(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock()
-        self.patcher = mock.patch("src.lw.combat_ext.time.time", self.clock.time)
+        self.patcher = mock.patch("src.utils.clock.now", self.clock.time)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
 

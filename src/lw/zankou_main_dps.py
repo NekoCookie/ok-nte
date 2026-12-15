@@ -1,8 +1,8 @@
 """[lw] Zankou main-DPS template backed by the current RU implementation."""
 
-import time
 from dataclasses import replace
 
+from src.char.BaseChar import _AvailableActionStatus
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim
 from src.lw.blackbird_sub_dps import (
@@ -23,6 +23,7 @@ from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_zankou_combat_axis,
 )
+from src.utils import clock
 
 
 class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
@@ -42,7 +43,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         self._coaxis_heavy_held = False
         # Awakening 2: joining a Scorch stores flame for the next ultimate (+150%).
         self.lw_stored_flame = False
-        self.lw_gold_skill_cast_at = -1.0  # time.time() of the last confirmed gold E
+        self.lw_gold_skill_cast_at = -1.0  # clock.now() of the last confirmed gold E
 
     def describe_role(self):
         profile = super().describe_role()
@@ -150,14 +151,14 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         through the normal cast settlement instead.
         """
 
-        if result.get("status") == "released" and result.get("clicked"):
+        if result.status is _AvailableActionStatus.RELEASED and result.sent:
             self.logger.warning(
                 "zankou ultimate consumed without an observed animation; treating as cast"
             )
-            result = dict(
+            result = replace(
                 result,
-                status="animation",
-                animation_start=result.get("action_time") or time.time(),
+                status=_AvailableActionStatus.ANIMATION,
+                animation_start=result.action_time or clock.now(),
             )
         return super()._finish_ultimate_action(result, send_click)
 
@@ -173,7 +174,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
                 return False
             self.sleep(min(self.AWAKENED_SECOND_ULTIMATE_POLL_INTERVAL, remaining))
 
-    def combat_plan(self, context):
+    def combat_plan(self):
+        # [lw] RU binds it for each planner cycle; None only in offline plan checks.
+        context = self._combat_context
         partner = coordinated_axis_partner(
             self,
             context,
@@ -181,7 +184,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         if partner is None:
             if self.lw_skills_disabled_for_test():
                 return self._combat_test_normal_attack_plan()
-            return super().combat_plan(context)
+            return super().combat_plan()
 
         # The first ultimate waits for Blackbird's Dark Star; the awakened second one
         # always follows the first.
@@ -237,7 +240,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
                     if self._wait_for_awakened_second_ultimate():
                         yield second_ultimate.repeat_for_entry()
                 elif self._round_lets_ultimate_go():
-                    self._ultimate_claim_paused_until = time.time() + self.ULTIMATE_CLAIM_PAUSE
+                    self._ultimate_claim_paused_until = clock.now() + self.ULTIMATE_CLAIM_PAUSE
             yield coaxis
 
         return self.plan(ultimate, coaxis, claims=claims, entry=entry)
@@ -264,7 +267,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         ring switch to Daffodill took the slot inside a running Dark Star)."""
 
         return (
-            time.time() >= getattr(self, "_ultimate_claim_paused_until", 0.0)
+            clock.now() >= getattr(self, "_ultimate_claim_paused_until", 0.0)
             and self._round_lets_ultimate_go()
             and bool(self.ultimate_available())
         )

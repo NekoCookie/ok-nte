@@ -1,16 +1,33 @@
 import ctypes
 import inspect
+from typing import Any
 
 import win32api
 import win32con
 import win32gui
 import win32process
 from ok import BaseTask, Logger, og
+from ok.core.config_schema import resolve_config_type
 
 logger = Logger.get_logger(__name__)
 
 
 class OgMixin(BaseTask):
+    # Any accommodates upstream BaseTask's inferred None return type in multiple inheritance.
+    def validate_config(self, key, value) -> Any:
+        type_spec = self.config_type.get(key)
+        if resolve_config_type(type_spec, self.default_config.get(key)) == "drop_down":
+            options = type_spec.get("options")
+            if isinstance(options, (list, tuple)) and value not in options:
+                return f"Invalid value for {key}: {value!r}. Expected one of {options!r}."
+        if isinstance(type_spec, dict) and isinstance(value, (int, float)):
+            minimum = type_spec.get("min")
+            maximum = type_spec.get("max")
+            if minimum is not None and value < minimum:
+                return f"Invalid value for {key}: {value!r}. Expected >= {minimum}."
+            if maximum is not None and value > maximum:
+                return f"Invalid value for {key}: {value!r}. Expected <= {maximum}."
+
     def sync_config(self, config=None):
         """同步保存配置, 并刷新对应的配置 UI。"""
         target_config = config if config is not None else self.config
@@ -96,6 +113,9 @@ class OgMixin(BaseTask):
         """
         强制将窗口带到最前端。
         """
+        if self.is_browser():
+            self.log_info("browser skip bring_to_front")
+            return True
         if not self.hwnd:
             self.log_warning("bring_to_front skipped: hwnd_window unavailable")
             return False

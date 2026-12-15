@@ -11,6 +11,7 @@ from unittest import mock
 
 from ok import TaskDisabledException
 
+from src.char.BaseChar import _AvailableActionResult
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.combat.planner import (
     ActionSlot, ActionTag, CombatPlanner, ExpectedEntry, FieldClaimLevel, FieldPreference,
@@ -40,6 +41,7 @@ from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _run_entry, _team
 from tests.TestCombatPlanner import FakeChar, FakeTask
 from tests.TestRequiemSkill import FakeClock, make_requiem
 from tests.TestRequiemZankouAxis import FakeCombatChar, make_combat_pair, make_config_task
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
 UNLOCK_LIMIT = blackbird_coaxis.DEFAULTS[blackbird_coaxis.SKILL_UNLOCK_LIMIT]
 KEYS = (Conf.CONF_COAXIS_REQUIEM_ENABLE, Conf.CONF_COAXIS_ZANKOU_ENABLE,
@@ -53,7 +55,7 @@ def configured_team(enabled=(True, True, True)):
     task.get_task_by_class = lambda _: SimpleNamespace(config=config)
     task.chars = [
         FakeChar(i, name, field_preference=FieldPreference.MAIN_DPS,
-                 priority_ready=lambda _: False)
+                 priority_ready=lambda: False)
         for i, name in enumerate(("requiem", "zankou", "blackbird"))
     ]
     for char, impl_id in zip(task.chars, IDS):
@@ -189,10 +191,10 @@ class TestCoaxisParticipants(unittest.TestCase):
             witch_axis_stage=blackbird_coaxis.STAGE_FIRST, in_ult=True,
         )
         zankou.task.chars.append(blackbird)
-        names = {action.name for action in zankou.combat_plan(context).actions}
+        names = {action.name for action in bind_plan(zankou, context).actions}
         self.assertIn("ZankouMainDps_coordinated_axis", names)
         self.assertNotIn("Requiem_coordinated_axis",
-                         {action.name for action in requiem.combat_plan(context).actions})
+                         {action.name for action in bind_plan(requiem, context).actions})
 
     def test_three_participants_are_served_by_normal_planner_tie_breaking(self):
         # Blackbird's overlap is a Witch-form rotation; outside it the other two keep theirs.
@@ -441,7 +443,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.put_on_field(sakiri)
                 _run_entry(sakiri)
                 self.assertTrue(team.blackbird.lw_can_switch_in())
-                self.assertTrue(team.blackbird.combat_plan(None).claims)
+                self.assertTrue(bind_plan(team.blackbird, None).claims)
                 team.put_on_field(team.blackbird)
                 with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
                     _run_entry(team.blackbird)
@@ -472,8 +474,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.blackbird.click_skill = lambda **_: casts.append("E") or True
                 planner = CombatPlanner(team.task)
                 planner.reset(team.task.chars)
-                planner.expect_entry_action(team.blackbird, ExpectedEntry(slot=slot))
-                planner.perform_entry_expected_action(team.blackbird)
+                planner.state.set_pending_entry_expectation(team.blackbird, ExpectedEntry(slot=slot))
+                planner.perform_entry_lead_action(team.blackbird)
                 planner.perform_current_char(team.blackbird)
                 self.assertEqual(casts, [])
                 self.assertFalse(team.blackbird.opening_turn_complete)
@@ -495,14 +497,14 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.blackbird.lw_on_element_reaction(requiem)
         planner = CombatPlanner(team.task)
         planner.reset(team.task.chars)
-        planner.expect_entry_action(requiem, ExpectedEntry(slot=ActionSlot.ULTIMATE))
-        planner.perform_entry_expected_action(requiem)
+        planner.state.set_pending_entry_expectation(requiem, ExpectedEntry(slot=ActionSlot.ULTIMATE))
+        planner.perform_entry_lead_action(requiem)
         planner.perform_current_char(requiem)
         requiem.click_ultimate.assert_not_called()
         team.sakiri.last_ultimate_time = _Clock.now
         team.blackbird.opening_turn_complete = True
-        planner.expect_entry_action(requiem, ExpectedEntry(slot=ActionSlot.ULTIMATE))
-        planner.perform_entry_expected_action(requiem)
+        planner.state.set_pending_entry_expectation(requiem, ExpectedEntry(slot=ActionSlot.ULTIMATE))
+        planner.perform_entry_lead_action(requiem)
         requiem.click_ultimate.assert_called_once()
 
     def test_first_blackbird_setup_state_survives_team_reload_and_resets_after_combat(self):
@@ -885,9 +887,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 char.lw_skill_icon_ratio = lambda: (
                     0.178 if 0.1 <= char.clock < 0.3 else unlock()
                 )
-                with mock.patch.object(
-                    blackbird_coaxis.time, "time", lambda: 1000.0 + char.clock
-                ):
+                with mock.patch("src.utils.clock.now", lambda: 1000.0 + char.clock):
                     self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
                 taps = [e[1] for e in char.events if e[0] == "tap"]
                 skill_at = [e[1] for e in char.events if e[0] == "gold_skill"]
@@ -1020,7 +1020,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 blackbird._click_during_ultimate_unfreeze = mock.Mock()
                 team.task.lw_add_freeze_duration = mock.Mock()
                 team.task.wait_until = lambda cond, post_action=None, time_out=0: cond()
-                with mock.patch("src.lw.blackbird_sub_dps.time.time", return_value=102.5):
+                with mock.patch("src.utils.clock.now", return_value=102.5):
                     duration = blackbird._wait_ultimate_unfreeze(100.0)
                 self.assertAlmostEqual(duration, 2.5)
                 team.task.lw_add_freeze_duration.assert_called_once_with(
@@ -1137,7 +1137,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
             mate.index = index
         context = mock.Mock()
         context.has_strict_route.return_value = False
-        plan = blackbird.combat_plan(context)
+        plan = bind_plan(blackbird, context)
         flow = plan.entry()
         try:
             action = flow.send(None)
@@ -1207,7 +1207,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIsNone(blackbird.a4_partner())
         self.assertTrue(round_allows_switch_in(team.requiem))
         self.assertNotIn(
-            FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
+            FieldClaimLevel.STRICT, [claim.level for claim in bind_plan(blackbird, None).claims]
         )
         self.assertTrue(dark_star_relay(zankou))
         perform_dark_star_relay(zankou)
@@ -1224,7 +1224,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.requiem.is_cycle_full = lambda: False
         self.assertIn(blackbird.dark_star_step(), (Step.OPEN, Step.OPEN_WAIT))
         self.assertTrue(blackbird.dark_star_ring_kept_for_zankou())
-        reasons = [claim.reason for claim in blackbird.combat_plan(None).claims]
+        reasons = [claim.reason for claim in bind_plan(blackbird, None).claims]
         self.assertIn("blackbird opens dark star for zankou", reasons)
 
     def test_only_zankou_may_take_over_right_after_the_q1_stint(self):
@@ -1268,16 +1268,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
         blackbird = team.blackbird
         team.put_on_field(team.requiem)
-        claims = blackbird.combat_plan(None).claims
+        claims = bind_plan(blackbird, None).claims
         self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.STRICT])
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # after E -> heavy
         self.assertNotIn(
-            FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
+            FieldClaimLevel.STRICT, [claim.level for claim in bind_plan(blackbird, None).claims]
         )
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
         team.put_on_field(blackbird)  # on field she claims nothing
         self.assertNotIn(
-            FieldClaimLevel.STRICT, [claim.level for claim in blackbird.combat_plan(None).claims]
+            FieldClaimLevel.STRICT, [claim.level for claim in bind_plan(blackbird, None).claims]
         )
 
     def test_q1_goes_out_inside_dark_star_after_a_ready_e(self):
@@ -1338,17 +1338,17 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.state["ult"] = True
         team.put_on_field(team.zankou)
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.WINDOW):
-            claims = blackbird.combat_plan(None).claims
+            claims = bind_plan(blackbird, None).claims
         self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.HIGH])
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
             # User rule: she never waits for Sakiri's Q to charge, but a ready one goes first.
             team.sakiri.ultimate_available = lambda: False
             self.assertIn(
-                FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
+                FieldClaimLevel.HIGH, [c.level for c in bind_plan(blackbird, None).claims]
             )
             team.sakiri.ultimate_available = lambda: True
             self.assertNotIn(
-                FieldClaimLevel.HIGH, [c.level for c in blackbird.combat_plan(None).claims]
+                FieldClaimLevel.HIGH, [c.level for c in bind_plan(blackbird, None).claims]
             )
 
     def test_a_sakiri_q_seen_ready_stays_ready_until_she_casts_it(self):
@@ -1361,7 +1361,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         sakiri.last_ultimate_time = -1.0
 
         def q1_claimed():
-            return FieldClaimLevel.HIGH in [c.level for c in blackbird.combat_plan(None).claims]
+            return FieldClaimLevel.HIGH in [c.level for c in bind_plan(blackbird, None).claims]
 
         with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
             sakiri.ultimate_available = lambda: True
@@ -1429,6 +1429,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
             char.last_perform, char.last_switch_time = 0, -1
         planner = CombatPlanner(team.task)
         planner.reset(team.task.chars)
+        team.task.combat_planner = planner
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
             planner.perform_current_char(blackbird)
             entry_casts = list(casts)
@@ -1500,7 +1501,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         context = mock.Mock()
         context.has_strict_route.return_value = False
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
-            plan = blackbird.combat_plan(context)
+            plan = bind_plan(blackbird, context)
             flow = plan.entry()
             action = flow.send(None)
             try:
@@ -1525,12 +1526,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # Live 2026-10-18 03:12: Q1 right after Q2 showed no effect and RU pressed it 2.3s.
         team, casts = self.witch_team(stage=None)
         blackbird = team.blackbird
-        result = {"clicked": True, "action_time": 100.0, "animation_start": 0}
+        result = _AvailableActionResult(sent=True, action_time=100.0)
         self.assertFalse(blackbird.lw_action_gives_up("ultimate", result, 100.5))
         self.assertTrue(blackbird.witch_q1_ready())
         self.assertTrue(blackbird.lw_action_gives_up("ultimate", result, 100.6))
         self.assertFalse(blackbird.witch_q1_ready())
-        self.assertFalse(blackbird.lw_action_gives_up("skill", dict(result), 101.0))
+        skill = _AvailableActionResult(sent=True, action_time=100.0)
+        self.assertFalse(blackbird.lw_action_gives_up("skill", skill, 101.0))
         # E is not held with Q1; Q1 comes back after the wait.
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
             _run_entry(blackbird)

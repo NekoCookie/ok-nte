@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 from src.char.Daffodill import Daffodill
-from src.combat.planner import ActionSlot, ActionTag
+from src.combat.planner import ActionSlot, ActionTag, FieldClaim
 from src.lw.blackbird_sub_dps import (
     dark_star_relay,
     perform_dark_star_relay,
@@ -67,7 +67,18 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         # Not a main DPS: no field-time fallback keeps her on field after her actions.
         return replace(super().describe_role(), max_field_time=0)
 
-    def combat_plan(self, context):
+    def lw_zankou_ultimate_claims(self):
+        """RU's Daffodill claim: come in when her Q is ready and Zankou is on the team."""
+
+        if not self.ultimate_available():
+            return []
+        from src.char.Zankou import Zankou
+
+        if self.get_teammate_by_class(Zankou)[0] is None:
+            return []
+        return [FieldClaim.high(reason="Daffodill ultimate ready with Zankou teammate")]
+
+    def combat_plan(self):
         def skills_allowed(_):
             return not self.lw_skills_disabled_for_test()
 
@@ -81,7 +92,7 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
             reason="daffodill relays the dark star round",
             priority_ready=lambda _: False,
         )
-        claims = self.set_claims()
+        claims = self.lw_zankou_ultimate_claims()
 
         def entry():
             self._arc_entry_start()

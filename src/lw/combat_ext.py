@@ -22,6 +22,7 @@ from src.lw.team_roster import (
 )
 from src.sound_trigger.SoundCombatContext import SoundCombatContext
 from src.utils import game_filters as gf
+from src.utils import clock
 
 if TYPE_CHECKING:
     from src.combat.BaseCombatTask import BaseCombatTask
@@ -131,7 +132,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         """Record LW diagnostic context without changing the RU freeze tuple contract."""
 
         if duration < 0:
-            duration = time.time() - start
+            duration = clock.now() - start
         self.add_freeze_duration(start, duration, freeze_time)
         if not (start > 0 and duration > freeze_time):
             return
@@ -141,7 +142,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             causes = {}
             self._lw_freeze_causes = causes
         causes[start] = cause
-        retention_start = time.time() - self.FREEZE_DURATION_RETENTION_SECONDS
+        retention_start = clock.now() - self.FREEZE_DURATION_RETENTION_SECONDS
         for recorded_start in tuple(causes):
             if recorded_start <= retention_start:
                 causes.pop(recorded_start, None)
@@ -197,9 +198,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
 
         timeout = char.ULTIMATE_COMBAT_SETTLE_TIMEOUT
         self.log_info("click_ultimate blocked by combat_detect_uncertain")
-        start = time.time()
+        start = clock.now()
         while self.combat_detect_uncertain:
-            if time.time() - start >= timeout:
+            if clock.now() - start >= timeout:
                 return self._lw_allow_ultimate_after_settle_timeout(char, timeout)
 
             self.next_frame()
@@ -247,10 +248,10 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         if not supports:
             return
 
-        deadline = time.time() + self.COMBAT_START_RESOURCE_SETTLE_TIMEOUT
+        deadline = clock.now() + self.COMBAT_START_RESOURCE_SETTLE_TIMEOUT
         previous = None
         stable_frames = 0
-        while time.time() < deadline:
+        while clock.now() < deadline:
             states = tuple(char.combat_start_resource_observation() for char in supports)
             if all(state is not None for state in states):
                 stable_frames = stable_frames + 1 if states == previous else 1
@@ -333,7 +334,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
     def lw_restart_dialog_seen(self) -> bool:
         if not self._in_combat or self._restart_dialog_checking:
             return False
-        now = time.time()
+        now = clock.now()
         if now - self._last_restart_dialog_check < self.RESTART_DIALOG_CHECK_INTERVAL:
             return False
         self._last_restart_dialog_check = now
@@ -602,7 +603,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         cd_truth_diag = self.SKILL_CD_DIAG or self.SKILL_CD_TRUTH_DIAG
         if cd_truth_diag and getattr(self, "_last_refresh_index", None) != index:
             self._capture_switch_in_estimate(index, cds)
-        now = time.time()
+        now = clock.now()
         cds["time"] = now  # 兼容旧字段; 实际推算用每个 box 独立的 <box>_time
         texts = self.ocr(
             0.8594, 0.8847, 0.9578, 0.9139, frame_processor=gf.isolate_text_to_black, match=cd_regex
@@ -773,7 +774,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             cds = {}
             self.cds[char_index] = cds
         cds["skill"] = cd if cd is not None else self.UNKNOWN_CD_SECONDS
-        cds["skill_time"] = time.time()
+        cds["skill_time"] = clock.now()
         cds["skill_cast_at"] = cds["skill_time"]  # grace 标记: 刚放完, refresh 不许把它冲成就绪
         # 重置"连续没数字"去抖计时: 放招前技能就绪时 since 已累计了几秒且只在读到数字时才清,
         # 若不清, 放招后第一帧没数字(OCR约1s滞后)就会 now-since>>grace 立刻触发 → 把刚锚的CD
@@ -789,7 +790,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             cds = {}
             self.cds[char_index] = cds
         cds["skill"] = 0
-        cds["skill_time"] = time.time()
+        cds["skill_time"] = clock.now()
         cds.pop("skill_cast_at", None)
 
     def skill_ocr_raw(self, char_index=None):
@@ -816,7 +817,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         if timing is None or timing.get("press") != start:
             timing = {"press": start}
             self._lw_ult_timing = timing
-        timing.setdefault(phase, time.time())
+        timing.setdefault(phase, clock.now())
         if phase != "unfrozen":
             return
         self._lw_ult_timing = None
@@ -854,7 +855,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                 if box in cds and (box + "_time") in cds:
                     elapsed = self.time_elapsed_accounting_for_freeze(cds[box + "_time"])
                     est[box] = cds[box] - elapsed
-            self._switch_in_pending = {"index": index, "est": est, "at": time.time()} if est else None
+            self._switch_in_pending = {"index": index, "est": est, "at": clock.now()} if est else None
         except Exception as e:
             self.log_debug(f"capture switch-in est failed: {e}")
             self._switch_in_pending = None
@@ -914,7 +915,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                 return
             cur = self.get_current_char()
             idx = cur.index
-            now = time.time()
+            now = clock.now()
             times = getattr(self, "_box_dbg_times", None)
             if times is None:
                 times = {}
@@ -940,7 +941,8 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             self._box_dbg_n = n + 1
             ocr_tag = f"cd{ocr_cd}" if ocr_cd is not None else "cdNONE"
             # 时间戳(对得上日志的 cd-truth/freeze 记录) + 切上场前的缓存锚CD(一眼看 OCR vs 锚点)。
-            ts = time.strftime("%H-%M-%S", time.localtime(now)) + f"-{int((now % 1) * 1000):03d}"
+            wall = time.time()  # wall clock: file name timestamp
+            ts = time.strftime("%H-%M-%S", time.localtime(wall)) + f"-{int((wall % 1) * 1000):03d}"
             prev = self.cds.get(idx, {}).get(box)
             anchor_tag = f"a{prev:.1f}" if isinstance(prev, (int, float)) else "aNA"
             d = os.path.join("logs", "box_debug")
@@ -963,7 +965,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
           剩余CD = 锚点CD - (墙钟流逝 - 冻结扣除)
         """
         try:
-            now = time.time()
+            now = clock.now()
             log_times = getattr(self, "_cd_estimate_log_times", None)
             if log_times is None:
                 log_times = {}
@@ -1079,9 +1081,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         2026-10-19)."""
 
         if send_switch_attack and _returns_to_blackbird_string(current_char, switch_to):
-            tick = time.time()
+            tick = clock.now()
             self.click(action_name="switch_landed_click")
-            self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (time.time() - tick)))
+            self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (clock.now() - tick)))
             self.click(action_name="switch_landed_click")
 
     def lw_refresh_dead_from_portraits(self) -> None:
@@ -1229,7 +1231,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         ):
             return False
 
-        now = time.time()
+        now = clock.now()
         if not force and now - self._last_team_change_check < self.TEAM_CHANGE_CHECK_INTERVAL:
             return False
         self._last_team_change_check = now
@@ -1287,7 +1289,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         return False
 
     def check_team_signature_changed_during_combat(self, now=None):
-        now = now or time.time()
+        now = now or clock.now()
         monitor = self._roster_monitor()
         check_interval = (
             self.TEAM_SIGNATURE_CANDIDATE_CHECK_INTERVAL
@@ -1443,36 +1445,39 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             self.combat_session.use_ultimate = self.config.get(self.CONF_USE_ULT, True)
             # Opening actions can lose combat too; their session must be cleaned up.
             ret = True
-            self.begin_combat_session()
-            watch = self.LW_TEAM_RELOAD_DURING_COMBAT
-            with self.team_reload_watch() if watch else nullcontext():
-                while self.in_combat():
-                    try:
-                        if watch and not self._reload_if_team_size_changed():
-                            time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
-                            continue
-                        if abort_reason := self.lw_combat_abort_reason():
-                            self.log_info(f"战斗中止: {abort_reason}")
-                            break
-                        current_char = self.get_current_char()
-                        if current_char is None:
-                            self.log_info("current char missing during combat, reload chars")
-                            if not self._reload_combat_team():
+            retarget_turn = self.config.get(getattr(self, "CONF_RETARGET_TURN", ""), False)
+            # RU 脱战旋转索敌包住整场; 开局动作仍在队伍热重载监视之外执行.
+            with self.retarget_turn_policy(enable=retarget_turn):
+                self.begin_combat_session()
+                watch = self.LW_TEAM_RELOAD_DURING_COMBAT
+                with self.team_reload_watch() if watch else nullcontext():
+                    while self.in_combat():
+                        try:
+                            if watch and not self._reload_if_team_size_changed():
+                                time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
+                                continue
+                            if abort_reason := self.lw_combat_abort_reason():
+                                self.log_info(f"战斗中止: {abort_reason}")
+                                break
+                            current_char = self.get_current_char()
+                            if current_char is None:
+                                self.log_info("current char missing during combat, reload chars")
+                                if not self._reload_combat_team():
+                                    time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
+                                continue
+                            current_char.perform()
+                        except TeamReloadRequested as e:
+                            logger.info(
+                                "auto_combat_task_team_changed "
+                                f"{int(clock.now() - self.combat_session.combat_start)} {e}"
+                            )
+                            if not self._reload_combat_team(e.change):
                                 time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
                             continue
-                        current_char.perform()
-                    except TeamReloadRequested as e:
-                        logger.info(
-                            "auto_combat_task_team_changed "
-                            f"{int(time.time() - self.combat_session.combat_start)} {e}"
-                        )
-                        if not self._reload_combat_team(e.change):
-                            time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
-                        continue
         except NotInCombatException as e:
             logger.info(
                 "auto_combat_task_out_of_combat "
-                f"{int(time.time() - self.combat_session.combat_start)} {e}"
+                f"{int(clock.now() - self.combat_session.combat_start)} {e}"
             )
         finally:
             if ret:
@@ -1488,7 +1493,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
             self.switch_to_combat_start_char()
             return True
 
-        if self.load_chars(force_full_scan=True):
+        if self.lw_reload_chars_full_scan():
             self._in_combat = True
             # [lw] Team reload resumes the existing combat session. One-shot opening
             # actions, such as Zankou yellow E, must not run a second time.
@@ -1530,7 +1535,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         return self._commit_loaded_chars(list(observed_chars), snapshot.current_index)
 
     def _reload_if_team_size_changed(self) -> bool:
-        now = time.time()
+        now = clock.now()
         recheck_interval = (
             self.TEAM_SIGNATURE_CANDIDATE_CHECK_INTERVAL
             if self._roster_monitor().has_signature_candidate
@@ -1726,6 +1731,14 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                 f"{count} -> {expanded_count}"
             )
         return expanded_count
+
+    def lw_reload_chars_full_scan(self) -> bool:
+        """RU ``load_chars`` (with its external-error reporting) forced to a full scan."""
+        self._lw_force_full_scan = True
+        try:
+            return self.load_chars()
+        finally:
+            self._lw_force_full_scan = False
 
     def lw_load_chars(self, preserve_on_weak=True, force_full_scan=False) -> bool:
         """load_chars 的唯一实现：快照重试 + unknown 防抖重试/保留旧队伍。"""

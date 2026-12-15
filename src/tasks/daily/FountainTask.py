@@ -5,28 +5,27 @@ from ok import TaskDisabledException
 
 from src.Labels import Labels
 from src.lw.fountain_ext import FountainTaskExtMixin  # [lw]
-from src.tasks.BaseNTETask import BaseNTETask, interac_pink_color
+from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.trigger.SkipDialogTask import SkipDialogTask
-from src.utils import image_utils as iu
 
 
-class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] FountainTaskExtMixin
+class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
     CONF_SIGN_MODE = "签到方式"
     SIGN_MODE_SIGN = "签到"
     SIGN_MODE_COIN = "捞币"
     DOMAIN_ENTRY_POS = (0.668, 0.150)
     DOMAIN_CONFIRM_POS = (0.917, 0.335)
-    PHONE_BOOTH_BOX = (0.300, 0.420, 0.400, 0.545)
+    PHONE_BOOTH_BOX = (0.348, 0.426, 0.437, 0.574)
     ICECAR_LIGHT_BOX = (0.650, 0.350, 0.885, 0.600)
     FOUNTAIN_SIGN_COUNT_BOX = (0.695, 0.492, 0.771, 0.650)
-    FOUNTAIN_SIGN_BTN_BOX = (0.655, 0.570, 0.790, 0.645)
+    FOUNTAIN_OPTION_BOX = (0.655, 0.570, 0.790, 0.715)
     BOOKSHOP_ICON_TIMEOUT = 15
     INTERAC_TIMEOUT = 30
     SIGN_SKIP_TIMEOUT = 20
     TASK_TIMEOUT = 180
     TASK_RETRY_COUNT = 1
-    FOUNTAIN_SIGN_COUNT_RE = re.compile(r"(\d+)/(\d+)")
+    FOUNTAIN_SIGN_COUNT_RE = re.compile(r"(?<!\d)(\d++)/(\d++)")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -54,10 +53,13 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
             raise
 
     def do_run(self) -> bool:
+        # try init ocr
+        self.ocr(box=self.pos.screen.center.to_box())
+
         sign_mode = self.config.get(self.CONF_SIGN_MODE, self.SIGN_MODE_SIGN)
         last_error = None
         for attempt in range(1, self.TASK_RETRY_COUNT + 2):
-            self._fountain_task_start = time.time()
+            self._fountain_task_start = self.clock.now()
             self.log_info(f"attempt {attempt}/{self.TASK_RETRY_COUNT + 1}")
             try:
                 if self.run_fountain_flow(sign_mode):
@@ -89,7 +91,7 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
 
     def check_fountain_task_timeout(self):
         start = getattr(self, "_fountain_task_start", None)
-        if start is not None and time.time() - start >= self.TASK_TIMEOUT:
+        if start is not None and self.clock.now() - start >= self.TASK_TIMEOUT:
             raise TimeoutError(f"timed out after {self.TASK_TIMEOUT}s")
 
     def release_fountain_move_keys(self):
@@ -99,13 +101,14 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
 
     def transport_to_fountain_teleport(self):
         self.ensure_main(time_out=30)
-        self.open_f1_domain_page()
+        self.open_f1_domain()
         self.operate_click(*self.DOMAIN_ENTRY_POS, after_sleep=1)
-        self.lw_click_f1_travel(*self.DOMAIN_CONFIRM_POS)  # [lw] 点"前往"没打开地图时重点
+        self.operate_click(*self.DOMAIN_CONFIRM_POS, after_sleep=2)
+        self.click_traval_button()
         self.wait_in_team(time_out=300, settle_time=0.25)
         self.sleep(0.5)
         box = self.box_of_screen(*self.PHONE_BOOTH_BOX, name="fountain_phone_booth")
-        self.click_map_teleport(box)
+        self.click_map_teleport(box, zoom="low")
         self.wait_in_team(time_out=300, settle_time=0.25)
         self.sleep(1)
 
@@ -194,7 +197,6 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
 
         try:
             self.send_key_down("w", after_sleep=0.2)
-            self.send_key("lshift", after_sleep=0.2)
             self.wait_until(
                 find_sign,
                 time_out=self.INTERAC_TIMEOUT,
@@ -235,11 +237,13 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
             return False
 
         def merged_action(click):
-            self.send_key_down("lalt")
-            time.sleep(0.1)
-            self.click(click, move=True)
-            time.sleep(0.1)
-            self.send_key_up("lalt")
+            try:
+                self.send_key_down("lalt")
+                time.sleep(0.1)
+                self.click(click, move=True)
+                time.sleep(0.1)
+            finally:
+                self.send_key_up("lalt")
 
         def pre_action():
             if box := self.read_fountain_sign_count()[1]:
@@ -247,11 +251,12 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
                     lambda: self.operate(lambda: merged_action(box), block=True), interval=2
                 )
 
-        # [lw] 原为 wait_until(find_sign_in_btn) + click_sign_action: 按文字认选项, 不靠鼠标悬停高亮
-        sign_btn = self.lw_wait_sign_option(sign_mode, pre_action, self.INTERAC_TIMEOUT)
-        self.lw_click_sign_option(sign_btn, sign_mode)
+        # [lw] 原为 wait_feature: 模板认不到时再按选项文字认
+        target = self.lw_wait_sign_option(sign_mode, pre_action, self.INTERAC_TIMEOUT)
+        self.log_info("识别确定点击选项")
+        self.operate_click(target, after_sleep=1)
         # [lw] 原为 wait_skip_dialog_until_world: 点击丢失时补点许愿
-        if not self.lw_wait_wish_until_world(sign_btn, sign_mode, self.SIGN_SKIP_TIMEOUT):
+        if not self.lw_wait_wish_until_world(target, self.SIGN_SKIP_TIMEOUT):
             self.log_warning("对话异常，无法返回大世界")
             return False
         signed_count, _ = self.read_fountain_sign_count()
@@ -262,28 +267,6 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
 
         self.log_warning(f"喷泉签到失败, 当前可签到次数={signed_count}")
         return False
-
-    def find_sign_in_btn(self):
-        box = self.box_of_screen(*self.FOUNTAIN_SIGN_BTN_BOX, name="fountain_sign_btn_area")
-        regions = iu.find_color_enriched_regions(
-            interac_pink_color,
-            box,
-            self.frame,
-            min_area=0.03,
-        )
-        if not regions:
-            return None
-        return max(regions, key=lambda region: region.width * region.height)
-
-    def click_sign_action(self, sign_btn, sign_mode):
-        self.log_info("识别确定点击选项")
-        target = sign_btn
-        if sign_mode == self.SIGN_MODE_COIN:
-            target = sign_btn.copy(
-                y_offset=self.height_of_screen(0.07),
-                name="fountain_sign_coin_target",
-            )
-        self.operate_click(target, after_sleep=1)
 
     def find_skip(self):
         return SkipDialogTask.find_skip(self)
@@ -309,12 +292,17 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw] F
         )
 
     def read_fountain_sign_count(self):
-        results = self.wait_ocr(
-            *self.FOUNTAIN_SIGN_COUNT_BOX,
-            match=self.FOUNTAIN_SIGN_COUNT_RE,
-            time_out=3,
-            raise_if_not_found=False,
-        )
+        timer = self.clock.timer(timeout=10)
+        while not timer.expired():
+            if results := self.wait_ocr(
+                *self.FOUNTAIN_SIGN_COUNT_BOX,
+                match=self.FOUNTAIN_SIGN_COUNT_RE,
+                time_out=2,
+                raise_if_not_found=False,
+            ):
+                break
+            else:
+                self.send_key("a")
         if not results:
             self.log_warning("fountain sign OCR raw results: []")
             return -1, None

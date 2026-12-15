@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.combat.BaseCombatTask import BaseCombatTask
+from src.combat.BaseCombatTask import BaseCombatTask, SleepCheckSkip
 from src.combat.planner import ActionSlot
 from src.char.BaseChar import BaseChar
 from src.lw.combat_templates import BuffSupport
@@ -39,7 +39,7 @@ def make_support(states):
 class TestCombatStartResourceSettle(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock()
-        self.time_patcher = mock.patch("src.lw.combat_ext.time.time", self.clock.time)
+        self.time_patcher = mock.patch("src.utils.clock.now", self.clock.time)
         self.time_patcher.start()
         self.addCleanup(self.time_patcher.stop)
 
@@ -134,7 +134,7 @@ class TestCombatStartDispatch(unittest.TestCase):
             lambda _: timeline.append(("action", None))
         )
 
-        with mock.patch("src.char.BaseChar.time.time", side_effect=[100.0, 101.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[100.0, 101.0]):
             BaseChar.perform(char)
 
         char.task.combat_planner.perform_entry_lead_action.assert_called_once_with(char)
@@ -187,6 +187,7 @@ class TestCombatStartDispatch(unittest.TestCase):
             expected_entry=None,
             reason="target skill ready",
             strict=False,
+            skip_switch_waits=False,
         )
         task.combat_planner = mock.MagicMock()
         task.combat_planner.decide_switch.return_value = decision
@@ -194,7 +195,8 @@ class TestCombatStartDispatch(unittest.TestCase):
 
         task.switch_next_char(current)
 
-        task.combat_planner.expect_entry_action.assert_called_once_with(target, None)
+        # RU applies decision.expected_entry when the switch completes.
+        self.assertIs(task._switch_to_char.call_args.args[0], decision)
         self.assertNotIn("send_switch_attack", task._switch_to_char.call_args.kwargs)
         self.assertTrue(task._switch_to_char.call_args.kwargs["retry_intro"])
 
@@ -214,6 +216,7 @@ class TestCombatStartDispatch(unittest.TestCase):
             reason="strict route to zankou",
             scoring_action_slot=ActionSlot.ULTIMATE,
             strict=False,
+            skip_switch_waits=True,  # RU marks strict-route steps this way
         )
         task.combat_planner = mock.MagicMock()
         task.combat_planner.decide_switch.return_value = decision
@@ -222,14 +225,16 @@ class TestCombatStartDispatch(unittest.TestCase):
         task.switch_next_char(current)
 
         task._wait_switch_in_guard.assert_not_called()
-        task.combat_planner.expect_entry_action.assert_called_once_with(target, expected_entry)
         task._switch_to_char.assert_called_once()
-        self.assertIs(task._switch_to_char.call_args.args[0], target)
-        self.assertFalse(task._switch_to_char.call_args.kwargs["retry_intro"])
+        # The late-intro replan asks the planner again; a strict route keeps its
+        # target there (planner core), so the switch itself only carries the decision.
+        self.assertIs(task._switch_to_char.call_args.args[0], decision)
+        self.assertIs(decision.expected_entry, expected_entry)
 
     def test_completed_lw_opening_skips_the_initial_attack(self):
         task = BaseCombatTask.__new__(BaseCombatTask)
         task.combat_session = None
+        task.sleep_check_skip = SleepCheckSkip()
         current = mock.MagicMock()
         task.get_current_char = mock.MagicMock(return_value=current)
         task.lw_prepare_combat_start = mock.MagicMock(return_value=True)
@@ -246,6 +251,7 @@ class TestCombatStartDispatch(unittest.TestCase):
     def test_regular_start_keeps_the_initial_attack_after_lw_opening_declines(self):
         task = BaseCombatTask.__new__(BaseCombatTask)
         task.combat_session = None
+        task.sleep_check_skip = SleepCheckSkip()
         current = mock.MagicMock()
         task.get_current_char = mock.MagicMock(return_value=current)
         task.lw_prepare_combat_start = mock.MagicMock(return_value=False)
@@ -274,6 +280,7 @@ class TestCombatStartDispatch(unittest.TestCase):
             calls.append("decide") or decision
         )
         task.combat_session = None
+        task.sleep_check_skip = SleepCheckSkip()
         task.click = mock.MagicMock()
 
         with mock.patch(

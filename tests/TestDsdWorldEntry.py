@@ -1,5 +1,4 @@
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 import cv2
@@ -8,7 +7,7 @@ from ok import Box
 
 from src.lw import dsd_world_entry
 from src.lw.dsd_world_entry import DSDWorldEntryMixin
-from src.tasks.AnomalyHunter import AnomalyHunter
+from src.tasks.onetime.AnomalyHunter import AnomalyHunter
 
 START = Box(2040, 1160, 330, 90, name="进入沃伦大陆")
 
@@ -23,9 +22,7 @@ class _EntryTask(DSDWorldEntryMixin):
         self.in_team = True
         self.calls = []
         self.hunter = mock.Mock()
-        self.hunter.get_target_idx = AnomalyHunter.get_target_idx.__get__(self.hunter)
         self.hunter.normalize_target = lambda target: target
-        self.hunter.HUNTER_TARGETS = AnomalyHunter.HUNTER_TARGETS
 
     # --- recorded actions ---
     def ensure_main(self):
@@ -102,7 +99,7 @@ class TestEnterDsdFromWorld(unittest.TestCase):
 
         self.assertTrue(task.lw_enter_dsd_from_world())
         task.hunter.travel_to_hunter_target.assert_called_once_with(
-            AnomalyHunter.HUNTER_TARGETS.index(AnomalyHunter.TARGET_BLACK_BOOK)
+            AnomalyHunter.LEGACY_TARGET_MAP["黑之书"]
         )
         flow = [c for c in task.calls if c not in ("ensure_main", "open_map")]
         self.assertEqual(

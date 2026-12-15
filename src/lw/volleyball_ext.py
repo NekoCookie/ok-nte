@@ -14,7 +14,7 @@ from src.lw.volleyball_spike_result import lw_start_spike_result, lw_watch_spike
 from src.lw.volleyball_timing_test import lw_spike_trial
 
 if TYPE_CHECKING:
-    from src.tasks.VolleyballTask import VolleyballTask
+    from src.tasks.onetime.VolleyballTask import VolleyballTask
 
     _TaskProxy = VolleyballTask
 else:

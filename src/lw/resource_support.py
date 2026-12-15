@@ -1,9 +1,9 @@
 """[lw] 增益辅助与治疗共享的资源识别和 planner 执行能力。"""
 
-import time
 
 from src.combat.planner import ActionSlot, ActionTag
 from src.combat.planner import Role as PlannerRole
+from src.utils import clock
 
 
 class ResourceSupportMixin:
@@ -74,7 +74,7 @@ class ResourceSupportMixin:
         return False
 
     def recently_used_resource(self):
-        return time.time() - self.last_resource_use < self.RESOURCE_RECHECK_AFTER_USE_INTERVAL
+        return clock.now() - self.last_resource_use < self.RESOURCE_RECHECK_AFTER_USE_INTERVAL
 
     def needs_resource_probe(self):
         if self.lw_skills_disabled_for_test():
@@ -87,10 +87,10 @@ class ResourceSupportMixin:
             # 本场已有技能 CD 记录: 交给下场推算, 就绪时走"技能就绪"诉求, 不再周期盲探。
             return False
         # 本场还没见过该技能(开局无记录): 上场看一眼, 就绪当场放, 否则锚定真实 CD。
-        return time.time() - self.last_resource_probe >= self.RESOURCE_PROBE_INTERVAL
+        return clock.now() - self.last_resource_probe >= self.RESOURCE_PROBE_INTERVAL
 
     def update_resource_after_perform(self, used_ultimate, used_skill):
-        now = time.time()
+        now = clock.now()
         self.last_resource_probe = now
 
         if used_ultimate or not self.ultimate_available():
@@ -120,7 +120,7 @@ class ResourceSupportMixin:
         skill_cd = task.get_cd("skill", self.index)
         if skill_cd > self.SKILL_ABOUT_READY_WAIT:
             return
-        now = time.time()
+        now = clock.now()
         if now - getattr(self, "_lw_resource_diag_at", 0.0) < self.RESOURCE_DIAG_INTERVAL:
             return
         self._lw_resource_diag_at = now
@@ -147,10 +147,10 @@ class ResourceSupportMixin:
         cd = self.task.get_cd("skill", self.index)
         if not (0 < cd <= self.SKILL_ABOUT_READY_WAIT):
             return False
-        enter_at = time.time()
+        enter_at = clock.now()
         self.task.diag_cast(self.index, enter_at, f"辅助技能差{cd:.1f}s就绪, 留场等待")
         deadline = enter_at + cd + 0.4
-        while time.time() < deadline:
+        while clock.now() < deadline:
             if self.skill_available():
                 if self.click_skill(down_time=self.SKILL_DOWN_TIME):
                     self.logger.info(f"{type(self).__name__} 技能差{cd:.1f}s就绪, 等放完再走")
@@ -186,13 +186,13 @@ class ResourceSupportMixin:
 
         return None
 
-    def combat_plan(self, context):
+    def combat_plan(self):
         """资源型角色共用的大招→技能→资源缓存更新执行骨架。"""
 
         if self.lw_skills_disabled_for_test():
             return self.plan()
         if not self.team_has_main_dps():
-            return super().combat_plan(context)
+            return super().combat_plan()
 
         needs_probe = self.needs_resource_probe()
         ultimate = self.planner_action(

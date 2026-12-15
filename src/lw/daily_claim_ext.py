@@ -28,6 +28,12 @@ class DailyClaimExtMixin:
     def lw_begin_claims(self):
         self.failure_details = []
 
+    def lw_report_claim_failures(self):
+        """Give the RU daily report the failed sub-items and their reasons."""
+
+        if self.failure_details:
+            self.set_daily_failure_reason("; ".join(self.failure_details))
+
     def lw_run_claim_item(self, name: str, claim) -> bool:
         """Run one sub-item; a failure is recorded and never stops later sub-items."""
         self._lw_claim_reason = None

@@ -1,9 +1,9 @@
 from ok import TaskDisabledException
-from qfluentwidgets import FluentIcon
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.lw.abyss_ext import AbyssAbort, AbyssTaskMixin  # [lw]
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
 
 
 class AbyssTask(AbyssTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
@@ -13,7 +13,7 @@ class AbyssTask(AbyssTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
         super().__init__(*args, **kwargs)
         self.name = "自动深渊"
         self.description = "轨外之境: 从首个未满星站点开始自动挑战, 通关后找乘务员去下一站"
-        self.icon = FluentIcon.FLAG
+        self.icon = task_icon("ghost_train")
         self.configure_abyss()
 
     def run(self):

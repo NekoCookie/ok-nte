@@ -2,10 +2,10 @@
 # 通过 class CharUIMixin(CharUIExtMixin, BaseTask) 接线(src/tasks/mixin/CharUIMixin.py), self 即任务实例。
 # 注: 原 lw_stable_current_char"稳定判定放宽"已随上游更换当前角色检测算法
 # (current_char_detector 的 active_marker + sticky tracker)退役, 上游 sticky 粘滞机制覆盖了同一需求。
-import time
 from typing import TYPE_CHECKING
 
 import cv2
+from src.utils import clock
 
 if TYPE_CHECKING:
     from ok import Box
@@ -107,7 +107,7 @@ class CharUIExtMixin(_TaskProxy):
             if log_times is None:
                 log_times = {}
                 self._ult_diamond_log_times = log_times
-            now = time.time()
+            now = clock.now()
             if now - log_times.get(index, 0) > 1.0:
                 log_times[index] = now
                 self.log_info(f"ult diamond char{index + 1} lap={lap_var:.0f} -> {result}")

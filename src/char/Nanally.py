@@ -1,9 +1,5 @@
-import time
-
 from src.char.BaseChar import BaseChar
 from src.combat.planner import (
-    ActionIntent,
-    CombatContext,
     Planner,
     RoleProfile,
 )
@@ -20,38 +16,34 @@ class Nanally(NanallyExtMixin, BaseChar):  # [lw]
     def describe_role(self):
         return RoleProfile(
             role=Planner.Role.MAIN_DPS,
-            field_preference=Planner.FieldPreference.MAIN_DPS,
             max_field_time=1.5,
         )
 
-    def combat_plan(self, context):
-        skill = self.click_skill_action()
-        ultimate = self.click_ultimate_action()
+    def combat_plan(self):
+        plan = self.plan()
+        self.register_skill(plan)
+        self.register_ultimate(plan)
+        plan.entry = self.perform_entry
+        return plan
 
-        def entry():
-            yield skill
-            ult_was_available = self.ultimate_available()  # [lw]
-            ultimate_result = yield ultimate
-            if self.lw_ultimate_action_landed(ultimate_result, ult_was_available):  # [lw]
-                self.perform_in_ult(context, skill)
+    def perform_entry(self):
+        self.click_skill()
+        ult_was_available = self.ultimate_available()  # [lw]
+        ultimate_result = self.click_ultimate()
+        if self.lw_ultimate_action_landed(ultimate_result, ult_was_available):  # [lw]
+            self.perform_in_ult()
 
-        return self.plan(
-            skill,
-            ultimate,
-            entry=entry,
-        )
-
-    def perform_in_ult(self, context: CombatContext, skill: ActionIntent):
-        start = time.time()
+    def perform_in_ult(self):
+        start = self.clock.now()
         skill_used = False
-        while (elapsed := time.time() - start) < 6:
-            if not self.lw_should_continue_ultimate_field(elapsed):  # [lw]
+        while (elapsed := self.clock.now() - start) < 6:
+            if not self.lw_should_continue_ultimate_field(elapsed):  # [lw] 站满 RU 6 秒大招窗口
                 break
-            if not skill_used and context.is_action_allowed(self, skill):
+            if not skill_used:
                 skill_used = self.click_skill()
             self.normal_attack()
             self.sleep(0.2)
         return skill_used
-    
+
     def on_combat_end(self, chars):
         self.switch_other_char()

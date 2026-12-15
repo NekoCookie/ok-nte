@@ -16,6 +16,7 @@ import numpy as np
 from ok import Logger
 
 from src.lw.sound_capture_ext import AudioCaptureExtMixin  # [lw]
+from src.utils import clock
 
 logger = Logger.get_logger(__name__)
 
@@ -54,8 +55,8 @@ class AudioCaptureSource(AudioCaptureExtMixin, ABC):  # [lw]
         )
         self._thread.start()
 
-        deadline = time.time() + ready_timeout
-        while time.time() < deadline:
+        timer = clock.timer(timeout=ready_timeout)
+        while not timer.expired():
             if self._ready.is_set():
                 return True
             if self._failed.is_set():

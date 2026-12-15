@@ -41,6 +41,18 @@ class DailyRoutineAccountResult:
 
 # Task messages that explain a failed child run, most specific first.
 _FAILURE_MESSAGE_KEYS = (("Error", ""), ("Warning", ""), ("Log", "最后日志: "))
+_STATUS_KEYS = ("success", "failed", "skipped")
+
+
+def status_lists(task_status) -> dict[str, list[str]]:
+    """RU ``task_status`` (task id -> status) as the per-status id lists LW progress stores."""
+
+    lists = {key: [] for key in _STATUS_KEYS}
+    for task_id, status in (task_status or {}).items():
+        key = str(getattr(status, "value", status))
+        if key in lists:
+            lists[key].append(task_id)
+    return lists
 
 
 class DailyRoutineExtMixin:
@@ -72,12 +84,12 @@ class DailyRoutineExtMixin:
         self._recorded_status_id = None
         self._progress_round = 0
 
-    def lw_begin_routine_progress(self, selected):
+    def lw_begin_routine_progress(self, task_ids):
         """Start this pass's "进度" row; an account switch or retry starts another pass."""
 
         self._lw_begin_pass()
         self._progress_round = getattr(self, "_progress_round", 0) + 1
-        self._progress_task_ids = tuple(item["id"] for item in selected)
+        self._progress_task_ids = tuple(task_ids)
         self.info_set("进度", self._progress_text(0))
 
     def lw_show_routine_progress(self, task_id):
@@ -102,8 +114,8 @@ class DailyRoutineExtMixin:
         return f"{prefix}{position}/{total}"
 
     def lw_take_retry_plan(self):
-        retry_plan = self._retry_plan
-        return_account = self._retry_return_account
+        retry_plan = getattr(self, "_retry_plan", ())
+        return_account = getattr(self, "_retry_return_account", None)
         self._retry_plan = ()
         self._retry_return_account = None
         self._active_retry_task_ids = frozenset()
@@ -112,63 +124,60 @@ class DailyRoutineExtMixin:
     def lw_is_retrying_task(self, task_id):
         return task_id in getattr(self, "_active_retry_task_ids", frozenset())
 
-    def lw_filter_retry_items(self, items):
+    def lw_filter_retry_ids(self, task_ids):
+        """Narrow RU's queued batch to the failed items (retry) or the unfinished ones (resume).
+
+        Retried items run even if they were unticked after the failure. ``task_status`` is
+        re-queued so RU's progress and report only list the items that really run.
+        """
+
         retry_ids = getattr(self, "_active_retry_task_ids", frozenset())
         resume_ids = getattr(self, "_lw_resume_ids", None)
         if not retry_ids and resume_ids is not None:
             self._lw_resume_ids = None
-            return [{"id": item["id"], "enabled": True} for item in items if item["id"] in resume_ids]
-        if not retry_ids:
-            return items
-        self.log_info(f"Retry failed tasks: {sorted(retry_ids)}")
-        return [
-            {"id": item["id"], "enabled": True}
-            for item in items
-            if item["id"] in retry_ids
-        ]
+            wanted = resume_ids
+        elif retry_ids:
+            self.log_info(f"Retry failed tasks: {sorted(retry_ids)}")
+            wanted = retry_ids
+        else:
+            return task_ids
+        from src.tasks.daily.DailyRoutineTask import _RoutineStatus
+
+        selected = [item["id"] for item in self.normalize_items() if item["id"] in wanted]
+        self.task_status = dict.fromkeys(selected, _RoutineStatus.PENDING)
+        return selected
 
     def lw_prepare_retry_failed_items(self):
-        retry_plan = tuple(result for result in self.account_results if result.failed)
+        retry_plan = tuple(result for result in getattr(self, "account_results", ()) if result.failed)
         if not retry_plan or not self.lw_can_retry_failed_items():
             return False
-        if len(self.account_results) > 1:
-            self._retry_home_account = self.account_results[0]
+        if len(getattr(self, "account_results", ())) > 1:
+            self._retry_home_account = getattr(self, "account_results", ())[0]
         self._retry_plan = retry_plan
         self._retry_return_account = getattr(self, "_retry_home_account", None)
         return True
 
-    def lw_start_retry_failed_items(self, start_controller):
-        """Start a targeted retry without exposing LW retry state to RU helpers."""
-
-        if not self.lw_prepare_retry_failed_items():
-            return False
-        if start_controller.do_start(self):
-            return True
-        self._retry_plan = ()
-        self._retry_return_account = None
-        return False
-
     def lw_can_retry_failed_items(self):
-        retry_results = [result for result in self.account_results if result.failed]
+        retry_results = [result for result in getattr(self, "account_results", ()) if result.failed]
         if not retry_results:
             return False
-        if len(self.account_results) == 1:
+        if len(getattr(self, "account_results", ())) == 1:
             return True
         return all(
             result.account_uid
-            for result in (self.account_results[0], *retry_results)
+            for result in (getattr(self, "account_results", ())[0], *retry_results)
         )
 
     def lw_can_view_failure_details(self):
         """Return whether the latest run has failures that can be inspected."""
 
-        return any(result.failed for result in self.account_results)
+        return any(result.failed for result in getattr(self, "account_results", ()))
 
     def lw_failure_details_text(self):
         """Build a stable, copyable summary of the latest failed routine items."""
 
         lines = []
-        for result in self.account_results:
+        for result in getattr(self, "account_results", ()):
             if not result.failed:
                 continue
             lines.append(f"账号: {result.account_name}")
@@ -233,14 +242,14 @@ class DailyRoutineExtMixin:
         self._lw_sync_pass()
         self._lw_finish_routine_progress()
         try:
-            self.ensure_main()
+            self.ensure_main(check_exit=True)
         except TaskDisabledException:
             raise
         except Exception as error:
             self.log_error("日常收尾返回主界面失败, 已保留各项结果", error)
             self.lw_capture_routine_failure("daily_routine_cleanup_fail")
 
-    def lw_begin_task_failure_capture(self, task):
+    def lw_begin_task_failure_capture(self, task, task_id):
         """Forget messages from an earlier run so a failure cites only this run."""
 
         info = getattr(task, "info", None)
@@ -248,25 +257,41 @@ class DailyRoutineExtMixin:
             for key, _prefix in _FAILURE_MESSAGE_KEYS:
                 info.pop(key, None)
         task.lw_daily_skip_reason = None
-        task.lw_today_success_at = self._lw_today_success_at(getattr(self, "current_task_key", None))
+        task.lw_today_success_at = self._lw_today_success_at(task_id)
 
     def lw_record_task_skip(self, task_id, task):
-        """子任务认清"今天无需执行"(lw_skip_today)时记为跳过并写原因, 不算失败。"""
+        """子任务认清"今天无需执行"(lw_skip_today)时, 给 RU 记的跳过补上原因。"""
 
         reason = getattr(task, "lw_daily_skip_reason", None)
         if not reason:
             return False
-        self.task_status["skipped"].append(task_id)
         if not isinstance(getattr(self, "task_skip_details", None), dict):
             self.task_skip_details = {}
         self.task_skip_details[task_id] = [reason]
         self.log_info(f"今天无需执行: {task.name} ({reason})")
-        self.current_task_key = None
         return True
+
+    def lw_task_reason_text(self, task_id):
+        """The LW failure or skip reason of one item for the RU daily report, or None."""
+
+        details = getattr(self, "task_failure_details", {}).get(task_id) or getattr(
+            self, "task_skip_details", {}
+        ).get(task_id)
+        return "; ".join(details) if details else None
+
+    def _task_display_name(self, task_id):
+        task = self.task_for_id(task_id)
+        if task is None:
+            return task_id
+        return self.tr(task.name) if getattr(self, "_app", None) is not None else task.name
 
     def lw_record_task_failure(self, task_id, task, error=None):
         task_details = getattr(task, "failure_details", ())
         details = list(task_details) if isinstance(task_details, (list, tuple)) else []
+        info = getattr(task, "info", None)
+        ru_reason = info.get(self.INFO_DAILY_FAILURE_REASON) if isinstance(info, dict) else None
+        if not details and ru_reason:
+            details.append(str(ru_reason))
         if error is not None:
             error_name = type(error).__name__
             error_text = str(error).strip()
@@ -310,23 +335,16 @@ class DailyRoutineExtMixin:
                 return [f"{prefix}{message}"]
         return []
 
-    def lw_task_result_display_name(self, task_id, display_name):
-        details = self.task_failure_details.get(task_id, ()) or getattr(
-            self, "task_skip_details", {}
-        ).get(task_id, ())
-        if not details:
-            return display_name
-        return f"{display_name} ({'; '.join(details)})"
-
     def lw_record_current_routine_result(self, account_name, account_uid=None):
         if self._recorded_status_id == id(self.task_status):
             return
-        status = self.task_status
+        status_id = id(self.task_status)
+        status = status_lists(self.task_status)
         account_pass = self._lw_sync_pass(account_name, account_uid)
         if account_pass is not None:
             # 续跑/重试时这一段之前跑过的项也算进本账号的结果
             self.account_results.append(self._lw_result_from_pass(account_pass))
-            self._recorded_status_id = id(status)
+            self._recorded_status_id = status_id
             return
         details = tuple(
             (task_id, tuple(self.task_failure_details.get(task_id, ())))
@@ -350,13 +368,13 @@ class DailyRoutineExtMixin:
                 skip_details=skip_details,
             )
         )
-        self._recorded_status_id = id(status)
+        self._recorded_status_id = status_id
 
     def lw_finish_daily_run(self):
         if getattr(self, "task_status", None) is not None:
             self.lw_record_current_routine_result("当前账号")
-        if not self.account_results:
-            return
+        if len(self.account_results) <= 1:
+            return  # RU's daily report already covers a single account
 
         summaries = {
             status: "\n".join(
@@ -367,6 +385,7 @@ class DailyRoutineExtMixin:
         }
         for status, summary in summaries.items():
             self.info_set(status, summary)
+        # RU 的日常报告已按每个账号通知; 多个账号时再通知一次汇总
         self.log_info(
             "\n".join(f"{status}: {summary}" for status, summary in summaries.items()),
             notify=True,
@@ -392,7 +411,7 @@ class DailyRoutineExtMixin:
             self.lw_capture_routine_failure("daily_routine_unexpected_exception")
             if self.current_task_key:
                 self.info_set("当前失败任务", self.current_task_key)
-            self._print_result()
+            self._print_result(interrupted=True)
             self.lw_finish_daily_run()
             self.log_error("DailyRoutineTask error", error)
             raise
@@ -413,6 +432,10 @@ class DailyRoutineExtMixin:
         """开始: 本轮(同一游戏日)没跑完就接着跑剩下的项, 否则跑新一轮。"""
 
         store = getattr(self, "_lw_progress_store", None)
+        if store is None:
+            # Built without the mixin __init__ (no progress file, no account cycle).
+            self.do_run()
+            return
         cycle = self._lw_cycle_enabled()
         state = store.load() if store else None
         point = None
@@ -454,7 +477,7 @@ class DailyRoutineExtMixin:
         if pending is None:
             # 第一个号跑完、还没换号就断了: 从换号开始, 第一个号的结果由换号流程记录
             self.log_info("接着本轮进度: 第一个账号已跑完, 换号跑第二个账号", notify=True)
-            self.task_status = {"success": [], "failed": [], "skipped": [], "pending": []}
+            self.task_status = {}
             self._lw_pass_index = 0
             self._lw_pass_base = copy.deepcopy(first)
             self.lw_daily_account_cycle()
@@ -549,7 +572,7 @@ class DailyRoutineExtMixin:
             return None
         merged = progress.merge_pass(
             self._lw_pass_base,
-            getattr(self, "task_status", None),
+            status_lists(getattr(self, "task_status", None)),
             {**getattr(self, "task_skip_details", {}), **getattr(self, "task_failure_details", {})},
         )
         if account_name:

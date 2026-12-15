@@ -4,10 +4,10 @@ from unittest.mock import Mock, patch
 
 from ok import TaskDisabledException
 
-from src.tasks.AutoHeistTask import AutoHeistTask
+from src.tasks.onetime.AutoHeistTask import AutoHeistTask
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.daily.FurnitureTask import FurnitureTask
-from src.tasks.DartTask import DartTask
+from src.tasks.onetime.DartTask import DartTask
 from src.tasks.mixin.RoundMixin import RoundState
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 
@@ -162,7 +162,6 @@ class TestDartTask(unittest.TestCase):
 
         self.assertTrue(task.claim_mammon())
         task.combat_once.assert_not_called()
-        task.ensure_main.assert_called_once_with()
 
 
 if __name__ == "__main__":

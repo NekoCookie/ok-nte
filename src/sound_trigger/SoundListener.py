@@ -7,8 +7,8 @@
 # This file has been modified for integration into the ok-nte project.
 # ============================================================================
 import threading
-import time
 import warnings
+from concurrent.futures import CancelledError
 from typing import Optional, cast
 
 import librosa
@@ -16,9 +16,11 @@ import numpy as np
 from ok import Logger
 from scipy.signal import butter, correlate, filtfilt
 
+from src.game_window import game_window
 from src.lw.sound_ext import SoundListenerExtMixin  # [lw]
 from src.sound_trigger.capture import MODE_PROCESS, AudioCaptureSource, create_capture_source
 from src.sound_trigger.capture.base import CAPTURE_SAMPLE_RATE
+from src.utils import clock
 from src.utils.log_gate import LogGate
 
 warnings.filterwarnings("ignore", message="data discontinuity in recording")
@@ -32,7 +34,6 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
     detection_interval = 0.025
     log_interval = 20.0
     restart_interval = 1.0
-    default_process_name = "HTGame.exe"
 
     degree = 4
     cut_off = 1000
@@ -45,7 +46,8 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
         counter_attack_threshold: float = 0.12,
         expansion_ratio: float = 1.0,
         is_allow_successive_trigger: bool = False,
-        process_name: str = default_process_name,
+        process_name: str | None = None,
+        initialization_stop_event: Optional[threading.Event] = None,
     ):
         super().__init__()  # [lw]
         self.sample_path = sample_path
@@ -55,13 +57,14 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
         self.expansion_ratio = expansion_ratio
         self.is_allow_successive_trigger = is_allow_successive_trigger
         self.process_name = process_name
+        self._initialization_stop_event = initialization_stop_event
 
         self.is_computation_required = None
         self._running = False
         self._state_lock = threading.Lock()
         self._stop_event: Optional[threading.Event] = None
         self._listener_thread: Optional[threading.Thread] = None
-        self._last_trigger_time = 0.0
+        self._last_trigger_time = clock.UNSET
         self._trigger_interval = 0.25
 
         self._sample_waveform = None
@@ -78,6 +81,7 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
 
     def _load_samples(self):
         try:
+            self._check_initialization_stopped()
             self._b, self._a = cast(
                 tuple[np.ndarray, np.ndarray],
                 butter(
@@ -97,8 +101,14 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
                     self._load_and_cache(self.counter_attack_sample_path)
                 )
 
+            self._check_initialization_stopped()
             logger.info(f"Sound samples loaded: {self.used_sr}Hz")
+        except CancelledError:
+            raise
         except Exception as e:
+            # A dependency may finish importing only after shutdown has begun.
+            # Treat that as cancellation instead of a broken sample file.
+            self._check_initialization_stopped()
             message = (
                 "Failed to load sound samples: "
                 f"dodge={self.sample_path}, counter={self.counter_attack_sample_path}: {e}"
@@ -106,9 +116,14 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
             logger.error(message)
             raise RuntimeError(message) from e
 
+    def _check_initialization_stopped(self):
+        if self._initialization_stop_event is not None and self._initialization_stop_event.is_set():
+            raise CancelledError("Sound initialization stopped")
+
     def _load_and_cache(self, path: str):
         import os
 
+        self._check_initialization_stopped()
         cache_path = f"{path}_{self.used_sr}_{self.degree}_{self.cut_off}.npy"
 
         if os.path.exists(cache_path) and os.path.exists(path):
@@ -118,7 +133,9 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
             raise FileNotFoundError(path)
 
         waveform, _ = librosa.load(path, sr=self.used_sr)
+        self._check_initialization_stopped()
         waveform = self._filtering(waveform)
+        self._check_initialization_stopped()
         np.save(cache_path, waveform)
         return waveform
 
@@ -242,13 +259,28 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
             self._capture = None
 
     def _listen_once(self, stop_event: threading.Event):
-        logger.info(f"Initializing WASAPI process audio capture for {self.process_name}...")
-
         max_samples = int(self.used_sr * self.sample_len)
         samples_per_check = max(1, int(self.used_sr * self.detection_interval))
-        last_check_position = self.lw_audio_sample_position()  # [lw]
+        last_check_position = self.lw_audio_sample_position()  # [lw] LW 环形缓冲替代 RU ring_buffer
+        target = None
 
         while self._should_run(stop_event):
+            window = game_window.current if self.process_name is None else None
+            if window is not None:
+                process_name, hwnd = window.name, window.hwnd
+                current_target = window.identity
+            else:
+                process_name, hwnd = self.process_name, None
+                current_target = process_name
+            if current_target != target:
+                self._stop_capture()
+                target = current_target
+                last_check_position = self.lw_audio_sample_position()  # [lw]
+
+            if process_name is None:
+                stop_event.wait(0.2)
+                continue
+
             if self._capture is None or not self._capture.is_alive():
                 if self._capture is not None:
                     logger.warning(
@@ -257,13 +289,14 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
                     self._capture.stop()
                 self._capture = create_capture_source(
                     MODE_PROCESS,
-                    process_name=self.process_name,
+                    process_name=process_name,
+                    hwnd=hwnd,
                 )
                 self._capture.lw_set_chunk_observer(self.lw_publish_audio_chunk)  # [lw]
                 if not self._capture.start():
                     logger.warning(
                         "WASAPI process capture not ready for {}: {}".format(
-                            self.process_name,
+                            process_name,
                             self._capture.error,
                         )
                     )
@@ -282,14 +315,14 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
                 continue
 
             last_check_position = sample_position
-            window = self.lw_latest_audio_window(max_samples)  # [lw]
-            if window is None:
+            audio_window = self.lw_latest_audio_window(max_samples)  # [lw]
+            if audio_window is None:
                 continue
 
             if self.is_computation_required and not self.is_computation_required():
                 continue
 
-            norm_window = self._prepare_stream_waveform(window)
+            norm_window = self._prepare_stream_waveform(audio_window)
             dodge_score = self._match_normalized(norm_window, self._sample_waveform)
             counter_score = 0.0
             if self._counter_sample_waveform is not None:
@@ -316,7 +349,7 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
             )
 
     def _check_triggers(self, dodge_score, counter_score):
-        now = time.time()
+        now = clock.now()
         if (
             not self.is_allow_successive_trigger
             and now - self._last_trigger_time < self._trigger_interval

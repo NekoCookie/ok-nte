@@ -32,6 +32,7 @@ def make_task():
     t._last_team_change_check = 0.0
     t._team_reload_enabled = True  # 模拟处于 lw_combat_run 的 team_reload_watch 作用域内
     t.sleep_check_skip = SleepCheckSkip()
+    t.sleep_check_skip.all = False  # RU enables the checks once combat starts
     t.in_team = mock.MagicMock(return_value=(True, 0, 2))
     # 快照归一返回 None → 走"无效快照"早退分支, 不再依赖后续签名比对的更多状态
     t._normalize_team_snapshot = mock.MagicMock(return_value=None)
@@ -247,7 +248,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         # 减员一帧, 下一次 recheck 人数恢复 → 候选被清, 不 reload
         t = make_reload_task()
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 2)])
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 11.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 11.0]):
             r1 = t._reload_if_team_size_changed()
             r2 = t._reload_if_team_size_changed()
         self.assertTrue(r1)
@@ -259,7 +260,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         # 首次检测到减员只记候选、dump 诊断, 本轮不 reload
         t = make_reload_task()
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1)])
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0]):
             r = t._reload_if_team_size_changed()
         self.assertTrue(r)
         t._reload_combat_team.assert_not_called()
@@ -270,7 +271,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         # 连续两次 recheck(间隔≥确认窗口)都是同一减少后人数 → 中断旧动作, 交主循环 reload
         t = make_reload_task()
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 11.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 11.0]):
             r1 = t._reload_if_team_size_changed()
             with self.assertRaises(TeamReloadRequested) as raised:
                 t._reload_if_team_size_changed()
@@ -285,7 +286,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t.chars = [mock.MagicMock(), mock.MagicMock(), mock.MagicMock()]
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 2), (True, 0, 2)])
         t.lw_dump_char_slot_scores.return_value = [0.99, 0.55, 0.86, 0.0]
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 11.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 11.0]):
             self.assertTrue(t._reload_if_team_size_changed())
             self.assertTrue(t._reload_if_team_size_changed())
 
@@ -300,7 +301,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t.chars[1].is_current_char = True
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
         t.lw_dump_char_slot_scores.return_value = [0.99, 0.34, 0.0, 0.0]
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 11.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 11.0]):
             self.assertTrue(t._reload_if_team_size_changed())
             self.assertTrue(t._reload_if_team_size_changed())
 
@@ -311,7 +312,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t.chars[0].is_current_char = True
         t.chars[1].is_current_char = False
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[20.0, 21.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[20.0, 21.0]):
             self.assertTrue(t._reload_if_team_size_changed())
             self.assertTrue(t._reload_if_team_size_changed())
         t._reload_combat_team.assert_not_called()
@@ -323,7 +324,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t.chars[1].lw_portrait_unreliable = lambda: True
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
         t.lw_dump_char_slot_scores.return_value = [0.98, 0.48, 0.0, 0.0]
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 11.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 11.0]):
             self.assertTrue(t._reload_if_team_size_changed())
             self.assertTrue(t._reload_if_team_size_changed())
 
@@ -390,7 +391,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         # 距上次检测不足 TEAM_RECHECK_INTERVAL → 短路, 不重复识别
         t = make_reload_task()
         t.in_team = mock.MagicMock(side_effect=[(True, 0, 1), (True, 0, 1)])
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 10.5]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 10.5]):
             t._reload_if_team_size_changed()
             t._reload_if_team_size_changed()
         self.assertEqual(t.in_team.call_count, 1, "节流窗口内不应再次识别队伍")
@@ -400,7 +401,7 @@ class TestTeamShrinkConfirm(unittest.TestCase):
         t = make_reload_task()
         t.in_team = mock.MagicMock(return_value=(True, 0, 2))
 
-        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+        with mock.patch("src.utils.clock.now", return_value=10.0):
             self.assertTrue(t._reload_if_team_size_changed())
 
         t.check_team_signature_changed_during_combat.assert_called_once_with(10.0)

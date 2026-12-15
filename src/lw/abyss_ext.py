@@ -1,10 +1,10 @@
 """[lw] Off-Track Realm (abyss) screen parsing and station workflow helpers."""
 
 import re
-import time
 from dataclasses import dataclass
 
 import numpy as np
+from src.utils import clock
 
 HALF_UPPER = "上行线"
 HALF_LOWER = "下行线"
@@ -682,8 +682,8 @@ class AbyssTaskMixin:
                     no_team_since = None
                     self.sleep(0.5)
                     continue
-                no_team_since = no_team_since or time.time()
-                if time.time() - no_team_since > self.NO_TEAM_TIMEOUT:
+                no_team_since = no_team_since or clock.now()
+                if clock.now() - no_team_since > self.NO_TEAM_TIMEOUT:
                     self.log_warning("长时间未回到队伍画面, 尝试重启当前半场")
                     no_team_since = None
                     restarts = self._abyss_count_restart(restarts, max_restarts)
@@ -704,8 +704,8 @@ class AbyssTaskMixin:
             if station_cleared(hud, frame):
                 return hud
             if hud_check_marks(frame)[0]:
-                upper_done_since = upper_done_since or time.time()
-                if time.time() - upper_done_since < self.UPPER_TRANSITION_TIMEOUT:
+                upper_done_since = upper_done_since or clock.now()
+                if clock.now() - upper_done_since < self.UPPER_TRANSITION_TIMEOUT:
                     self.sleep(0.3)
                     continue
                 self.log_warning("上半场已完成但未进入下半场")
@@ -729,10 +729,10 @@ class AbyssTaskMixin:
     def abyss_walk_until_combat(self, time_out: float) -> bool:
         """Run forward until combat; a buff popup pauses the walk and restarts the timer."""
         self.middle_click(after_sleep=0.2)
-        deadline = time.time() + time_out
+        deadline = clock.now() + time_out
         held = False
         try:
-            while time.time() < deadline:
+            while clock.now() < deadline:
                 # In sight, W goes up before in_combat() locks on (up to 3s) and reads the team:
                 # a held W sprinted into the pack meanwhile. A failed lock-on walks on.
                 if held and self.lw_enemy_in_sight():
@@ -746,7 +746,7 @@ class AbyssTaskMixin:
                     if held:
                         self.send_key_up("w")
                         held = False
-                    deadline = time.time() + time_out
+                    deadline = clock.now() + time_out
                     continue
                 if not held:
                     self.send_key_down("w")

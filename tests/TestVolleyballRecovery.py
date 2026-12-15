@@ -13,7 +13,7 @@ from src.lw.volleyball_ext import (
     spike_cue_present,
     spike_cue_steady,
 )
-from src.tasks.VolleyballTask import VolleyballTask
+from src.tasks.onetime.VolleyballTask import VolleyballTask
 
 
 class SpikeTimingHarness(VolleyballSpikeExtMixin):

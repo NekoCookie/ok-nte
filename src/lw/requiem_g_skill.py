@@ -1,6 +1,6 @@
 """[lw] Requiem G input with fresh-frame confirmation and bounded retries."""
+from src.utils import clock
 
-import time
 
 MAX_INPUTS = 3
 CONFIRM_POLLS = 3
@@ -12,7 +12,7 @@ MAX_PREPARED_AGE = 0.25
 
 
 def _wait_until(char, deadline):
-    remaining = deadline - time.time()
+    remaining = deadline - clock.now()
     if remaining > 0:
         char.sleep(remaining)
 
@@ -54,20 +54,20 @@ def trigger_ready_g(char, *, not_before: float | None = None) -> bool:
         # but avoid target scans consuming the short input preparation window.
         with char.task.skip_sleep_checks() as skip:
             skip.check_combat = True
-            read_started = time.time()
+            read_started = clock.now()
             confs, ready = read_state()
-            observed_at = time.time()
+            observed_at = clock.now()
             if observed_at < not_before:
                 read_duration = observed_at - read_started
                 _wait_until(char, not_before - read_duration - PREPARE_MARGIN)
                 if not can_input():
                     return False
                 confs, ready = read_state()
-                observed_at = time.time()
+                observed_at = clock.now()
                 _wait_until(char, not_before)
             if not can_input():
                 return False
-            if time.time() - observed_at > MAX_PREPARED_AGE:
+            if clock.now() - observed_at > MAX_PREPARED_AGE:
                 confs, ready = read_state()
     if char.G_SKILL_DEBUG_DUMP and confs is not None:
         char.logger.info(f"G技能检测: 平底锅={confs[0]:.2f} 番茄={confs[1]:.2f}, 就绪={ready}")
@@ -81,7 +81,7 @@ def trigger_ready_g(char, *, not_before: float | None = None) -> bool:
             return attempt > 1
         if not_before is not None and attempt == 1:
             char.logger.info(
-                f"G input target reached, late={max(0, time.time() - not_before):.3f}s"
+                f"G input target reached, late={max(0, clock.now() - not_before):.3f}s"
             )
         char.logger.info(
             f"G技能: 图标就绪(番茄{confs[1]:.2f}>平底锅{confs[0]:.2f}), "

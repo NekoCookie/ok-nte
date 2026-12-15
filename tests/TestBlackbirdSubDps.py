@@ -49,6 +49,7 @@ from src.lw.coaxis import (
 from src.lw.zankou_main_dps import ZankouMainDps
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 from tests.TestCombatPlanner import FakeChar
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 from tests.TestRequiemZankouAxis import (
     FakeCombatChar,
     FakeOpeningTask,
@@ -67,6 +68,20 @@ class _Task:
     def __init__(self):
         self.freeze = 0.0
         self.chars = []
+        self.combat_session = SimpleNamespace(use_ultimate=True, switch_enabled=True)
+
+    def switch_other_char(self, _char):
+        return None  # RU Blackbird leaves the field when combat ends
+
+    # Skill/Q icons of characters a test does not stub read as not ready.
+    def available(self, _box, check_color=True, check_cd=True):
+        return False
+
+    def ultimate_available(self, _index):
+        return False
+
+    def has_cd(self, _box, _index):
+        return True
 
     def wait_until(self, *args, **kwargs):
         return False
@@ -86,6 +101,7 @@ class _Task:
 def _make_blackbird(task=None, ult_ready=True, second_ult_ready=True, skill_ready=True):
     char = object.__new__(BlackbirdSubDps)
     char.task = task or _Task()
+    char.state_session = getattr(char.task, "combat_session", None)  # set by combat_plan in combat
     char.logger = mock.Mock()
     char.in_ult = False
     char.is_current_char = True
@@ -139,6 +155,9 @@ def _mate(cls, task, element):
     char.is_dead = False
     char.is_current_char = False
     char.last_ultimate_time = -1.0
+    if issubclass(cls, Requiem):
+        # RU's planner checks every declared action up front; __init__ normally sets it.
+        char._pending_double_4a = None
     return char
 
 
@@ -173,16 +192,23 @@ def _team():
 def _run_entry(char):
     """Drive the entry generator like the planner: execute each allowed action."""
 
-    plan = char.combat_plan(None)
-    flow = plan.entry()
+    # Outside a planner frame: no context, so the entry publishes no routes (as before RU
+    # bound contexts); a context a real planner bound is restored afterwards.
+    saved = getattr(char, "_combat_context", None)
+    char._combat_context = None
     try:
-        action = flow.send(None)
-        while True:
-            assert isinstance(action, ActionIntent)
-            result = bool(action.is_allowed(None) and action.execute(None))
-            action = flow.send(result)
-    except StopIteration:
-        pass
+        plan = char.combat_plan()
+        flow = plan.entry()
+        try:
+            action = flow.send(None)
+            while True:
+                assert isinstance(action, ActionIntent)
+                result = bool(action.is_allowed(None) and action.execute(None))
+                action = flow.send(result)
+        except StopIteration:
+            pass
+    finally:
+        char._combat_context = saved
     return plan
 
 
@@ -633,11 +659,11 @@ class TestDarkStarRoundRouting(unittest.TestCase):
         self.team.put_on_field(self.team.blackbird)
         self.team.blackbird.round_start = _Clock.now
 
-        first = next(self.team.blackbird.combat_plan(None).entry())
+        first = next(bind_plan(self.team.blackbird, None).entry())
 
         self.assertEqual(first.name, "BlackbirdSubDps_dark_star_relay")
         self.team.sakiri.last_ultimate_time = _Clock.now
-        first = next(self.team.blackbird.combat_plan(None).entry())
+        first = next(bind_plan(self.team.blackbird, None).entry())
         self.assertEqual(first.name, "BlackbirdSubDps_ultimate")
 
     def test_open_step_sends_blackbird_then_blackbird_into_requiem(self):
@@ -702,7 +728,7 @@ class TestBlackbirdReactionHandoff(unittest.TestCase):
             char.index = index
             char.last_perform = 0
             char.last_switch_time = -1
-        self.team.requiem.combat_plan = lambda _: self.team.requiem.plan()
+        self.team.requiem.combat_plan = lambda: self.team.requiem.plan()
         self.support = FakeChar(0, "support", claims=[lw_preemptive_field_claim()])
         self.team.task.chars[0] = self.support
         self.team.task.chars.remove(self.team.zankou)
@@ -844,7 +870,7 @@ class TestSakiriChargesForTheUltimates(unittest.TestCase):
     def test_on_field_sakiri_charges_when_her_q_is_not_ready(self):
         c = self._sakiri(Step.SAKIRI, ult_ready=False)
 
-        flow = c.combat_plan(None).entry()
+        flow = bind_plan(c, None).entry()
         names = []
         try:
             action = next(flow)
@@ -859,7 +885,7 @@ class TestSakiriChargesForTheUltimates(unittest.TestCase):
     def test_off_field_sakiri_is_called_in(self):
         c = self._sakiri(Step.SAKIRI, on_field=False, ult_ready=False)
 
-        plan = c.combat_plan(None)
+        plan = bind_plan(c, None)
 
         self.assertEqual(
             [claim.reason for claim in plan.claims], ["dark star round sakiri ultimate"]
@@ -869,7 +895,7 @@ class TestSakiriChargesForTheUltimates(unittest.TestCase):
         for step in (Step.IDLE, Step.WINDOW, Step.OPEN_WAIT):
             with self.subTest(step=step):
                 c = self._sakiri(step)
-                plan = c.combat_plan(None)
+                plan = bind_plan(c, None)
                 ultimate = next(a for a in plan.actions if a.slot == ActionSlot.ULTIMATE)
                 self.assertTrue(ultimate.is_allowed(None))
 
@@ -882,7 +908,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
         zankou.lw_stored_flame = True
 
         with mock.patch("src.lw.zankou_main_dps.dark_star_setup_pending", return_value=True):
-            entry = zankou.combat_plan(context).entry()
+            entry = bind_plan(zankou, context).entry()
             first = next(entry)
             self.assertFalse(first.is_allowed(context))
             zankou._wait_for_awakened_second_ultimate = mock.MagicMock(return_value=True)
@@ -895,7 +921,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
         zankou.is_current_char = False
 
         with mock.patch("src.lw.zankou_main_dps.round_step", return_value=Step.FLAME):
-            plan = zankou.combat_plan(context)
+            plan = bind_plan(zankou, context)
 
         self.assertEqual(
             [claim.reason for claim in plan.claims], ["dark star round stored flame"]
@@ -919,7 +945,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
         # took the slot of Zankou's ultimate (320).
         zankou, context, _blackbird, patches = self.zankou_due_case()
         with patches[0], patches[1], patches[2]:
-            plan = zankou.combat_plan(context)
+            plan = bind_plan(zankou, context)
         self.assertEqual([claim.reason for claim in plan.claims], ["zankou ultimate due"])
         self.assertEqual(plan.claims[0].level.name, "STRICT")
 
@@ -937,7 +963,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
             # An entry the round allowed but where the ultimate did not go out rests it.
             zankou.is_current_char = True
             zankou.ultimate_available = lambda check_color=True: False
-            entry = zankou.combat_plan(_context).entry()
+            entry = bind_plan(zankou, _context).entry()
             self.assertFalse(next(entry).is_allowed(_context))
             entry.send(False)
             zankou.ultimate_available = lambda check_color=True: True
@@ -973,7 +999,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
 
         def actions(real_skill_now):
             requiem.is_real_skill_now = lambda: real_skill_now
-            return {a.name: a for a in requiem.combat_plan(context).actions}
+            return {a.name: a for a in bind_plan(requiem, context).actions}
 
         pending = mock.patch("src.char.Requiem.requiem_ultimate_held", return_value=True)
         with pending, mock.patch("src.char.Requiem.opening_burst_held", return_value=False):
@@ -1283,7 +1309,7 @@ class TestMainDpsRelayTheRoundSetup(unittest.TestCase):
         requiem.skill_off_field_until = 0.0
 
         with mock.patch("src.char.Requiem.dark_star_relay", return_value=True):
-            first = next(requiem.combat_plan(context).entry())
+            first = next(bind_plan(requiem, context).entry())
             self.assertEqual(first.name, "Requiem_dark_star_relay")
             self.assertTrue(requiem.should_force_off_field())
 

@@ -1,9 +1,9 @@
 from ok import TaskDisabledException
-from qfluentwidgets import FluentIcon
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.lw.cake_guard_ext import CakeGuardTaskMixin  # [lw]
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
 
 
 class CakeGuardTask(CakeGuardTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
@@ -13,7 +13,7 @@ class CakeGuardTask(CakeGuardTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
         super().__init__(*args, **kwargs)
         self.name = "自动炭团"
         self.description = "守卫蛋糕: 进战斗自动战斗, 丢失目标后朝怪物血条走回蛋糕, 卡片按配置文字OCR点击"
-        self.icon = FluentIcon.CAFE
+        self.icon = task_icon("activity")
         self.configure_cake_guard()
 
     def run(self):

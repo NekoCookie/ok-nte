@@ -18,7 +18,7 @@ def _no_resource(index, name, field_preference):
         index,
         name,
         field_preference=field_preference,
-        priority_ready=lambda _: False,
+        priority_ready=lambda: False,
     )
 
 

@@ -21,7 +21,7 @@ class TestDarkStarRingDiag(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.clock = [100.0]
-        patcher = mock.patch.object(dark_star_ring_diag.time, "time", lambda: self.clock[0])
+        patcher = mock.patch("src.utils.clock.now", lambda: self.clock[0])
         patcher.start()
         self.addCleanup(patcher.stop)
         frame = np.zeros((1440, 2560, 3), np.uint8)

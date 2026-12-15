@@ -2,13 +2,13 @@ import unittest
 from copy import deepcopy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
-from ok import TaskDisabledException
+from ok import TaskDisabledException, WaitFailedException
 from ok.util.config import Config
 
 from src.lw.anomaly_cycle import CONF_CYCLE_PROGRESS
-from src.tasks.AnomalyTask import AnomalyTask
+from src.tasks.onetime.AnomalyTask import AnomalyTask
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask
 
 
@@ -25,8 +25,12 @@ class TestAnomalySingleCycle(unittest.TestCase):
             task.CONF_EXP_TARGET: task.EXP_CHAR,
             task.CONF_STAMINA_TARGET: 40,
         }
+        task.info = {}
+        task.info_set = lambda key, value: task.info.__setitem__(key, value)
+        task.info_get = task.info.get
+        task.pos = MagicMock()
         for name in (
-            "info_set", "log_info", "log_warning", "ensure_main", "open_f1_domain_page",
+            "log_info", "log_warning", "ensure_main", "open_f1_domain",
             "sleep", "operate_click", "click_traval_button", "wait_in_team",
             "enter_anomaly_from_interac", "exit_anomaly", "sync_config",
             "lw_click_settlement_button", "lw_click_f1_travel",
@@ -35,14 +39,28 @@ class TestAnomalySingleCycle(unittest.TestCase):
         task.find_exit = Mock(return_value=True)
         task.box_of_screen = Mock()
         task.find_confirms = Mock(return_value=[SimpleNamespace(y=0)])
-        task.wait_until = Mock(side_effect=lambda action, **kwargs: action())
+        task.config_type = {}
+        task.default_config = {}
+        task.config_description = {}
+
+        def wait_until(action, raise_if_not_found=False, **_kwargs):
+            result = action()
+            if not result and raise_if_not_found:
+                raise WaitFailedException()
+            return result
+
+        task.wait_until = Mock(side_effect=wait_until)
+        # RU reads today's used stamina; these tests give the remaining target directly.
+        task.resolve_stamina_target = Mock(
+            side_effect=lambda: task.config.get(task.CONF_STAMINA_TARGET)
+        )
         task.remaining_stamina = stamina
         task.get_stamina = Mock(side_effect=lambda: task.remaining_stamina)
         task.claims = []
 
         def claim(double):
             task.claims.append(
-                (task.config[task.CONF_TASK_TYPE], task.get_sub_idx(task.config) + 1, double)
+                (task.config[task.CONF_TASK_TYPE], task.get_sub_idx() + 1, double)
             )
             task.remaining_stamina -= task.TASK_COST * (2 if double else 1)
             return True
@@ -65,7 +83,7 @@ class TestAnomalySingleCycle(unittest.TestCase):
             "next": saved[task.CONF_CUSTOM_CYCLE][2],
         }
         self.assertEqual(task.config, saved)
-        task.shift_id(task)
+        task.shift_id()
         self.assertEqual(task.config, saved)
         task.sync_config.assert_not_called()
 

@@ -4,7 +4,7 @@ from unittest import mock
 from ok import WaitFailedException
 
 from src.lw.nte_task_ext import NTETaskExtMixin
-from src.tasks.AnomalyHunter import AnomalyHunter
+from src.tasks.onetime.AnomalyHunter import AnomalyHunter
 from src.tasks.BaseNTETask import BaseNTETask
 
 
@@ -85,7 +85,7 @@ class _MapTask(NTETaskExtMixin):
 @mock.patch("src.lw.hunter_treasure.save_diag_frame", mock.Mock(return_value="x.png"))
 class TestTravelReclick(unittest.TestCase):
     def _run(self, task, time_out=30):
-        with mock.patch("src.lw.nte_task_ext.time.time", lambda: task.clock[0]):
+        with mock.patch("src.utils.clock.now", lambda: task.clock[0]):
             return task.lw_reclick_travel_if_map_stays(time_out=time_out)
 
     def test_map_that_stays_open_is_clicked_again(self):
@@ -118,9 +118,13 @@ class TestAnomalyHunterFinish(unittest.TestCase):
     def _hunter(self):
         hunter = object.__new__(AnomalyHunter)
         hunter.config = {
-            AnomalyHunter.CONF_HUNTER_TARGET: AnomalyHunter.TARGET_BLACK_BOOK,
+            AnomalyHunter.CONF_HUNTER_TARGET: AnomalyHunter.LEGACY_TARGET_MAP["黑之书"],
             AnomalyHunter.CONF_STAMINA_TARGET: 60,
         }
+        hunter.normalize_target = lambda target: target
+        # RU reads today's used stamina; these tests give the remaining target directly.
+        hunter.resolve_stamina_target = lambda: hunter.config[AnomalyHunter.CONF_STAMINA_TARGET]
+        hunter.world_angle = mock.Mock(return_value=None)
         for name in (
             "info_set", "log_info", "log_warning", "open_hunter_page", "start_hunter_attempt",
             "wait_in_team", "exit_anomaly", "sleep", "ensure_main",
@@ -187,20 +191,12 @@ class TestAnomalyHunterFinish(unittest.TestCase):
         hunter.find_interac = mock.Mock(return_value=None)
 
         with mock.patch.object(AnomalyHunter, "frame", new=None), mock.patch(
-            "src.tasks.AnomalyHunter.lw_save_diag_frame", return_value="x.png"
+            "src.lw.hunter_treasure.save_diag_frame", return_value="x.png"
         ) as save:
             self.assertFalse(AnomalyHunter.do_combat_and_claim(hunter))
 
         hunter.log_warning.assert_called_with("交互 5 秒没出现奖励领取页面")
         save.assert_called_once_with(None, "claim_page_missing")
-
-    def test_travel_log_names_the_target_counting_from_one(self):
-        hunter = self._hunter()
-        hunter.lw_click_f1_travel = mock.Mock()
-
-        AnomalyHunter.travel_to_hunter_target(hunter, 3)
-
-        hunter.log_info.assert_called_once_with("正在前往异象追猎目标: 黑之书 (列表第 4 个)")
 
 
 class TestMapTeleportClick(unittest.TestCase):

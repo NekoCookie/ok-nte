@@ -1,6 +1,7 @@
 import ctypes
 import threading
 import time
+from typing import Any
 
 import win32api
 import win32con
@@ -17,36 +18,32 @@ from win32api import GetCursorPos
 
 from src.interaction.cursor_sync import CursorSync
 from src.interaction.keyboard_layout import QwertyPhysicalKeyMapper
+from src.interaction.mouse_blocker import MouseInputBlocker
 from src.lw.interaction_ext import NTEInteractionExtMixin  # [lw]
 
 logger = Logger.get_logger(__name__)
 
 
 class NTEInteraction(NTEInteractionExtMixin, PostMessageInteraction):  # [lw] 插入用户扩展基类
-    _ACTIVATE_REFRESH_INTERVAL = 60 * 60
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.cursor_position = None
         self._operating = False
         self._input_lock = threading.RLock()
+        self._mouse_blocker = MouseInputBlocker()
+        self._mouse_block_depth = 0
         self.user32 = ctypes.windll.user32
         self.qwerty_physical_key_mapper = QwertyPhysicalKeyMapper()
         self._disable_key_mapping = 0
-        self._activate_require = True
-        self._next_try_activate_at = -1
         self._cursor_sync = CursorSync()
         self._cursor_sync.start()
-        self.lw_init_focus_stabilizer()  # [lw]
-        self.hwnd_window.visible_monitors.append(self)
-
-    def on_visible(self, visible):
-        self._activate_require = not visible
-        self.lw_observe_focus(visible)  # [lw]
 
     def on_destroy(self):
-        self._cursor_sync.stop()
-        super().on_destroy()
+        try:
+            self._mouse_blocker.close()
+        finally:
+            self._cursor_sync.stop()
+            super().on_destroy()
 
     def send_key(self, key, down_time=0.01):
         with self._input_lock:
@@ -57,36 +54,35 @@ class NTEInteraction(NTEInteractionExtMixin, PostMessageInteraction):  # [lw] �
             finally:
                 self._disable_key_mapping -= 1
 
-    def send_key_down(self, key, activate=True):
+    def send_key_down(self, key, activate=True) -> Any:
         with self._input_lock:
             key = self._map_key(key)
-            return super().send_key_down(key, activate=activate)
+            if activate:
+                self.try_activate()
+            vk_code = self.get_key_by_str(key)
+            lparam = self.make_lparam(vk_code, is_up=False)
+            return self.post(win32con.WM_KEYDOWN, vk_code, lparam)
 
-    def send_key_up(self, key):
+    def send_key_up(self, key) -> Any:
         with self._input_lock:
             key = self._map_key(key)
-            return super().send_key_up(key)
+            vk_code = self.get_key_by_str(key)
+            lparam = self.make_lparam(vk_code, is_up=True)
+            return self.post(win32con.WM_KEYUP, vk_code, lparam)
+
+    def post(self, message, wParam=0, lParam=0, hwnd=None) -> Any:
+        try:
+            if hwnd is None:
+                hwnd = self.hwnd
+            win32gui.PostMessage(hwnd, message, wParam, lParam)
+        except Exception as exc:
+            logger.error(f"PostMessage failed for message {message:#x}: {exc}")
+            return False
+        return True
 
     def scroll(self, x, y, scroll_amount):
         with self._input_lock:
-            self.try_activate()
-            # logger.debug(f"scroll {x}, {y}, {scroll_amount}")
-
-            base_hwnd = (
-                self.hwnd_window.top_hwnd if self.hwnd_window.top_hwnd else self.hwnd_window.hwnd
-            )
-            if x > 0 and y > 0:
-                top_x, top_y = self.hwnd_window.get_top_window_cords(x, y)
-                abs_x, abs_y = win32gui.ClientToScreen(base_hwnd, (int(top_x), int(top_y)))
-                self.bg_mouse_pos = (top_x, top_y)
-                self._dynamic_target_hwnd = self._target_hwnd_at(abs_x, abs_y, base_hwnd)
-                long_position = win32api.MAKELONG(abs_x, abs_y)
-            else:
-                self._dynamic_target_hwnd = base_hwnd
-                long_position = 0
-
-            wparam = win32api.MAKELONG(0, win32con.WHEEL_DELTA * scroll_amount)
-            self.post(win32con.WM_MOUSEWHEEL, wparam, long_position)
+            return super().scroll(x=x, y=y, scroll_amount=scroll_amount)
 
     def _target_hwnd_at(self, abs_x, abs_y, fallback_hwnd):
         for hwnd_info in getattr(self.hwnd_window, "hwnds", []):
@@ -154,29 +150,34 @@ class NTEInteraction(NTEInteractionExtMixin, PostMessageInteraction):  # [lw] �
         with self._input_lock:
             result = None
             reset_scene_executor = None
-
-            is_outer_operate = False
-            if not self._operating:
-                self.cursor_position = GetCursorPos()
-                self._operating = True
-                is_outer_operate = True
-
-            if block:
-                self.block_input()
+            is_outer_operate = not self._operating
+            cursor_saved = False
+            input_blocked = False
             try:
+                if block:
+                    self.block_input()
+                    input_blocked = True
+                if is_outer_operate:
+                    self.cursor_position = GetCursorPos()
+                    self._operating = True
+                    cursor_saved = True
                 reset_scene_executor = self._enter_reset_scene_without_check()
                 result = fun()
             except Exception as e:
                 logger.error("operate exception", e)
                 raise
             finally:
-                self._exit_reset_scene_without_check(reset_scene_executor)
-                if is_outer_operate:
-                    self._operating = False
-                    if restore_cursor:
-                        self._restore_cursor()
-                if block:
-                    self.unblock_input()
+                try:
+                    try:
+                        self._exit_reset_scene_without_check(reset_scene_executor)
+                    finally:
+                        if cursor_saved:
+                            self._operating = False
+                            if restore_cursor:
+                                self._restore_cursor()
+                finally:
+                    if input_blocked:
+                        self.unblock_input()
             return result
 
     def _enter_reset_scene_without_check(self):
@@ -216,12 +217,19 @@ class NTEInteraction(NTEInteractionExtMixin, PostMessageInteraction):  # [lw] �
             logger.error("restore cursor exception", e)
 
     def block_input(self):
-        blocked = bool(self.user32.BlockInput(True))
-        self.lw_report_input_block_result(blocked)  # [lw] Windows may refuse the input guard.
-        return blocked
+        """Block physical mouse input only; keyboard input remains available."""
+        with self._input_lock:
+            if self._mouse_block_depth == 0:
+                self._mouse_blocker.start()
+            self._mouse_block_depth += 1
 
     def unblock_input(self):
-        self.user32.BlockInput(False)
+        with self._input_lock:
+            if self._mouse_block_depth == 0:
+                return
+            self._mouse_block_depth -= 1
+            if self._mouse_block_depth == 0:
+                self._mouse_blocker.stop()
 
     def move_mouse_relative(self, dx, dy):
         """
@@ -239,13 +247,6 @@ class NTEInteraction(NTEInteractionExtMixin, PostMessageInteraction):  # [lw] �
         i = INPUT(0, mi)  # type=0 indicates a mouse event
         return SendInput(1, ctypes.pointer(i), ctypes.sizeof(INPUT))
 
-    def try_activate(self):
-        now = time.monotonic()
-        if self._activate_require:
-            if not self.hwnd_window.is_foreground():
-                super().try_activate()
-                self._next_try_activate_at = now + self._ACTIVATE_REFRESH_INTERVAL
-            self._activate_require = False
-        elif now >= self._next_try_activate_at:
-            super().try_activate()
-            self._next_try_activate_at = now + self._ACTIVATE_REFRESH_INTERVAL
+    def try_activate(self, force=False):
+        if force or not self.hwnd_window.is_foreground():
+            super().try_activate(force=force)

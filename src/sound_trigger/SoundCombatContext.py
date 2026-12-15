@@ -16,18 +16,6 @@ logger = Logger.get_logger(__name__)
 ACTION_UNSET = object()
 
 
-def _game_audio_process_name() -> str:
-    try:
-        from src import GAME_EXE
-
-        return GAME_EXE
-    except Exception as exc:
-        logger.warning(
-            f"Failed to read GAME_EXE from src package, using HTGame.exe: {exc}"
-        )
-        return "HTGame.exe"
-
-
 class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
     _instance = None
     _lock = threading.Lock()
@@ -126,9 +114,12 @@ class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
         ordinary_dodge_wait: float = 0.5,  # [lw]
         dodge_action: Optional[Callable] = None,
         counter_action: Optional[Callable] = None,
+        initialization_stop_event: Optional[threading.Event] = None,
         **kwargs,
     ):
         with self._context_lock:
+            if initialization_stop_event is not None and initialization_stop_event.is_set():
+                return
             if self._is_active:
                 return
 
@@ -154,12 +145,10 @@ class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
             if not (0.0 <= counter_attack_threshold <= 1.0):
                 raise ValueError("counter_attack_threshold must be between 0.0 and 1.0")
 
-            audio_process_name = _game_audio_process_name()
             self._config = {
                 "sample_path": sample_path,
                 "counter_attack_sample_path": counter_attack_sample_path,
                 "dodge_all_attacks": dodge_all_attacks,
-                "audio_process_name": audio_process_name,
                 "threshold": threshold,
                 "counter_attack_threshold": counter_attack_threshold,
                 "ordinary_dodge_wait": self._lw_ordinary_dodge_wait,  # [lw]
@@ -171,7 +160,7 @@ class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
                 counter_attack_sample_path=counter_attack_sample_path,
                 threshold=threshold,
                 counter_attack_threshold=counter_attack_threshold,
-                process_name=audio_process_name,
+                initialization_stop_event=initialization_stop_event,
             )
 
             self._trigger = DodgeCounterTrigger(

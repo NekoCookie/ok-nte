@@ -12,6 +12,7 @@ import numpy as np
 from ok import Logger, get_path_relative_to_exe
 
 from src.sound_trigger.capture.base import CAPTURE_SAMPLE_RATE
+from src.utils import clock
 
 
 logger = Logger.get_logger(__name__)
@@ -286,7 +287,7 @@ class SoundContextExtMixin:
                     self._lw_counter_sound_consumed = True
             elif matched and not self._lw_counter_sound_consumed:
                 self._lw_counter_sound_consumed = True
-                self._lw_pending_manual_perfect_wall = time.time()
+                self._lw_pending_manual_perfect_wall = clock.now()
                 self._lw_pending_manual_perfect_monotonic = time.monotonic()
                 queue_manual_perfect = True
 
@@ -340,7 +341,7 @@ class SoundContextExtMixin:
                 attempt.event.set()
                 return None
             self._lw_counter_sound_consumed = True
-            self._lw_pending_manual_perfect_wall = time.time()
+            self._lw_pending_manual_perfect_wall = clock.now()
             self._lw_pending_manual_perfect_monotonic = time.monotonic()
             return "manual_perfect"
 
@@ -381,7 +382,7 @@ class SoundContextExtMixin:
         if anchor_monotonic <= 0:
             anchor_monotonic = time.monotonic()
         if manual_wall <= 0:
-            manual_wall = time.time()
+            manual_wall = clock.now()
         self._lw_manual_perfect_dodge_time = manual_wall
         self._lw_record_dodge_outcome(
             perfect_dodge=True,
@@ -561,7 +562,7 @@ class SoundContextExtMixin:
             logger.error(f"Sound dodge outcome callback failed: {exc}")
 
     def last_dodge_time(self):
-        """上次声音触发闪避的时刻(time.time()), 没触发过返回 0。
+        """上次声音触发闪避的时刻(clock.now()), 没触发过返回 0。
         闪避是我方主动触发(记了时刻), 所以"放完技能是否立刻闪避"可确定性判断, 不必靠图标猜。"""
         trigger = self._trigger
         automatic_dodge_at = getattr(trigger, "last_dodge_time", 0.0) if trigger else 0.0

@@ -19,7 +19,7 @@ from src.Labels import Labels
 from src.lw.dsd_world_entry import DSDWorldEntryMixin
 
 if TYPE_CHECKING:
-    from src.tasks.DSDFarmTask import DSDFarmTask
+    from src.tasks.onetime.DSDFarmTask import DSDFarmTask
 
     _TaskProxy = DSDFarmTask
 else:

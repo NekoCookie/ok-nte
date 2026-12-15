@@ -6,7 +6,7 @@ from ok import Box, CannotFindException, TaskDisabledException, WaitFailedExcept
 
 from src.lw import dsd_farm_ext
 from src.lw.dsd_farm_ext import DSDFarmExtMixin, LwNpcDialogInterrupted
-from src.tasks.DSDFarmTask import DSDFarmTask
+from src.tasks.onetime.DSDFarmTask import DSDFarmTask
 
 
 class _BaseClick:

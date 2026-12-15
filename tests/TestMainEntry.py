@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import main
+from src.lw import startup as main  # [lw] window geometry repair lives in the LW startup hook
 
 
 class _User32:

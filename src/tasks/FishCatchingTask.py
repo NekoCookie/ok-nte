@@ -1,9 +1,9 @@
 from ok import TaskDisabledException
-from qfluentwidgets import FluentIcon
 
 from src.lw.fish_catch_ext import FishCatchingTaskMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
 
 
 class FishCatchingTask(FishCatchingTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
@@ -16,9 +16,9 @@ class FishCatchingTask(FishCatchingTaskMixin, NTEOneTimeTask, BaseNTETask):  # [
         super().__init__(*args, **kwargs)
         self.name = "自动捕鱼"
         self.description = "自动点击捕鱼场景中的彩色鱼"
-        self.icon = FluentIcon.SYNC
+        self.icon = task_icon("fish")
         self.group_name = "都市闲趣"
-        self.group_icon = FluentIcon.GAME
+        self.group_icon = task_icon("city_fun")
         self.add_rounds_config(default=self.DEFAULT_ROUNDS)
         self.default_config.update(
             {

@@ -452,7 +452,7 @@ class TestAbyssWalk(unittest.TestCase):
 
     def test_timeout_without_combat_releases_w(self):
         task = WalkTask(popups=[], combat_after=10**9)
-        with patch.object(ax.time, "time", side_effect=[0, 0, 1, 99]):
+        with patch("src.utils.clock.now", side_effect=[0, 0, 1, 99]):
             self.assertFalse(task.abyss_walk_until_combat(8))
         task.send_key_up.assert_called_once_with("w")
 
@@ -810,10 +810,11 @@ class TestAbyssSealRewards(unittest.TestCase):
 
 
 class TestAbyssRegistration(unittest.TestCase):
-    def test_registered_right_after_volleyball(self):
+    def test_registered_instead_of_the_ru_trackless_realm_task(self):
+        # Sync 4550755 S-01: one 轨外之境 entry, the LW task with the RU features ported in.
         tasks = [tuple(item) for item in config["onetime_tasks"]]
-        index = tasks.index(("src.tasks.VolleyballTask", "VolleyballTask"))
-        self.assertEqual(tasks[index + 1], ("src.tasks.AbyssTask", "AbyssTask"))
+        self.assertIn(("src.tasks.AbyssTask", "AbyssTask"), tasks)
+        self.assertNotIn("TracklessRealmTask", [name for _module, name in tasks])
 
     def test_task_uses_abyss_mixin_and_owns_use_ult_key(self):
         self.assertTrue(issubclass(AbyssTask, ax.AbyssTaskMixin))

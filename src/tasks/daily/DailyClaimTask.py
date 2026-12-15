@@ -1,14 +1,17 @@
-from ok import CannotFindException, TaskDisabledException, find_color_rectangles
+from ok import (
+    CannotFindException,
+    TaskDisabledException,
+    find_color_rectangles,
+)
 
 from src import text_white_color
 from src.Labels import Labels
 from src.lw.daily_claim_ext import DailyClaimExtMixin  # [lw]
-from src.tasks.BaseNTETask import BaseNTETask
-from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.tasks.BaseStaminaTask import BaseStaminaTask
 from src.utils import image_utils as iu
 
 
-class DailyClaimTask(DailyClaimExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
+class DailyClaimTask(DailyClaimExtMixin, BaseStaminaTask):  # [lw]
     CONF_CLAIM_MAIL = "邮件"
     CONF_CLAIM_ACTIVITY = "活跃度奖励"
     CONF_CLAIM_BATTLE_PASS = "环期任务奖励"
@@ -45,10 +48,12 @@ class DailyClaimTask(DailyClaimExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         }
         self.lw_begin_claims()  # [lw]
         for key, task in tasks.items():
-            self.ensure_main()
-            if self.config.get(key, True):
-                results.append(self.lw_run_claim_item(key, task))  # [lw] isolate + reason
+            if not self.config.get(key, True):
+                continue
+            self.ensure_main(check_exit=True)
+            results.append(self.lw_run_claim_item(key, task))  # [lw] 每项单独失败并记原因
 
+        self.lw_report_claim_failures()  # [lw]
         return all(result is not False for result in results)
 
     def open_mail_panel(self):
@@ -72,30 +77,23 @@ class DailyClaimTask(DailyClaimExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         self.sleep(1)
         return True
 
-    def open_activity_panel(self):
-        def action():
-            self.openF1panel()
-            self.lw_click_f1_sidebar("activity")  # [lw] 识别侧栏图标点击, 不依赖固定坐标
-            self.sleep(0.5)
-            return self.wait_panel(Labels.f1_activity_panel)
-
-        self.log_info("开启活跃度面板")
-        result = self.retry_on_action(action, self.ensure_main)
-        if not result:
-            self.log_error("无法找到活跃度面板")
-            return False
-        return True
-
     def claim_activity_rewards(self):
         self.log_info("正在领取活跃度奖励")
-        if not self.open_activity_panel():
-            return False
+        self.open_f1_activity()
+        self.operate(
+            lambda: self.scroll(0.2379, 0.7285, 200),
+            block=True,
+        )
+        self.sleep(1)
         if self.find_one(Labels.f1_activity_mission):
             self.operate_click(0.2348, 0.7653)
             self.sleep(2)
 
         target = self.get_activity_reward_box()
         if not target:
+            if self.find_one(Labels.f1_activity_claimed, box=Labels.box_f1_activity_reward):
+                self.log_info("活跃度奖励已领取")
+                return True
             return self.lw_no_activity_reward_box()  # [lw] 活跃度满且都领过不算失败
         self.wait_until(
             lambda: not self.get_activity_reward_box(),
@@ -121,7 +119,7 @@ class DailyClaimTask(DailyClaimExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         def action():
             if not self.lw_open_f2_panel():  # [lw] quiet: F2 may be absent between pools
                 return None
-            self.operate_click(0.0570, 0.3451)
+            self.operate_click(*self.pos.panels.f2.mission)
             self.sleep(0.5)
             return self.wait_panel(Labels.f2_mission_panel)
 

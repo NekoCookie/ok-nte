@@ -35,7 +35,6 @@ Blackbird's turn; the routing above is the same in every mode:
   blackbird_coaxis); Q2 comes before the form runs out or ahead of the E that opens Dark Star.
 """
 
-import time
 from dataclasses import replace
 from enum import Enum
 
@@ -55,6 +54,7 @@ from src.lw.coaxis import (
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.config_group import config_group
+from src.utils import clock
 
 MODE = "黑羽副C打法"
 MODE_SAKIRI_OPENING = "早雾起手(黑羽Q1Q2E)"
@@ -348,7 +348,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             )
         return profile
 
-    def combat_plan(self, context):
+    def combat_plan(self):
+        # [lw] RU binds it for each planner cycle; None only in offline plan checks.
+        context = self._combat_context
         # The combat her state belongs to; a later combat does not inherit it.
         self.state_session = getattr(self.task, "combat_session", None)
         coaxis_enabled = bool(coordinated_axis_partners(self, context))
@@ -682,7 +684,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             post_action=lambda: click and self._click_during_ultimate_unfreeze(),
             time_out=2,
         )
-        duration = time.time() - start
+        duration = clock.now() - start
         self.task.lw_add_freeze_duration(start, duration, cause="ultimate")
         return duration
 
@@ -800,13 +802,22 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return False
         started = self._stamp()
         self.stint_opens_dark_star = True
-        context.request_route(
+        route_over = self._dark_star_route_over = (
+            lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT
+        )
+        handle = context.request_route(
             [FollowupStep.for_entry_reaction(requiem)],
             reason="blackbird cycle opens dark star with requiem",
-            until=lambda: self._elapsed(started) >= self.DARK_STAR_REACTION_WAIT,
+            until=route_over,
             return_to_source=return_to_source,
             on_finish=self._finish_dark_star_relay,
         )
+        if return_to_source:
+            # Requiem only lands the ring entry, then Blackbird is back for E -> Q1.
+            planner = getattr(self.task, "combat_planner", None)
+            mark = getattr(planner, "lw_leave_before_action", None)
+            if callable(mark):
+                mark(handle)
         return True
 
     def witch_q1_ready(self) -> bool:
@@ -827,17 +838,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     Q1_RETRY_AFTER_NO_EFFECT = 1.5
 
     def lw_action_gives_up(self, action_type, result, now) -> bool:
-        if action_type != "ultimate" or not result.get("clicked") or result.get(
-            "animation_start"
-        ):
+        if action_type != "ultimate" or not result.sent or result.animation_start:
             return False
-        if "lw_diag" not in result:
+        # RU's result is a slots dataclass; the per-press state lives here, keyed by it.
+        press = getattr(self, "_lw_q_press", None)
+        if press is None or press[0] is not result:
             diag_start = getattr(self.task, "lw_stint_diag_start", None)
             label = "q2 press" if self.in_ult else "q1 press"
-            result["lw_diag"] = diag_start(self, label) if callable(diag_start) else None
-        if result["lw_diag"] is not None:
-            result["lw_diag"].capture(getattr(self.task, "frame", None), "ultimate_press")
-        first = result.setdefault("lw_first_click_at", result.get("action_time") or now)
+            diag = diag_start(self, label) if callable(diag_start) else None
+            press = self._lw_q_press = (result, result.action_time or now, diag)
+        _result, first, diag = press
+        if diag is not None:
+            diag.capture(getattr(self.task, "frame", None), "ultimate_press")
         if now - first < self.ULTIMATE_NO_EFFECT_GIVE_UP - 1e-9:
             return False
         self.logger.info(
@@ -1253,6 +1265,15 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     DARK_STAR_WAIT_ATTACK_INTERVAL = 0.1
 
+    def lw_strict_route_wait(self) -> bool:
+        """RU waits a route on her ring with 0.15s of normals per loop; hers runs to the end."""
+
+        context = self._combat_context
+        if not self.stint_opens_dark_star or context is None:
+            return False
+        self._attack_while_dark_star_ring_fills(context)
+        return True
+
     def _attack_while_dark_star_ring_fills(self, context) -> None:
         """Normals every 0.1s while the Dark Star route waits for her full ring.
 
@@ -1266,7 +1287,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         diag = RingWaitDiag(self)
         # Program guard over the route's own 3s: the loop never outlives a route it lost.
         deadline = self._stamp() + self.DARK_STAR_REACTION_WAIT + 0.5
-        while context.has_strict_route() and self._stamp() < deadline:
+        # RU expires the route only when the planner settles; its deadline is checked here.
+        route_over = getattr(self, "_dark_star_route_over", None) or (lambda: False)
+        while context.has_strict_route() and not route_over() and self._stamp() < deadline:
             tick = self._stamp()
             self.task.next_frame()
             ring_full = bool(self.is_cycle_full())
@@ -1278,7 +1301,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     @staticmethod
     def _stamp() -> float:
         # Same clock as the freeze records behind time_elapsed_accounting_for_freeze.
-        return time.time()
+        return clock.now()
 
     def _elapsed(self, since: float) -> float:
         return self.time_elapsed_accounting_for_freeze(since)

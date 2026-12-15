@@ -1,9 +1,9 @@
 from ok import TaskDisabledException
-from qfluentwidgets import FluentIcon
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.lw.ocr_click_ext import OcrClickTaskMixin  # [lw]
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
 
 
 class OcrClickTask(OcrClickTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
@@ -13,7 +13,7 @@ class OcrClickTask(OcrClickTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
         super().__init__(*args, **kwargs)
         self.name = "OCR识别点击"
         self.description = "全屏OCR识别配置的文字并按优先级循环点击, 遇到战斗自动战斗, 手动停止或到时结束"
-        self.icon = FluentIcon.SEARCH
+        self.icon = task_icon("skip")
         self.configure_ocr_click()
 
     def run(self):

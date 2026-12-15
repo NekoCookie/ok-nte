@@ -1,7 +1,7 @@
 # [lw] BaseChar 的用户扩展: 技能打断恢复、空闲平A填充、输入模式重试和大招演出保护等。
 # 接线: class BaseChar(CharExtMixin), self 即角色实例。
-import time
 from typing import TYPE_CHECKING
+from src.utils import clock
 
 if TYPE_CHECKING:
     from src.char.BaseChar import BaseChar
@@ -21,10 +21,6 @@ class CharExtMixin(_CharProxy):
     SKILL_SETTLE_MAX_DURATION = 0.5
     SKILL_SETTLE_INTERVAL = 0.1
     SKILL_SETTLE_MIN_ON_CD = 1.0
-    # 大招演出结束(已回到队伍画面)后,等"时停解除/CD 开始走"的精确确认超时。
-    # 正常 1~2s 内 condition 就满足;深渊换层等场景下大招图标区识别会失效,会一直空等到
-    # 超时,导致角色卡住十几秒不切人。这第二段只用来算 freeze 时长,缩短它纯止血、不影响放招。
-    ULTIMATE_UNFREEZE_TIMEOUT = 4
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -66,7 +62,7 @@ class CharExtMixin(_CharProxy):
 
         if clicked:
             # CD 对照诊断用: 切上场后自己放了技能, 在场读数就是新 CD, 不能拿来对照推算。
-            self.lw_last_skill_press_at = result.get("action_time") or time.time()
+            self.lw_last_skill_press_at = result.action_time or self.clock.now()
         if not clicked or animated:
             return
         cooldown, max_duration = getattr(
@@ -75,23 +71,21 @@ class CharExtMixin(_CharProxy):
             (self.lw_skill_cooldown_hint(), None),
         )
         self.settle_skill_after_cast(
-            result["action_time"],
+            result.action_time,
             cooldown,
             max_duration=max_duration,
             down_time=down_time,
         )
 
+    def lw_strict_route_wait(self) -> bool:
+        """Run this character's own wait while a strict route waits on her; False: RU's."""
+
+        return False
+
     def lw_action_gives_up(self, action_type, result, now) -> bool:
         """Stop pressing an action that shows no effect although its icon stays ready."""
 
         return False
-
-    def lw_after_action_poll(self, has_animation):
-        """Advance the frame after an action without misclassifying a valid animation."""
-
-        self.task.next_frame()
-        if not has_animation:
-            self.check_combat()
 
     def settle_skill_after_cast(
         self,
@@ -116,8 +110,8 @@ class CharExtMixin(_CharProxy):
         down_time = 0.01 if down_time is None else down_time
         duration = self.SKILL_SETTLE_MAX_DURATION if max_duration is None else max_duration
         self.logger.info("放招后触发闪避, 留场结算技能(校准/补放)")
-        deadline = time.time() + duration
-        while time.time() < deadline:
+        deadline = clock.now() + duration
+        while clock.now() < deadline:
             self.task.next_frame()
             # 只认本帧 OCR 原始 CD；推算 CD 会被刚写入的标称值污染。
             raw = self.task.skill_ocr_raw(self.index)
@@ -152,12 +146,12 @@ class CharExtMixin(_CharProxy):
     def _current_char_still_self(self):
         return self.task.get_current_char(raise_exception=False) is self
 
-    def _skill_still_available_after_input_mode_delay(self, has_animation=False):
-        self.sleep(self.SKILL_INPUT_MODE_RETRY_DELAY, sleep_check=False)
+    def _skill_still_available_after_input_mode_delay(self):
+        self.sleep(self.SKILL_INPUT_MODE_RETRY_DELAY, checks=self.SleepChecks.NONE)
         self.task.next_frame()
-        # 带动画技能按键后可能先隐藏目标/UI，再由外层动作循环确认 animation。
-        # 此处若做完整战斗检查，会与大招起手一样把正常演出误判为脱战。
-        if not has_animation:
+        # 带动画技能按键后可能先隐藏队伍/目标 UI, 再由 RU 动作循环确认 animation。
+        # 只在仍处于队伍画面时做战斗检查, 避免把正常演出误判为脱战。
+        if self.task.is_in_team():
             self.check_combat()
         return (
             self._current_char_still_self()
@@ -166,7 +160,7 @@ class CharExtMixin(_CharProxy):
             and self.skill_available()
         )
 
-    def lw_skill_send_action(self, down_time, has_animation=False):
+    def lw_skill_send_action(self, down_time):
         """click_skill 的发键动作: 首次按键后若技能仍就绪(输入模式没吃到键), 重试一次。"""
         state = {"retry_used": False}
 
@@ -176,9 +170,7 @@ class CharExtMixin(_CharProxy):
             )
             if sent is False or state["retry_used"]:
                 return sent
-            if not self._skill_still_available_after_input_mode_delay(
-                has_animation=has_animation
-            ):
+            if not self._skill_still_available_after_input_mode_delay():
                 return sent
 
             state["retry_used"] = True

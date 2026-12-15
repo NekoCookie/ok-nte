@@ -61,17 +61,17 @@ class TestTouchScrollPatch(unittest.TestCase):
         self.assertTrue(swallowed)
 
     def test_install_replaces_every_imported_copy(self):
-        from ok.ui.qt import MainWindow
+        from ok.ui.qt.tasks import TemplateTab
         from ok.ui.qt.widget import Tab
 
         original = touch_scroll.enable_touch_scrolling
         self.addCleanup(setattr, touch_scroll, "enable_touch_scrolling", original)
-        self.addCleanup(setattr, MainWindow, "enable_touch_scrolling", MainWindow.enable_touch_scrolling)
+        self.addCleanup(setattr, TemplateTab, "enable_touch_scrolling", TemplateTab.enable_touch_scrolling)
         self.addCleanup(setattr, Tab, "enable_touch_scrolling", Tab.enable_touch_scrolling)
 
         touch_scroll_patch.install_touch_scroll_patch()
 
-        for module in (touch_scroll, MainWindow, Tab):
+        for module in (touch_scroll, TemplateTab, Tab):
             self.assertIs(module.enable_touch_scrolling, touch_scroll_patch.enable_touch_scrolling)
 
 

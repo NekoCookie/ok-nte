@@ -39,7 +39,7 @@ class _Task(LongPressDiagMixin, _Base):
 class TestLongPressDiag(unittest.TestCase):
     def _hold(self, task, seconds, key="left"):
         clock = [100.0]
-        with mock.patch.object(long_press_diag.time, "time", lambda: clock[0]):
+        with mock.patch("src.utils.clock.now", lambda: clock[0]):
             task.mouse_down(key=key)
             clock[0] += seconds
             task.mouse_up(key=key)

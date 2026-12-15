@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.lw.team_roster import TeamReloadRequested, TeamRosterChange
+from src.combat.BaseCombatTask import SleepCheckSkip
 from src.tasks.trigger.AutoCombatTask import AutoCombatTask
 
 
@@ -27,6 +28,8 @@ def make_run_task(use_ult_config):
     t.get_current_char = mock.MagicMock(return_value=mock.MagicMock())
     t.combat_end = mock.MagicMock()
     t._executor = mock.MagicMock(onetime_tasks=[])
+    t._turn_on_retarget = False
+    t.sleep_check_skip = SleepCheckSkip()
     return t
 
 
@@ -103,14 +106,16 @@ class TestUseUltimateConfig(unittest.TestCase):
 
     def test_team_reload_skips_one_shot_combat_opening(self):
         t = AutoCombatTask.__new__(AutoCombatTask)
-        t.load_chars = mock.MagicMock(return_value=True)
+        t.load_chars = mock.MagicMock(
+            side_effect=lambda: getattr(t, "_lw_force_full_scan", False)
+        )
         t.switch_to_combat_start_char = mock.MagicMock()
         t._in_combat = False
 
         self.assertTrue(t._reload_combat_team())
 
         self.assertTrue(t._in_combat)
-        t.load_chars.assert_called_once_with(force_full_scan=True)
+        t.load_chars.assert_called_once_with()  # RU signature; the full scan is a flag
         t.switch_to_combat_start_char.assert_called_once_with()
 
     def test_combat_start_reaches_auto_combat_start_priority_override(self):
@@ -120,6 +125,7 @@ class TestUseUltimateConfig(unittest.TestCase):
                 t = AutoCombatTask.__new__(AutoCombatTask)
                 t.config = {AutoCombatTask.CONF_COMBAT_START_PRIORITY: enabled}
                 t.combat_session = None
+                t.sleep_check_skip = SleepCheckSkip()
                 t.lw_prepare_combat_start = mock.MagicMock(return_value=False)
                 t.click = mock.MagicMock()
                 current = mock.MagicMock()

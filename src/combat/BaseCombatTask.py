@@ -1,26 +1,32 @@
 import re
-import time
 from bisect import bisect_right
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from enum import Enum
+from sys import exception
+from traceback import walk_tb
 
 import cv2
 import numpy as np
 from ok import Box, Logger, safe_get
+from ok.task.exceptions import FinishedException, TaskDisabledException
 
 from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.core.CharFactory import get_char_by_id, get_char_by_impl_id, get_char_by_pos
+from src.char.core.CharRegistry import char_registry
 from src.char.custom.CustomCharManager import CustomCharManager
 from src.combat.CombatCheck import CombatCheck
-from src.combat.planner import CombatPlanner
+from src.combat.planner import CombatPlanner, SwitchDecision
+from src.events import communicate
 from src.Labels import Labels
 from src.lw.combat_ext import CombatExtMixin  # [lw]
 from src.sound_trigger.SoundCombatContext import ACTION_UNSET, SoundCombatContext
 from src.tasks.mixin.CharUIMixin import CharElementUIMixin
 from src.utils import game_filters as gf
 from src.utils import image_utils as iu
+from src.utils.clock import TimePoint
 
 logger = Logger.get_logger(__name__)
 cd_regex = re.compile(r"\d{1,2}\.\d")
@@ -34,8 +40,10 @@ class NotInCombatException(Exception):
 
 @dataclass
 class SleepCheckSkip:
-    sound_combat_context: bool = False
-    check_combat: bool = False
+    """Checks stay disabled until a task enters its combat phase."""
+
+    sound_combat_context: bool = True
+    check_combat: bool = True
 
     @property
     def all(self) -> bool:
@@ -57,7 +65,7 @@ class TeamSurvivalStatus(Enum):
 class CombatSession:
     """一次实际战斗的生命周期状态。"""
 
-    combat_start: float
+    combat_start: TimePoint
     switch_enabled: bool = True
     use_ultimate: bool = True
     start_char: "BaseChar | None" = None
@@ -66,7 +74,7 @@ class CombatSession:
 
 
 class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
-    """基础战斗任务类，封装了游戏"鸣潮"中角色自动化操作的通用逻辑。"""
+    """基础战斗任务类，封装了游戏中角色自动化操作的通用逻辑。"""
 
     hot_key_verified = False  # 热键是否已验证
     FREEZE_DURATION_RETENTION_SECONDS = 20 * 60
@@ -110,15 +118,14 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         self.element_reaction_counts = {}
         self.combat_planner = CombatPlanner(self)
         self.clear_element_reactions()
-        self.preheat_element_template_cache_async()
         CustomCharManager().preheat_feature_cache_async()
 
     @property
     def combat_session(self) -> CombatSession:
         """返回当前战斗会话, 必要时按默认策略创建。"""
 
-        if getattr(self, "_combat_session", None) is None:
-            self._combat_session = CombatSession(combat_start=time.time())
+        if getattr(self, "_combat_session", None) is None:  # [lw] 测试替身可不经 __init__
+            self._combat_session = CombatSession(combat_start=self.clock.now())
         return self._combat_session
 
     @combat_session.setter
@@ -129,11 +136,13 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         """初始化本场战斗, 执行一次首切并记录实际首发角色。
 
         此方法是战斗开始阶段唯一的副作用入口。首发角色已记录时直接复用。
+        Checks are enabled for a new session; repeated calls preserve temporary pauses.
         """
 
         session = self.combat_session
         if session.start_char is None:
-            session.combat_start = time.time()
+            self.sleep_check_skip.all = False
+            session.combat_start = self.clock.now()
             if not self.lw_prepare_combat_start():  # [lw] Run the input-sensitive opening first.
                 self.click(after_sleep=0.25)
                 self.switch_to_combat_start_char()
@@ -190,13 +199,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         """
         if not self.chars:
             return -1
-        min_time = float("inf")
-        min_index = -1
-        for char in self.chars:
-            if char.last_switch_time < min_time:
-                min_time = char.last_switch_time
-                min_index = char.index
-        return min_index
+        return min(self.chars, key=lambda char: char.last_switch_time).index
 
     def _get_element_ring_pair(self, element_a: Element, element_b: Element):
         index_a = self.element_ring_index.get(element_a)
@@ -230,6 +233,16 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             if count > 0:
                 reaction_info.append(f"{reaction_name}: {count}")
         self.info_set("环合反应", reaction_info)
+
+    def can_element_react(self, char_a: "BaseChar", char_b: "BaseChar") -> bool:
+        """检查两名角色的元素能否环合; 满资源状态由切人决策另行检查。"""
+
+        return (
+            char_a is not None
+            and char_b is not None
+            and char_a is not char_b
+            and self._get_element_ring_pair(char_a.element, char_b.element) is not None
+        )
 
     def record_element_reaction(self, char_a: "BaseChar", char_b: "BaseChar") -> bool:
         if char_a is None or char_b is None:
@@ -282,22 +295,29 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         next_pair = self._get_element_ring_pair(source_char.element, next_target.element)
         previous_count = self.element_reaction_counts.get(previous_pair, 0)
         next_count = self.element_reaction_counts.get(next_pair, 0)
-        if previous_count <= next_count:
+        if previous_count == next_count:
+            if source_char.element == Element.WHITE:
+                return next_target
+            if source_char.element == Element.PURPLE:
+                return previous_target
+        elif previous_count < next_count:
             return previous_target
         return next_target
 
-    def add_freeze_duration(self, start, duration=-1.0, freeze_time=0.1):
+    def add_freeze_duration(self, start: float, duration=-1.0, freeze_time=0.1):
         """添加冻结持续时间。用于精确计算技能冷却等。
 
         Args:
-            start (float): 冻结开始时间。
+            start (float): 单调时钟的冻结开始时间。
             duration (float, optional): 冻结持续时间。如果为-1.0, 则根据当前时间计算。默认为 -1.0。
             freeze_time (float, optional): 认为发生冻结的最小持续时间。默认为 0.1。
         """
+        if not start or start < 0:
+            return
         if duration < 0:
-            duration = time.time() - start
-        if start > 0 and duration > freeze_time:
-            current_time = time.time()
+            duration = self.clock.now() - start
+        if duration > freeze_time:
+            current_time = self.clock.now()
             while (
                 self.freeze_durations
                 and self.freeze_durations[0][0]
@@ -315,17 +335,17 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             self.freeze_durations.clear()
             self.freeze_durations.extend(records)
 
-    def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False) -> float:
+    def time_elapsed_accounting_for_freeze(self, start: float, intro_motion_freeze=False) -> float:
         """计算扣除冻结时间后经过的时间。
 
         Args:
-            start (float): 开始时间戳。
+            start (float): 单调时钟的开始时间。
             intro_motion_freeze (bool, optional): 是否考虑角色入场动画的特殊冻结。默认为 False。
 
         Returns:
             float: 扣除冻结后实际经过的时间 (秒)。
         """
-        if start < 0:
+        if not start or start < 0:
             return 10000
         to_minus = 0
         for freeze_start, duration, freeze_time in reversed(self.freeze_durations):
@@ -341,10 +361,10 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             to_minus += duration
         if to_minus != 0:
             self.log_debug_gated(f"time_elapsed_accounting_for_freeze to_minus {to_minus}")
-        return time.time() - start - to_minus
+        return self.clock.now() - start - to_minus
 
     def refresh_cd(self):
-        """刷新技能冷却，统一使用 LW 锚定与去抖实现。"""
+        """刷新技能冷却, 统一使用 LW 锚定与去抖实现。"""
         return self.lw_refresh_cd()  # [lw] 单一路径接入 src/lw/combat_ext.py
 
     def get_cd(self, box_name, char_index=None):
@@ -411,18 +431,18 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             wait_combat_time (int, optional): 等待进入战斗状态的超时时间 (秒)。默认为 200。
             raise_if_not_found (bool, optional): 如果未找到战斗状态是否抛出异常。默认为 True。
         """
-        self.wait_until(
-            self.in_combat, time_out=wait_combat_time, raise_if_not_found=raise_if_not_found
-        )
         try:
+            self.wait_until(
+                self.in_combat, time_out=wait_combat_time, raise_if_not_found=raise_if_not_found
+            )
             self.begin_combat_session()
             self.info["Combat Count"] = self.info.get("Combat Count", 0) + 1
             with self.retarget_turn_policy(enable=retarget_turn):
-                deadline = time.time() + max_combat_time
+                timer = self.clock.timer(timeout=max_combat_time)
                 while self.in_combat():
                     logger.debug(f"combat_once loop {self.chars}")
                     self.get_current_char(raise_exception=True).perform()
-                    if time.time() > deadline:
+                    if timer.expired():
                         self.raise_not_in_combat(
                             f"Combat maximum duration of {max_combat_time}s reached."
                         )
@@ -463,10 +483,10 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         if not guard.should_delay():
             return
 
-        start_time = time.time()
+        start_time = self.clock.now()
         reason = guard.reason or f"{switch_to} switch in guard"
         logger.info(f"switch in delayed: {reason}")
-        while guard.should_delay() and time.time() - start_time < guard.timeout:
+        while guard.should_delay() and self.clock.now() - start_time < guard.timeout:
             self.check_combat()
             if guard.while_waiting is None:
                 current_char.click_with_interval()
@@ -476,40 +496,44 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
         if guard.should_delay():
             logger.warning(
-                f"switch in guard timeout after {time.time() - start_time:.2f}s: {reason}"
+                f"switch in guard timeout after {self.clock.now() - start_time:.2f}s: {reason}"
             )
         else:
-            logger.info(f"switch in guard released after {time.time() - start_time:.2f}s: {reason}")
+            logger.info(
+                f"switch in guard released after {self.clock.now() - start_time:.2f}s: {reason}"
+            )
 
     def _set_current_char(self, current_char: "BaseChar | None", switch_to: "BaseChar", has_intro):
         self.in_animation = False
         if current_char:
             current_char.switch_out()
             if has_intro:
-                current_char.last_outro_time = time.time()
+                current_char.last_outro_time = self.clock.now()
         switch_to.is_current_char = True
         switch_to.has_intro = has_intro
-        switch_to.lw_entry_started_at = time.time()  # [lw] Confirmed entry clock for timed input.
+        switch_to.lw_entry_started_at = self.clock.now()  # [lw] Confirmed entry clock for timed input.
 
     def _switch_to_char(
         self,
-        switch_to: "BaseChar",
+        decision: SwitchDecision,
         current_char: "BaseChar | None" = None,
-        has_intro=False,
         post_action=None,
         free_intro=False,
         retry_intro=False,
         log_prefix="switch char",
         time_out=10,
-        send_switch_attack=True,
+        send_switch_attack=True,  # [lw]
     ):
+        switch_to = decision.target
+        has_intro = decision.has_intro
         current_char_name = current_char.ufn_name if current_char else "None"
+        self.combat_planner.prepare_switch(decision)
         switch_to.has_intro = has_intro
         intro_replanned = False
-        start_time = time.time()
+        start_time = self.clock.now()
         self.scene.clear_health_snapshot()
-        switch_key_sent_at = 0
-        last_index_check = 0
+        switch_key_sent_at = self.clock.UNSET
+        last_index_check = self.clock.UNSET
 
         logger.info(
             f"{log_prefix} {current_char_name} -> {switch_to.ufn_name}, has_intro {has_intro}"
@@ -520,7 +544,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             skip.check_combat = True
 
             while True:
-                current_time = time.time()
+                current_time = self.clock.now()
                 elapsed = current_time - start_time
                 switch_to_name = switch_to.ufn_name
                 frame = self.next_frame()
@@ -534,10 +558,13 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                         self.raise_not_in_combat(info)
                     self.lw_check_restart_dialog()  # [lw] 弹窗会挡住队伍栏
 
-                    if self.lw_switch_target_entered_during_revive_prompt(  # [lw]
-                        current_char,
-                        switch_to,
-                        frame,
+                    if (
+                        self.lw_switch_target_entered_during_revive_prompt(  # [lw]
+                            current_char,
+                            switch_to,
+                            frame,
+                        )
+                        is True
                     ):
                         logger.info(f"{log_prefix} detected by active target during revive prompt")
                         self._set_current_char(current_char, switch_to, has_intro)
@@ -571,12 +598,14 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 intro_ready = current_char is not None and (
                     free_intro or current_char.is_cycle_full()
                 )
+                # A health change must belong to the target of the key already sent.
                 if (
                     retry_intro
+                    and not switch_key_sent_at
                     and not has_intro
                     and not intro_replanned
                     and intro_ready
-                    and not self.lw_is_committing_to_ready_support(switch_to)  # [lw]
+                    and self.lw_is_committing_to_ready_support(switch_to) is not True  # [lw]
                 ):
                     intro_replanned = True
                     new_decision = self._decide_switch_to(
@@ -587,11 +616,10 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                     new_switch_to = new_decision.target
                     new_has_intro = new_decision.has_intro
                     if new_has_intro and new_switch_to != current_char:
-                        if not (
-                            new_decision.strict
-                            or self.combat_planner.has_strict_route(current_char)
-                        ):
+                        if not new_decision.skip_switch_waits:
                             self._wait_switch_in_guard(current_char, new_switch_to, new_has_intro)
+                        self.combat_planner.prepare_switch(new_decision)
+                        decision = new_decision
                         switch_to = new_switch_to
                         has_intro = new_has_intro
                         switch_to.has_intro = True
@@ -611,7 +639,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 attack_interval = self.lw_switch_attack_interval(current_char, switch_to)  # [lw]
                 if send_switch_attack and attack_interval is not None:  # [lw]
                     self.click(action_name="switch_char_click", interval=attack_interval)
-                if switch_key_sent_at <= 0:
+                if not switch_key_sent_at:
                     switch_key_sent_at = current_time
 
                 if elapsed > time_out:
@@ -624,16 +652,22 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
                 self.sleep(0.01)
 
-        if has_intro and current_char:
-            if self.record_element_reaction(current_char, switch_to):
-                self.combat_planner.record_entry_reaction(current_char, switch_to)
-        self.combat_planner.record_switch(switch_to)
+        entry_reaction = bool(
+            has_intro
+            and current_char is not None
+            and self.record_element_reaction(current_char, switch_to)
+        )
+        self.combat_planner.complete_switch(
+            decision,
+            previous_char=current_char,
+            entry_reaction=entry_reaction,
+        )
 
         if post_action:
             logger.debug(f"post_action {post_action}")
             post_action(switch_to, has_intro)
 
-        logger.info(f"{log_prefix} end {(time.time() - start_time):.3f}s")
+        logger.info(f"{log_prefix} end {(self.clock.now() - start_time):.3f}s")
 
     def _mark_dead_char_if_detected(self, switch_to: "BaseChar"):
         if self.find_confirm(self.box_of_screen(0.655, 0.694, 0.709, 0.787, hcenter=True)):
@@ -652,10 +686,10 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         start_time,
         time_out,
     ):
-        early_marker = self.lw_switch_marker_early(switch_key_sent_at, current_time)  # [lw]
-        if switch_key_sent_at > 0 and current_time - switch_key_sent_at >= 0.04:
-            if self.is_health_changed(frame) is True and not (
-                self.lw_switch_health_change_contradicted(switch_to, frame)  # [lw]
+        early_marker = self.lw_switch_marker_early(switch_key_sent_at, current_time) is True  # [lw]
+        if bool(switch_key_sent_at) and current_time - switch_key_sent_at >= 0.04:
+            if self.is_health_changed(frame) is True and (
+                self.lw_switch_health_change_contradicted(switch_to, frame) is not True  # [lw]
             ):
                 return "active health change", last_index_check
 
@@ -665,7 +699,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         use_index_fallback = (
             early_marker  # [lw]
             or self.scene.health_snapshot() is None
-            or switch_key_sent_at <= 0
+            or not switch_key_sent_at
             or current_time - switch_key_sent_at > 0.45
             or current_time - start_time > max(time_out - 0.75, time_out * 0.8)
         )
@@ -707,19 +741,16 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             )
             return
 
-        strict_route_active = self.combat_planner.has_strict_route(current_char)  # [lw]
-        if not (decision.strict or strict_route_active):
+        if not decision.skip_switch_waits:
             self._wait_switch_in_guard(current_char, switch_to, has_intro)
             current_char.wait_switch_cd()
 
-        self.combat_planner.expect_entry_action(switch_to, decision.expected_entry)
         self._switch_to_char(
-            switch_to,
+            decision,
             current_char=current_char,
-            has_intro=has_intro,
             post_action=post_action,
             free_intro=free_intro,
-            retry_intro=not strict_route_active,  # [lw] A strict route must keep its chosen target.
+            retry_intro=True,
             log_prefix=f"planner switch_next_char ({decision.reason})",
         )
 
@@ -749,8 +780,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             f"{current_char.ufn_name} on_combat_end {current_char.index} "
             f"switch next char: {next_char}"
         )
-        start = time.time()
-        while time.time() - start < 6:
+        start = self.clock.now()
+        while self.clock.now() - start < 6:
             in_team, current_index, _ = self.in_team()
             if in_team and current_index != current_char.index:
                 for char in filter(None, self.chars):
@@ -766,6 +797,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         if not self.combat_session.switch_enabled:
             logger.info("combat start switch disabled by task policy")
             return
+
         current_char = self.get_current_char(raise_exception=False)
         decision = self.combat_planner.decide_combat_start_char(current_char)
         switch_to = decision.target
@@ -776,9 +808,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             return
 
         self._switch_to_char(
-            switch_to,
+            decision,
             current_char=current_char,
-            has_intro=decision.has_intro,
             log_prefix=f"planner combat start ({decision.reason})",
         )
 
@@ -852,20 +883,53 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
     def combat_end(self):
         """战斗结束时调用的清理方法。"""
+        # Both combat loops call this from finally, while the original error is available.
+        self._report_external_error(exception())
+        self.sleep_check_skip.all = True
         try:
             self.reset_to_false()
-            SoundCombatContext().clear_task_if(self)
 
             current_char = self.get_current_char(raise_exception=False)
             if current_char:
                 try:
                     self.get_current_char().on_combat_end(self.chars)
                 except Exception as e:
+                    self._report_external_error(e)
                     self.log_error(f"{current_char.ufn_name} on_combat_end error", e)
 
             self._clear_dead_chars()
         finally:
+            SoundCombatContext().clear_task_if(self)
             self.combat_session = None
+
+    def _report_external_error(self, error):
+        if not isinstance(error, Exception) or isinstance(
+            error, (NotInCombatException, TaskDisabledException, FinishedException)
+        ):
+            return
+        source = getattr(error, "_combat_char", None)
+        if not isinstance(source, BaseChar) or getattr(source, "task", None) is not self:
+            source = None
+            for frame, _ in walk_tb(error.__traceback__):
+                candidate = frame.f_locals.get("self")
+                if isinstance(candidate, BaseChar) and getattr(candidate, "task", None) is self:
+                    source = candidate
+        character = combo = ""
+        impl_id = getattr(source, "impl_id", "")
+        if impl_id:
+            character = source.ufn_name
+            combo = CustomCharManager().get_impl_name(impl_id, with_source_prefix=True)
+        message = char_registry.describe_external_error(
+            error, character=character, combo=combo, impl_id=impl_id
+        )
+        if message is not None:
+            self._notify_external_error(message)
+
+    def _notify_external_error(self, message):
+        self.log_error(message)
+        communicate.info_bar_requested.emit(
+            title=self.tr("外置代码"), content=message, success=False, duration=-1
+        )
 
     def _clear_dead_chars(self):
         for char in self.chars:
@@ -899,7 +963,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         )
 
     @contextmanager
-    def skip_sleep_checks(self):
+    def skip_sleep_checks(self) -> Generator[SleepCheckSkip, None, None]:
+        """Temporarily change checks. Keep combat-session start/end outside this scope."""
         old_values = {
             field.name: getattr(self.sleep_check_skip, field.name)
             for field in fields(self.sleep_check_skip)
@@ -910,15 +975,18 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             for check, old_value in old_values.items():
                 setattr(self.sleep_check_skip, check, old_value)
 
+    def can_sound_trigger(self) -> bool:
+        """Allow sound actions when their checks are enabled and no animation is playing."""
+        return not self.sleep_check_skip.sound_combat_context and not self.in_animation
+
     def sleep_check(self):
-        if (
-            not self.sleep_check_skip.sound_combat_context
-            and not self.in_animation
-            and SoundCombatContext.should_interrupt_combat()
-        ):
-            self.log_info("Combat sleep interrupted by sound action")
-            SoundCombatContext().execute_pending_action()
-            SoundCombatContext.wait_for_resume()
+        if self.can_sound_trigger() and SoundCombatContext.should_interrupt_combat():
+            context = SoundCombatContext()
+            if context.is_bound_to(self):
+                self.log_info("Combat sleep interrupted by sound action")
+                context.execute_pending_action(expected_task=self)
+                if context.is_bound_to(self):
+                    context.wait_for_resume()
 
         if not self.sleep_check_skip.check_combat:
             self.check_combat()
@@ -932,12 +1000,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             counter_thresh = self.sound_config.get("Counter Attack Threshold", 0.12)
             dodge_thresh = np.clip(dodge_thresh, 0.0, 1.0)
             counter_thresh = np.clip(counter_thresh, 0.0, 1.0)
-            sound_context.update_config(  # [lw]
-                enable,
-                dodge_all_attacks,
-                dodge_thresh,
-                counter_thresh,
-            )
+            sound_context.update_config(enable, dodge_all_attacks, dodge_thresh, counter_thresh)
         sound_context.update_task(self, dodge_action=dodge_action, counter_action=counter_action)
 
     def check_combat(self):
@@ -948,11 +1011,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         self.check_team_changed_during_combat()  # [lw]
         self.lw_check_restart_dialog()  # [lw]
         self.lw_switch_diag_tail()  # [lw]
-        if self._in_combat:
-            if not self.in_combat():
-                # if self.debug:
-                #     self.screenshot('not_in_combat_calling_check_combat')
-                self.raise_not_in_combat("combat check not in combat")
+        if self._in_combat and not self.in_combat():
+            self.raise_not_in_combat("combat check not in combat")
 
     def in_combat(self):
         with self.skip_sleep_checks() as skip:
@@ -1012,15 +1072,30 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
         box_scaled = self.get_char_box(index).scale(1.1, 1.1)
 
-        old_char = safe_get(self.chars, index) if allow_old_char_fast_path else None
+        old_char = safe_get(self.chars, index) if allow_old_char_fast_path else None  # [lw]
         return get_char_by_pos(self, box_scaled, index, old_char)
 
-    def load_chars(self, force_full_scan: bool | None = None) -> bool:
-        """加载队伍，统一使用 LW 快照重试与弱识别恢复实现。"""
+    def load_chars(self) -> bool:
+        """加载队伍中的角色信息。"""
+        try:
+            return self._load_chars()
+        except Exception as error:
+            # CombatCheck handles detection failures, so diagnose before it catches them.
+            self._report_external_error(error)
+            raise
+        finally:
+            messages = set(char_registry.get_external_errors())
+            previous = getattr(self, "_reported_external_load_errors", set())
+            self._reported_external_load_errors = messages
+            for message in sorted(messages - previous):
+                self._notify_external_error(message)
+
+    def _load_chars(self) -> bool:
+        """[lw] 统一使用 LW 快照重试与弱识别恢复实现 (src/lw/combat_ext.py lw_load_chars)。"""
         # [lw] A new combat starts with _in_combat=False but retains self.chars for
         # cooldown/state cleanup. Do not let that previous roster bias fresh recognition.
-        if force_full_scan is None:
-            force_full_scan = not self._in_combat
+        # A team reload forces a full scan through lw_reload_chars_full_scan().
+        force_full_scan = getattr(self, "_lw_force_full_scan", False) or not self._in_combat
         return self.lw_load_chars(
             preserve_on_weak=True,
             force_full_scan=force_full_scan,
@@ -1161,9 +1236,6 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
         feature = self.get_feature_by_name(Labels.ult_ready).mat
         mask = mask_function(feature)
-        # image = target_box.scale(1.1).crop_frame(self.frame)
-
-        # iu.show_images([feature, image], ["feature", "image"])
         search_area = gf.ultimate_ready_filter(target_box.crop_frame(self.frame))
         ret = find_best_overlap(feature, search_area, mask, target_box)
         conf = ret.confidence if ret else -1

@@ -20,6 +20,7 @@ from src.lw.combat_templates import SakiriBuffSupport
 from src.lw.daffodill_sub_dps import ARC_ACTIVE, ARC_LOCKED, ARC_READY, DaffodillSubDps
 from src.lw.zankou_main_dps import ZankouMainDps
 from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _mate, _run_entry
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
 Element = BaseChar.ElementType
 
@@ -198,7 +199,7 @@ class TestDaffodillEntry(unittest.TestCase):
         with patch, mock.patch(
             "src.lw.daffodill_sub_dps.perform_dark_star_relay", return_value=True
         ) as relay:
-            plan = char.combat_plan(None)
+            plan = bind_plan(char, None)
             first = next(plan.entry())
             self.assertEqual(first.name, "DaffodillSubDps_dark_star_relay")
             self.assertTrue(first.execute(None))

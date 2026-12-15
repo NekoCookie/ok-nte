@@ -4,9 +4,9 @@
 # character's heavy (Zankou 0.85s, Blackbird 0.9s) sent while the game still shows her.
 # Every left hold >= LONG_PRESS_SECONDS logs the believed char, the marker read on the
 # frame at press time and the last switch's detection. Remove after the cause is found.
-import time
 
 from ok import Logger
+from src.utils import clock
 
 logger = Logger.get_logger(__name__)
 
@@ -40,7 +40,7 @@ class LongPressDiagMixin:
         self._lw_lp_last_switch = {
             "src": _char_name(current_char),
             "dst": _char_name(switch_to),
-            "started": time.time(),
+            "started": clock.now(),
             "reason": None,
             "detected": None,
         }
@@ -49,7 +49,7 @@ class LongPressDiagMixin:
         switch = getattr(self, "_lw_lp_last_switch", None)
         if switch is not None and switch["detected"] is None:
             switch["reason"] = reason
-            switch["detected"] = time.time()
+            switch["detected"] = clock.now()
 
     # ---------- left button ----------
 
@@ -72,7 +72,7 @@ class LongPressDiagMixin:
         return result
 
     def _lw_long_press_on_down(self) -> None:
-        now = time.time()
+        now = clock.now()
         previous = getattr(self, "_lw_lp_down", None)
         if previous is not None:
             # The previous down never got a matching up: the button may have stayed held.
@@ -95,7 +95,7 @@ class LongPressDiagMixin:
         self._lw_lp_down = None
         if down is None:
             return
-        held = time.time() - down["at"]
+        held = clock.now() - down["at"]
         if held < LONG_PRESS_SECONDS:
             return
         marker_index, marker_text = self._lw_long_press_marker(down["frame"])

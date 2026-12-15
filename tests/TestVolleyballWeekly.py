@@ -13,7 +13,7 @@ from src.lw.volleyball_weekly import (
     volleyball_mode,
     weekly_slot,
 )
-from src.tasks.VolleyballTask import VolleyballTask
+from src.tasks.onetime.VolleyballTask import VolleyballTask
 
 
 class WeeklyHarness(VolleyballWeeklyMixin):

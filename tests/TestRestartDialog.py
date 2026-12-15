@@ -32,13 +32,13 @@ def make_task(enabled=True, texts=()):
 class TestRestartDialogEndsCombat(unittest.TestCase):
     def test_the_dialog_ends_the_combat(self):
         task = make_task(texts=("重新挑战", "退出挑战"))
-        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+        with mock.patch("src.utils.clock.now", return_value=10.0):
             with self.assertRaises(NotInCombatException):
                 task.lw_check_restart_dialog()
 
     def test_the_end_shows_in_the_window_log(self):
         task = make_task(texts=("重新挑战", "退出挑战"))
-        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+        with mock.patch("src.utils.clock.now", return_value=10.0):
             with self.assertRaises(NotInCombatException):
                 task.lw_check_restart_dialog()
         task.log_info.assert_called_once()
@@ -47,7 +47,7 @@ class TestRestartDialogEndsCombat(unittest.TestCase):
     def test_the_end_of_combat_retarget_stops_at_the_dialog(self):
         # Live 2026-10-19: the dialog hides the team bar; the retarget ran out its 3s.
         task = make_task(texts=("重新挑战", "退出挑战"))
-        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+        with mock.patch("src.utils.clock.now", return_value=10.0):
             self.assertTrue(task.lw_retarget_interrupt())
         self.assertFalse(make_task(texts=()).lw_retarget_interrupt())
 
@@ -55,19 +55,19 @@ class TestRestartDialogEndsCombat(unittest.TestCase):
         task = make_task(texts=("重新挑战", "退出挑战"))
         task._lw_overlap_stint_depth = 1
         task.check_team_changed_during_combat = mock.MagicMock()
-        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+        with mock.patch("src.utils.clock.now", return_value=10.0):
             with self.assertRaises(NotInCombatException):
                 task.check_combat()
         task.check_team_changed_during_combat.assert_not_called()
 
     def test_one_button_alone_is_not_the_dialog(self):
         task = make_task(texts=("退出挑战",))
-        with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+        with mock.patch("src.utils.clock.now", return_value=10.0):
             task.lw_check_restart_dialog()
 
     def test_checks_at_most_every_half_second(self):
         task = make_task(texts=())
-        with mock.patch("src.lw.combat_ext.time.time", side_effect=[10.0, 10.3, 10.5]):
+        with mock.patch("src.utils.clock.now", side_effect=[10.0, 10.3, 10.5]):
             for _ in range(3):
                 task.lw_check_restart_dialog()
         self.assertEqual(task.ocr.call_count, 2)
@@ -77,7 +77,7 @@ class TestRestartDialogEndsCombat(unittest.TestCase):
             with self.subTest(enabled=enabled, in_combat=in_combat):
                 task = make_task(enabled=enabled, texts=("重新挑战", "退出挑战"))
                 task._in_combat = in_combat
-                with mock.patch("src.lw.combat_ext.time.time", return_value=10.0):
+                with mock.patch("src.utils.clock.now", return_value=10.0):
                     task.lw_check_restart_dialog()
                 task.ocr.assert_not_called()
 

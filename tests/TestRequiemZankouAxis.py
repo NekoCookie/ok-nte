@@ -10,7 +10,7 @@ from ok import TaskDisabledException
 
 from src.Labels import Labels
 from src.char.Requiem import Requiem
-from src.char.BaseChar import BaseChar
+from src.char.BaseChar import BaseChar, _AvailableActionResult, _AvailableActionStatus
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot
 from src.lw.blackbird_sub_dps import Step
@@ -34,6 +34,7 @@ from src.lw.coaxis import (
 from src.lw.zankou_main_dps import ZankouMainDps
 from src.tasks.trigger.AutoCombatTask import AutoCombatTask
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
 
 class FakeClock:
@@ -237,12 +238,12 @@ class FakeOpeningTask:
 
     def _switch_to_char(
         self,
-        switch_to,
+        decision,
         current_char,
-        has_intro,
         log_prefix,
         send_switch_attack=True,
     ):
+        switch_to, has_intro = decision.target, decision.has_intro
         self.switches.append((current_char, switch_to, has_intro, log_prefix))
         self.switch_attack_options.append(send_switch_attack)
         current_char.is_current_char = False
@@ -311,6 +312,7 @@ def make_combat_pair(combat_enabled=True):
         chars=[],
         get_task_by_class=lambda _: config_task,
         next_frame=mock.MagicMock(),
+        combat_session=SimpleNamespace(use_ultimate=True, switch_enabled=True),
     )
     requiem = Requiem.__new__(Requiem)
     requiem.index = 0
@@ -324,6 +326,7 @@ def make_combat_pair(combat_enabled=True):
     zankou.is_dead = False
     zankou.task = task
     zankou.logger = mock.MagicMock()
+    zankou.is_current_char = False
     task.chars = [requiem, zankou]
     context = SimpleNamespace(chars=task.chars)
     return requiem, zankou, context
@@ -353,17 +356,17 @@ class TestRequiemZankouAxis(unittest.TestCase):
     def test_combat_switch_off_keeps_original_requiem_and_zankou_plans(self):
         requiem, zankou, context = make_combat_pair(combat_enabled=False)
 
-        requiem_names = {action.name for action in requiem.combat_plan(context).actions}
+        requiem_names = {action.name for action in bind_plan(requiem, context).actions}
         self.assertIn("Requiem_double_4a", requiem_names)
         self.assertNotIn("Requiem_coordinated_axis", requiem_names)
         with mock.patch.object(Zankou, "combat_plan", return_value="ru-plan") as ru_plan:
-            self.assertEqual(zankou.combat_plan(context), "ru-plan")
-        ru_plan.assert_called_once_with(context)
+            self.assertEqual(bind_plan(zankou, context), "ru-plan")
+        ru_plan.assert_called_once_with()
 
     def test_combat_switch_on_replaces_requiem_fallback_and_removes_zankou_skill(self):
         requiem, zankou, context = make_combat_pair(combat_enabled=True)
 
-        requiem_plan = requiem.combat_plan(context)
+        requiem_plan = bind_plan(requiem, context)
         requiem_names = {action.name for action in requiem_plan.actions}
         self.assertIn("Requiem_coordinated_axis", requiem_names)
         self.assertNotIn("Requiem_double_4a", requiem_names)
@@ -376,15 +379,16 @@ class TestRequiemZankouAxis(unittest.TestCase):
         self.assertEqual(next(requiem_plan.entry()).name, "Requiem_coordinated_axis")
         requiem._maybe_trigger_g_skill.assert_called_once_with()
 
-        zankou_plan = zankou.combat_plan(context)
+        # RU's ultimate action binds click_ultimate when the plan is built.
+        zankou.click_ultimate = mock.MagicMock(return_value=True)
+        zankou._wait_for_awakened_second_ultimate = mock.MagicMock(return_value=False)
+        zankou_plan = bind_plan(zankou, context)
         zankou_names = {action.name for action in zankou_plan.actions}
         self.assertEqual(
             zankou_names,
             {"ZankouMainDps_ultimate", "ZankouMainDps_coordinated_axis"},
         )
         self.assertFalse(any(action.slot == ActionSlot.SKILL for action in zankou_plan.actions))
-        zankou.click_ultimate = mock.MagicMock(return_value=True)
-        zankou._wait_for_awakened_second_ultimate = mock.MagicMock(return_value=False)
         ultimate = next(
             action for action in zankou_plan.actions if action.name == "ZankouMainDps_ultimate"
         )
@@ -406,7 +410,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         zankou._wait_for_awakened_second_ultimate = mock.MagicMock(return_value=True)
 
-        plan = zankou.combat_plan(context)
+        plan = bind_plan(zankou, context)
         scheduled_ultimate = next(
             action for action in plan.actions if action.name == "ZankouMainDps_ultimate"
         )
@@ -431,7 +435,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         zankou.click_ultimate = mock.MagicMock(return_value=True)
         zankou._wait_for_awakened_second_ultimate = mock.MagicMock(return_value=True)
 
-        expected_action_plan = zankou.combat_plan(context)
+        expected_action_plan = bind_plan(zankou, context)
         expected_ultimate = next(
             action
             for action in expected_action_plan.actions
@@ -439,7 +443,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         first_result = expected_ultimate.run(context)
 
-        entry_plan = zankou.combat_plan(context)
+        entry_plan = bind_plan(zankou, context)
         entry = entry_plan.entry()
         self.assertEqual(next(entry).name, "ZankouMainDps_ultimate")
         self.assertEqual(entry.send(first_result).name, "ZankouMainDps_ultimate")
@@ -454,7 +458,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         zankou.click_ultimate = mock.MagicMock(return_value=True)
         zankou._wait_for_awakened_second_ultimate = mock.MagicMock(return_value=False)
 
-        plan = zankou.combat_plan(context)
+        plan = bind_plan(zankou, context)
         scheduled_ultimate = next(
             action for action in plan.actions if action.name == "ZankouMainDps_ultimate"
         )
@@ -468,7 +472,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         zankou.click_ultimate = mock.MagicMock(return_value=False)
         zankou._wait_for_awakened_second_ultimate = mock.MagicMock()
 
-        plan = zankou.combat_plan(context)
+        plan = bind_plan(zankou, context)
         scheduled_ultimate = next(
             action for action in plan.actions if action.name == "ZankouMainDps_ultimate"
         )
@@ -480,13 +484,9 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
     def test_zankou_consumed_ultimate_without_observed_animation_finishes_as_cast(self):
         _requiem, zankou, _context = make_combat_pair(combat_enabled=True)
-        released = {
-            "clicked": True,
-            "action_time": 12.5,
-            "animation_start": 0,
-            "status": "released",
-            "timed_out": False,
-        }
+        released = _AvailableActionResult(
+            sent=True, action_time=12.5, status=_AvailableActionStatus.RELEASED
+        )
 
         with mock.patch.object(
             Zankou, "_finish_ultimate_action", return_value=True
@@ -494,17 +494,20 @@ class TestRequiemZankouAxis(unittest.TestCase):
             self.assertTrue(zankou._finish_ultimate_action(released, True))
 
         finished = finish.call_args.args[0]
-        self.assertEqual(finished["status"], "animation")
-        self.assertEqual(finished["animation_start"], 12.5)
-        self.assertTrue(finished["clicked"])
-        self.assertEqual(released["status"], "released")
+        self.assertIs(finished.status, _AvailableActionStatus.ANIMATION)
+        self.assertEqual(finished.animation_start, 12.5)
+        self.assertTrue(finished.sent)
+        self.assertIs(released.status, _AvailableActionStatus.RELEASED)
 
     def test_zankou_unsent_or_animated_ultimate_results_are_unchanged(self):
         _requiem, zankou, _context = make_combat_pair(combat_enabled=True)
         results = [
-            {"clicked": False, "action_time": 0, "animation_start": 0, "status": "unavailable"},
-            {"clicked": False, "action_time": 0, "animation_start": 0, "status": "released"},
-            {"clicked": True, "action_time": 3.0, "animation_start": 3.0, "status": "animation"},
+            _AvailableActionResult(status=_AvailableActionStatus.UNAVAILABLE),
+            _AvailableActionResult(status=_AvailableActionStatus.RELEASED),
+            _AvailableActionResult(
+                sent=True, action_time=3.0, animation_start=3.0,
+                status=_AvailableActionStatus.ANIMATION,
+            ),
         ]
 
         for result in results:
@@ -538,7 +541,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         _requiem, zankou, context = make_combat_pair(combat_enabled=True)
         config_task = zankou.task.get_task_by_class(None)
         config_task.config[RequiemCombatConfigTask.CONF_DISABLE_SKILLS] = True
-        entry = zankou.combat_plan(context).entry()
+        entry = bind_plan(zankou, context).entry()
 
         self.assertEqual(next(entry).name, "ZankouMainDps_coordinated_axis")
 
@@ -546,11 +549,11 @@ class TestRequiemZankouAxis(unittest.TestCase):
         requiem, zankou, context = make_combat_pair(combat_enabled=True)
         zankou.impl_id = "builtin:zankou"
 
-        requiem_names = {action.name for action in requiem.combat_plan(context).actions}
+        requiem_names = {action.name for action in bind_plan(requiem, context).actions}
         self.assertIn("Requiem_double_4a", requiem_names)
         with mock.patch.object(Zankou, "combat_plan", return_value="ru-plan") as ru_plan:
-            self.assertEqual(zankou.combat_plan(context), "ru-plan")
-        ru_plan.assert_called_once_with(context)
+            self.assertEqual(bind_plan(zankou, context), "ru-plan")
+        ru_plan.assert_called_once_with()
 
     def test_opening_gold_skill_returns_to_the_original_opening_target_without_ultimate(self):
         config_task = make_config_task(
@@ -938,7 +941,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         config_task = zankou.task.get_task_by_class(None)
         config_task.config[RequiemCombatConfigTask.CONF_DISABLE_SKILLS] = True
 
-        plan = zankou.combat_plan(context)
+        plan = bind_plan(zankou, context)
 
         self.assertEqual(
             [action.name for action in plan.actions],
@@ -1189,7 +1192,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
     def test_requiem_pending_double_4a_action_uses_axis_handoff(self):
         requiem, zankou, context = make_combat_pair(combat_enabled=True)
         requiem._pending_double_4a = object()
-        plan = requiem.combat_plan(context)
+        plan = bind_plan(requiem, context)
         continuation = next(
             action for action in plan.actions if action.name == "Requiem_double_4a_continue"
         )

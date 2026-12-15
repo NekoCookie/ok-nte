@@ -20,6 +20,8 @@ from src.combat.BaseCombatTask import BaseCombatTask
 from src.combat.planner import ActionResult, ActionSlot, CombatPlanner, ExpectedEntry
 from src.lw.requiem_g_skill import MAX_INPUTS, trigger_ready_g
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
+from src.utils import clock as src_clock
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
 
 class FakeClock:
@@ -86,7 +88,7 @@ def make_requiem(clock, skill_kind="real", skill_available=True,
 
 def run_requiem_plan(r):
     """按 planner 的 allowed-action 语义执行一次 Requiem entry flow。"""
-    flow = r.combat_plan(None).entry()
+    flow = bind_plan(r, None).entry()
     result = None
     while True:
         try:
@@ -110,12 +112,12 @@ class TestRequiemRealSkillReturnLock(unittest.TestCase):
         # Logs 2026-10-16..18: switches back within ~3.2s of her real skill were refused.
         requiem = make_requiem(FakeClock())
         requiem._coaxis_real_skill_handoff_until = 0.0
-        with mock.patch("src.char.Requiem.time.time", return_value=1000.0):
+        with mock.patch("src.utils.clock.now", return_value=1000.0):
             requiem._mark_real_skill_overlap("cast")
             self.assertTrue(requiem.real_skill_return_locked())
-        with mock.patch("src.char.Requiem.time.time", return_value=1000.0 + 3.1):
+        with mock.patch("src.utils.clock.now", return_value=1000.0 + 3.1):
             self.assertTrue(requiem.real_skill_return_locked())
-        with mock.patch("src.char.Requiem.time.time", return_value=1000.0 + 3.3):
+        with mock.patch("src.utils.clock.now", return_value=1000.0 + 3.3):
             self.assertFalse(requiem.real_skill_return_locked())
 
 
@@ -172,16 +174,14 @@ class TestRequiemGInput(unittest.TestCase):
                 char.task.next_frame.side_effect = lambda: clock.advance(read_cost)
                 original_plan = char.combat_plan
 
-                def delayed_plan(context):
+                def delayed_plan():
                     clock.advance(0.3)
-                    return original_plan(context)
+                    return original_plan()
 
                 char.combat_plan = delayed_plan
+                char.task.clock = src_clock  # the task is a Mock; RU tasks read time from it
                 with (
-                    mock.patch("src.char.Requiem.time", clock),
-                    mock.patch("src.char.BaseChar.time", clock),
-                    mock.patch("src.combat.BaseCombatTask.time", clock),
-                    mock.patch("src.lw.requiem_g_skill.time", clock),
+                    mock.patch("src.utils.clock.now", clock.time),
                     mock.patch("src.char.Requiem.dark_star_relay", return_value=True),
                 ):
                     BaseCombatTask._set_current_char(char.task, None, char, True)
@@ -218,7 +218,7 @@ class TestRequiemGInput(unittest.TestCase):
         started = clock.now
         inputs = []
         char.task.send_key.side_effect = lambda *a, **kw: inputs.append(clock.now)
-        with mock.patch("src.lw.requiem_g_skill.time", clock):
+        with mock.patch("src.utils.clock.now", clock.time):
             self.assertTrue(trigger_ready_g(char, not_before=started + 1.3))
         self.assertLess(reads[1] - started, 1.3)
         self.assertAlmostEqual(inputs[0] - started, 1.3)
@@ -232,7 +232,7 @@ class TestRequiemGInput(unittest.TestCase):
             char.is_current_char = False
 
         char.sleep.side_effect = switch_during_wait
-        with mock.patch("src.lw.requiem_g_skill.time", clock):
+        with mock.patch("src.utils.clock.now", clock.time):
             self.assertFalse(trigger_ready_g(char, not_before=clock.now + 1.3))
         char.task.send_key.assert_not_called()
 
@@ -244,7 +244,7 @@ class TestRequiemGInput(unittest.TestCase):
         inputs = []
         started = clock.now
         char.task.send_key.side_effect = lambda *a, **kw: inputs.append(clock.now)
-        with mock.patch("src.lw.requiem_g_skill.time", clock):
+        with mock.patch("src.utils.clock.now", clock.time):
             self.assertTrue(trigger_ready_g(char, not_before=started - 0.2))
         self.assertEqual(inputs, [started])
 
@@ -255,7 +255,7 @@ class TestRequiemGInput(unittest.TestCase):
         char._jump_task = lambda: conf
         char._g_icon_confs = mock.Mock()
         started = clock.now
-        with mock.patch("src.lw.requiem_g_skill.time", clock):
+        with mock.patch("src.utils.clock.now", clock.time):
             self.assertFalse(trigger_ready_g(char, not_before=started + 1.3))
         self.assertAlmostEqual(clock.now - started, 1.3)
         char._g_icon_confs.assert_not_called()
@@ -315,7 +315,7 @@ class TestRequiemGInput(unittest.TestCase):
 class TestRequiemSkillClassification(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock(now=1000.0)
-        self.patcher = mock.patch('src.char.Requiem.time', self.clock)
+        self.patcher = mock.patch("src.utils.clock.now", self.clock.time)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
 
@@ -347,7 +347,7 @@ class TestRequiemSkillClassification(unittest.TestCase):
                 planner.reset([r])
 
                 with mock.patch("src.char.Requiem.dark_star_relay", return_value=True):
-                    r.combat_plan(None)
+                    bind_plan(r, None)
                     r.task.send_key.assert_not_called()
                     result = planner.perform_current_char(r)
                     self.assertTrue(r.should_force_off_field())
@@ -463,8 +463,8 @@ class TestRequiemSkillClassification(unittest.TestCase):
         planner = CombatPlanner(r.task)
         planner.reset([r])
 
-        planner.expect_entry_action(r, ExpectedEntry(slot=ActionSlot.SKILL))
-        pre_entry = planner.perform_entry_expected_action(r)
+        planner.state.set_pending_entry_expectation(r, ExpectedEntry(slot=ActionSlot.SKILL))
+        pre_entry = planner.perform_entry_lead_action(r)
         r.skill_available.return_value = False
         result = planner.perform_current_char(r)
 
@@ -479,8 +479,8 @@ class TestRequiemSkillClassification(unittest.TestCase):
         planner = CombatPlanner(r.task)
         planner.reset([r])
 
-        planner.expect_entry_action(r, ExpectedEntry(slot=ActionSlot.SKILL))
-        pre_entry = planner.perform_entry_expected_action(r)
+        planner.state.set_pending_entry_expectation(r, ExpectedEntry(slot=ActionSlot.SKILL))
+        pre_entry = planner.perform_entry_lead_action(r)
         r.skill_available.return_value = False
         result = planner.perform_current_char(r)
 

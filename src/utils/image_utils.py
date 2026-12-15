@@ -4,7 +4,7 @@ from typing import Tuple
 
 import cv2
 import numpy as np
-from ok import Box, color_range_to_bound
+from ok import Box, color_range_to_bound, get_bounding_box
 
 from src.events import communicate
 
@@ -30,7 +30,7 @@ def trim_right_background(image, threshold=24):
     return image[:, :right]
 
 
-def binarize_bgr_by_brightness(image, threshold=180, to_bgr: bool = True):
+def binarize_bgr_by_brightness(image, threshold=180, invert: bool = False, to_bgr: bool = True):
     """
     根据亮度阈值对 BGR 图像进行二值化，并返回 BGR 格式的结果。
 
@@ -42,6 +42,8 @@ def binarize_bgr_by_brightness(image, threshold=180, to_bgr: bool = True):
     """
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     _, binary_mask = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)
+    if invert:
+        binary_mask = cv2.bitwise_not(binary_mask)
     if not to_bgr:
         return binary_mask
     binary_bgr = cv2.cvtColor(binary_mask, cv2.COLOR_GRAY2BGR)
@@ -237,6 +239,22 @@ def mask_corners(image, ratio_w=0.5555, ratio_h=0.8571, corners=None, to_bgr=Tru
     fill_color = (0, 0, 0) if to_bgr else 0
     result = cv2.fillPoly(white, contours, fill_color)  # 黑色填充
 
+    return result
+
+
+def mask_outside_boxes(image: np.ndarray, boxes: list[Box]) -> np.ndarray:
+    """Keep boxes in their cropped/resized bounding image and fill the rest with white."""
+    source_box = get_bounding_box(boxes)
+    height, width = image.shape[:2]
+    scale_x = width / source_box.width
+    scale_y = height / source_box.height
+    result = np.full_like(image, 255)
+    for box in boxes:
+        x1 = max(0, min(width, round((box.x - source_box.x) * scale_x)))
+        y1 = max(0, min(height, round((box.y - source_box.y) * scale_y)))
+        x2 = max(0, min(width, round((box.x + box.width - source_box.x) * scale_x)))
+        y2 = max(0, min(height, round((box.y + box.height - source_box.y) * scale_y)))
+        result[y1:y2, x1:x2] = image[y1:y2, x1:x2]
     return result
 
 
@@ -505,3 +523,32 @@ def find_color_enriched_regions(
 
 def apply_mask(image, mask):
     return cv2.bitwise_and(image, image, mask=mask)
+
+
+def scale_image(
+    image: np.ndarray,
+    scale: float,
+    interpolation: int | None = None,
+) -> np.ndarray:
+    """
+    Scale an image by a positive factor using OpenCV.
+
+    Uses INTER_AREA when shrinking and INTER_CUBIC when enlarging unless
+    an explicit interpolation mode is provided.
+    """
+    if image is None or image.size == 0:
+        return image
+    if scale <= 0:
+        raise ValueError(f"scale must be positive, got {scale}")
+    if np.isclose(scale, 1.0):
+        return image
+
+    height, width = image.shape[:2]
+    target_width = max(1, round(width * scale))
+    target_height = max(1, round(height * scale))
+    if target_width == width and target_height == height:
+        return image
+
+    if interpolation is None:
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+    return cv2.resize(image, (target_width, target_height), interpolation=interpolation)

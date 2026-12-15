@@ -119,12 +119,13 @@ class DSDWorldEntryMixin:
         if not self.lw_find_dsd_start_button():
             if self.lw_in_dsd_map():
                 return False
-            from src.tasks.AnomalyHunter import AnomalyHunter
+            from src.tasks.onetime.AnomalyHunter import AnomalyHunter
 
             self.info_set("999 前缀", "传送到黑之书")
             hunter = self.get_task_by_class(AnomalyHunter)
             hunter.open_hunter_page()
-            hunter.travel_to_hunter_target(hunter.get_target_idx(AnomalyHunter.TARGET_BLACK_BOOK))
+            # RU picks hunt targets by their reward item; 黑之书's is this page.
+            hunter.travel_to_hunter_target(AnomalyHunter.LEGACY_TARGET_MAP["黑之书"])
             self.info_set("999 前缀", "地图传送到九百九十九夜")
             self._execute_map_teleport(find_func=self.lw_find_dsd_map_icon, zoom="mid")
             self.wait_in_team(time_out=300, settle_time=1)

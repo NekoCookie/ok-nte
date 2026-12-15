@@ -34,7 +34,6 @@ brings her back; resources (Dark Star, real skill, ultimates) still come first.
 """
 
 import math
-import time
 
 from src.combat.planner import ActionReservation, Planner
 from src.lw.coaxis import (
@@ -50,6 +49,7 @@ from src.lw.requiem_zankou_axis import (
     last_sound_dodge_time,
     run_coaxis_heavy_until_sound_dodge,
 )
+from src.utils import clock
 
 ENABLE = "黑羽参与合轴"
 INTRO_DURATION = "黑羽合轴入场静默等待(s)"
@@ -299,7 +299,7 @@ def mark_stint_end(char) -> None:
     """The Witch form only runs while she acts; a slow hand-off after this is not hers."""
 
     stamp = getattr(char, "_stamp", None)
-    char.witch_stint_end = stamp() if callable(stamp) else time.time()
+    char.witch_stint_end = stamp() if callable(stamp) else clock.now()
 
 
 @overlap_stint_scope
@@ -480,7 +480,7 @@ def _skill_icon_ratio(char) -> float:
 
 def _in_switch_in_flash(char) -> bool:
     entered = getattr(char, "lw_entry_started_at", -1.0)
-    return entered > 0 and time.time() - entered < SWITCH_IN_FLASH_WINDOW
+    return entered > 0 and clock.now() - entered < SWITCH_IN_FLASH_WINDOW
 
 
 class _IconWatch:

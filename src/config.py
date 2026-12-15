@@ -8,6 +8,7 @@ from src import GAME_EXE
 from src.audio.routing import create_background_audio_routing_config_option
 from src.interaction.NTEInteraction import NTEInteraction
 from src.process_feature import process_feature
+from src.ui.icons import feature_icon
 
 if "PATH" not in os.environ:
     os.environ["PATH"] = ""
@@ -73,8 +74,37 @@ def blur_area(width, height):
 
 config = {
     "custom_tasks": True,  # enable creating and editing custom tasks
+    "plugin": True,
+    "plugin_repositories": [  # 未安装的 GitHub 插件会显示在插件页
+        # 只填 URL 字符串时, 使用仓库名称并显示于所有界面语言。
+        {
+            "url": "https://github.com/Camellune/ok-nte-cultivation-goal",
+            "name": "消耗体力培养角色",  # 可选, 默认显示仓库名称
+            "file_name": "cultivation_goal",  # 可选, 对应插件清单, 用于识别本地安装
+            "supported_languages": ["zh_CN"],  # 可选, 省略或留空时不限语言
+        },
+        {
+            "url": "https://github.com/Camellune/ok-nte-city-delivery",
+            "name": "运通全城",
+            "file_name": "city_delivery",
+            "supported_languages": ["zh_CN"],
+        },
+    ],
     "gui": {
         "type": "qt",
+    },
+    "task_category_icons": {
+        "all": feature_icon("all-task"),
+        "onetime": feature_icon("onetime-task"),
+        "trigger": feature_icon("trigger-task"),
+    },
+    "task_category_colors": {
+        "all": {"light": "#526174", "dark": "#B5BECF"},
+        "onetime": {"light": "#087C70", "dark": "#72D9CC"},
+        "trigger": {"light": "#AC3652", "dark": "#F09AA8"},
+        "group:体力本": {"light": "#2668AA", "dark": "#8ABCF0"},
+        "group:都市闲趣": {"light": "#8C651A", "dark": "#E8C27C"},
+        "group:活动": {"light": "#7846B5", "dark": "#CBA6F7"},
     },
     "debug": False,  # Optional, default: False
     "use_gui": True,  # 目前只支持True
@@ -98,6 +128,7 @@ config = {
             "auto_simplify": True,
             "params": {
                 "use_openvino": True,
+                "use_npu": False,
             },
         },
     },
@@ -115,6 +146,19 @@ config = {
         "require_bg": True,  # 要求使用后台截图
         "start_exe": False,
     },
+    "browser": {
+        "url": "https://yh.wanmei.com/cloud/",
+        "resolution": (1920, 1080),
+        "channels": ["msedge", "chrome", "chromium"],
+        "navigation_timeout": 120,
+        # Keep SDR video in the compositor; direct video overlays clip WGC colors on HDR displays.
+        "args": [
+            "--webrtc-ip-handling-policy=default",
+            "--force-color-profile=srgb",
+            "--disable-direct-composition",
+        ],
+        "nick": "云游戏(未经充分测试, 需要Win11并安装Chrome或Edge)",
+    },
     # 'adb': {  # Windows游戏请填写此设置, mumu模拟器使用原生截图和input,速度极快. 其他模拟器和真机使用adb,截图速度较慢
     #     'packages': ['com.abc.efg1', 'com.abc.efg1']
     # },
@@ -122,8 +166,8 @@ config = {
     "window_size": {  # ok-script窗口大小
         "width": 1200,
         "height": 800,
-        "min_width": 600,
-        "min_height": 450,
+        "min_width": 1200,
+        "min_height": 800,
     },
     "supported_resolution": {
         "ratio": "16:9",  # 支持的游戏分辨率
@@ -173,8 +217,8 @@ config = {
     "screenshots_folder": "screenshots",  # 截图存放目录, 每次重新启动会清空目录
     "gui_title": "ok-nte",  # 窗口名
     "template_matching": {  # 可选, 如使用OpenCV的模板匹配
-        "coco_feature_json": os.path.join("assets", "coco_annotations.json"),
-        "default_horizontal_variance": 0.002,  # 默认x偏移, 查找不传box的时候, 会根据coco坐标, match偏移box内的
+        "template_folder": os.path.join("assets", "templates"),
+        "default_horizontal_variance": 0.002,  # 默认x偏移, 未传入box时按模板坐标确定搜索范围
         "default_vertical_variance": 0.002,  # 默认y偏移
         "default_threshold": 0.7,  # 默认threshold
         "feature_processor": process_feature,
@@ -191,30 +235,32 @@ config = {
         "Globals",
     ],  # 可选. 全局单例对象, 可以存放加载的模型, 使用og.my_app调用
     "onetime_tasks": [  # 用户点击触发的任务
-        ["src.tasks.LauncherTask", "LauncherTask"],
+        ["src.tasks.onetime.LauncherTask", "LauncherTask"],
         ["src.tasks.daily.DailyRoutineTask", "DailyRoutineTask"],
         ["src.tasks.SwitchAccountTask", "SwitchAccountTask"],  # [lw]
-        ["src.tasks.FishingTask", "FishingTask"],
-        ["src.tasks.FishCatchingTask", "FishCatchingTask"],  # [lw] 都市闲趣自动捕鱼
-        ["src.tasks.HideSeekTask", "HideSeekTask"],  # [lw] 都市闲趣自动捉迷藏
-        ["src.tasks.AnomalyTask", "AnomalyTask"],
-        ["src.tasks.AnomalyHunter", "AnomalyHunter"],
-        ["src.tasks.RhythmTask", "RhythmTask"],
-        ["src.tasks.OwnerSelectionTask", "OwnerSelectionTask"],
-        ["src.tasks.AutoHeistTask", "AutoHeistTask"],
-        ["src.tasks.BagelAITools", "BagelAITools"],
-        ["src.tasks.WhirlwindTask", "WhirlwindTask"],
-        ["src.tasks.DSDFarmTask", "DSDFarmTask"],
-        ["src.tasks.AutoBidAuctionTask", "AutoBidAuctionTask"],
-        ["src.tasks.VolleyballTask", "VolleyballTask"],
-        ["src.tasks.AbyssTask", "AbyssTask"],  # [lw] 轨外之境自动挑战
-        ["src.tasks.DartTask", "DartTask"],
+        ["src.tasks.onetime.FishingTask", "FishingTask"],
+        ["src.tasks.FishCatchingTask", "FishCatchingTask"],  # [lw] 渔获大作战 (替代 RU FishFrenzyTask)
+        ["src.tasks.HideSeekTask", "HideSeekTask"],  # [lw] 自动捉迷藏
+        ["src.tasks.onetime.AnomalyTask", "AnomalyTask"],
+        ["src.tasks.onetime.AnomalyHunter", "AnomalyHunter"],
+        ["src.tasks.onetime.AnomalyPilgrimage", "AnomalyPilgrimage"],
+        ["src.tasks.onetime.RhythmTask", "RhythmTask"],
+        ["src.tasks.onetime.OwnerSelectionTask", "OwnerSelectionTask"],
+        ["src.tasks.onetime.AutoHeistTask", "AutoHeistTask"],
+        ["src.tasks.onetime.BagelAITools", "BagelAITools"],
+        ["src.tasks.onetime.WhirlwindTask", "WhirlwindTask"],
+        ["src.tasks.onetime.DSDFarmTask", "DSDFarmTask"],
+        ["src.tasks.onetime.VolleyballTask", "VolleyballTask"],
+        ["src.tasks.onetime.DartTask", "DartTask"],
+        ["src.tasks.AbyssTask", "AbyssTask"],  # [lw] 轨外之境 (替代 RU TracklessRealmTask)
+        ["src.tasks.onetime.AutoRewindCoinTask", "AutoRewindCoinTask"],
+        ["src.tasks.onetime.AutoShopExchangeTask", "AutoShopExchangeTask"],
         ["src.tasks.OcrClickTask", "OcrClickTask"],  # [lw] OCR识别点击
         ["src.tasks.CakeGuardTask", "CakeGuardTask"],  # [lw] 自动炭团守蛋糕
         # 测试相关
-        ["src.tasks.CombatDetectionTestTask", "CombatDetectionTestTask"],
-        ["src.tasks.DebugCharTask", "DebugCharTask"],
-        ["ok", "DiagnosisTask"],
+        ["src.tasks.debug.CombatDetectionTestTask", "CombatDetectionTestTask"],
+        ["src.tasks.debug.DebugCharTask", "DebugCharTask"],
+        # ["ok", "DiagnosisTask"],
         # 日常相关
         ["src.tasks.daily.DailyClaimTask", "DailyClaimTask"],
         ["src.tasks.daily.GiftTask", "GiftTask"],
@@ -222,6 +268,7 @@ config = {
         ["src.tasks.daily.FountainTask", "FountainTask"],
         ["src.tasks.daily.FurnitureTask", "FurnitureTask"],
         ["src.tasks.daily.CinemaDateTask", "CinemaDateTask"],
+        ["src.tasks.daily.StoreTask", "StoreTask"],
     ],
     "trigger_tasks": [  # 不断执行的触发式任务
         ["src.tasks.trigger.RequiemCombatConfigTask", "RequiemCombatConfigTask"],  # [lw]
@@ -241,8 +288,8 @@ config = {
     ],
     "scene": ["src.scene.NTEScene", "NTEScene"],
     "update_pyappify": {
-        "to_version": "1.2.3",
-        "zip_url": "https://github.com/BnanZ0/ok-nte/releases/download/v1.3.5/ok-nte-win32.zip",
-        "sha256": "9e8c7ec1e1ab8af7824dd6ee1a5bdc8ec7c01d1b1007270ff8dec19fe9c14980",
+        "to_version": "1.2.9",
+        "zip_url": "https://github.com/BnanZ0/ok-nte/releases/download/v1.5.9/ok-nte-win32.zip",
+        "sha256": "168939287029e1e1b4781bd4dd053a46b0bfa5d6130e24f149244a13b311e0ba",
     },
 }

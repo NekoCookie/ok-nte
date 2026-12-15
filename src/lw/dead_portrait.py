@@ -143,7 +143,7 @@ def save_diag_frame(frame, label: str) -> str | None:
 
         prune_files(DIAG_DIR, keep=DIAG_KEEP_FILES)  # [lw] 跨启动累加, 只留最新一批
     _diag_saved += 1
-    now = time.time()
+    now = time.time()  # wall clock: file name timestamp
     stamp = time.strftime("%H-%M-%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
     name = f"{_diag_saved:03d}_{stamp}_{label}.png"
     try:

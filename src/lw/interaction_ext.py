@@ -13,25 +13,10 @@ class NTEInteractionExtMixin:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._lw_input_block_warning = False
-
-    def lw_report_input_block_result(self, blocked):
-        """Report a failed Windows input guard once until it succeeds again."""
-
-        if not blocked and not self._lw_input_block_warning:
-            logger.warning(
-                "Windows BlockInput failed; physical mouse/keyboard input may interfere "
-                "with this operation"
-            )
-        self._lw_input_block_warning = not blocked
-
-    def lw_init_focus_stabilizer(self):
+        # stable() polls the real foreground state itself; RU no longer pushes visibility events.
         self._focus_stabilizer = WindowFocusStabilizer(
             lambda: self.hwnd_window.is_foreground()
         )
-
-    def lw_observe_focus(self, visible):
-        self._focus_stabilizer.observe(visible)
 
     def lw_stabilize_focus(self):
         """Return whether input may be posted after the foreground has settled."""

@@ -9,7 +9,7 @@ from src.lw.volleyball_ext import (
     VolleyballSpikeExtMixin,
     analyze_volleyball_spike_cue,
 )
-from src.tasks.VolleyballTask import VolleyballMatchState, VolleyballTask
+from src.tasks.onetime.VolleyballTask import VolleyballMatchState, VolleyballTask
 
 
 class TestVolleyballTask(unittest.TestCase):
@@ -566,15 +566,15 @@ class TestVolleyballTask(unittest.TestCase):
 
         task = ServiceTask()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.0):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.0):
             self.assertTrue(VolleyballTask.handle_service(task))
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=12.7):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=12.7):
             self.assertTrue(VolleyballTask.handle_service(task))
 
         task.send_key.assert_called_once_with("j")
         task.sleep.assert_not_called()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=12.8):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=12.8):
             self.assertTrue(VolleyballTask.handle_service(task))
         task.send_key.assert_has_calls([call("j"), call("k")])
 
@@ -600,12 +600,12 @@ class TestVolleyballTask(unittest.TestCase):
 
         task = ServiceTask()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.0):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.0):
             VolleyballTask.handle_service(task)
         self.assertEqual(task._service_k_due_at, 12.5)
         task._service_phase_active = False
         task.config[VolleyballTask.CONF_SERVE_DELAY] = 3.1
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=20.0):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=20.0):
             VolleyballTask.handle_service(task)
 
         self.assertEqual(task._service_k_due_at, 23.1)
@@ -628,6 +628,7 @@ class TestVolleyballTask(unittest.TestCase):
 
     def test_serve_delay_config_rejects_values_outside_the_safe_range(self):
         task = object.__new__(VolleyballTask)
+        task.config_type, task.default_config = {}, {}  # RU OgMixin checks the schema first
 
         self.assertIsNone(task.validate_config(VolleyballTask.CONF_SERVE_DELAY, 2.5))
         for invalid_delay in (0.1, 8, "bad"):
@@ -653,6 +654,7 @@ class TestVolleyballTask(unittest.TestCase):
 
     def test_play_interval_config_rejects_values_outside_the_safe_range(self):
         task = object.__new__(VolleyballTask)
+        task.config_type, task.default_config = {}, {}  # RU OgMixin checks the schema first
 
         self.assertIsNone(task.validate_config(VolleyballTask.CONF_PLAY_INTERVAL, 0.5))
         for invalid_interval in (0.05, 3, "bad"):
@@ -681,6 +683,7 @@ class TestVolleyballTask(unittest.TestCase):
 
     def test_position_adjust_interval_config_rejects_values_outside_the_safe_range(self):
         task = object.__new__(VolleyballTask)
+        task.config_type, task.default_config = {}, {}  # RU OgMixin checks the schema first
 
         self.assertIsNone(
             task.validate_config(VolleyballTask.CONF_POSITION_ADJUST_INTERVAL, 0.05)
@@ -718,7 +721,7 @@ class TestVolleyballTask(unittest.TestCase):
 
         task = ServiceTask()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=13.1):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=13.1):
             self.assertTrue(VolleyballTask.handle_service(task))
 
         task.send_key.assert_not_called()
@@ -752,17 +755,17 @@ class TestVolleyballTask(unittest.TestCase):
 
         task = ServiceTask()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.0):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.0):
             self.assertTrue(VolleyballTask.handle_service(task, is_service=True))
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.125):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.125):
             self.assertTrue(VolleyballTask.handle_service(task, is_service=False))
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.189):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.189):
             self.assertTrue(VolleyballTask.handle_service(task, is_service=True))
 
         self.assertEqual(task._service_k_due_at, 12.5)
         task.send_key.assert_called_once_with("j")
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=12.5):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=12.5):
             self.assertTrue(VolleyballTask.handle_service(task, is_service=False))
 
         self.assertEqual(task.send_key.call_args_list, [call("j"), call("k")])
@@ -789,12 +792,12 @@ class TestVolleyballTask(unittest.TestCase):
 
         task = ServiceTask()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.4):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.4):
             self.assertTrue(VolleyballTask.handle_service_rally(task))
         self.assertTrue(task._service_phase_active)
         self.assertEqual(task._service_rally_frame_count, 1)
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.42):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.42):
             self.assertFalse(VolleyballTask.handle_service_rally(task))
 
         task.send_key.assert_not_called()
@@ -823,10 +826,10 @@ class TestVolleyballTask(unittest.TestCase):
 
         task = ServiceTask()
 
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.4):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.4):
             self.assertTrue(VolleyballTask.handle_service_rally(task))
         self.assertTrue(VolleyballTask.handle_service_unknown(task, 10.42))
-        with patch("src.tasks.VolleyballTask.time.monotonic", return_value=10.44):
+        with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=10.44):
             self.assertTrue(VolleyballTask.handle_service_rally(task))
 
         self.assertTrue(task._service_phase_active)
@@ -859,13 +862,13 @@ class TestVolleyballTask(unittest.TestCase):
         task = ServiceTask()
 
         with patch(
-            "src.tasks.VolleyballTask.time.monotonic",
+            "src.tasks.onetime.VolleyballTask.time.monotonic",
             return_value=VolleyballTask.SERVICE_PHASE_WARNING_SECONDS,
         ):
             self.assertTrue(VolleyballTask.handle_service(task))
 
         for now in (12.5, 20.0, 60.0):
-            with patch("src.tasks.VolleyballTask.time.monotonic", return_value=now):
+            with patch("src.tasks.onetime.VolleyballTask.time.monotonic", return_value=now):
                 self.assertTrue(VolleyballTask.handle_service(task))
         task.send_key.assert_not_called()
         self.assertIsNone(task._service_k_due_at)

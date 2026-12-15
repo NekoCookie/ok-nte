@@ -24,7 +24,10 @@ def make_routine(store, outcomes, cycle=False, switch_back=False):
     for name in ("log_info", "log_warning", "log_error", "screenshot", "info_set", "ensure_main"):
         setattr(task, name, Mock())
     task._task_display_name = lambda task_id: task_id
-    task.current_task_key = None
+    task.task_status = {}
+    task.single_task_request = None
+    task.log_bot_info = Mock()
+    task.is_chinese = Mock(return_value=True)
     task._active_routine_task = None
     task.sleep_check_interval = 1
     task.config = {}
@@ -49,6 +52,9 @@ def make_routine(store, outcomes, cycle=False, switch_back=False):
 
     def child_for(task_id):
         child = Mock(name=task_id, enabled=False, running=False)
+        child.info = {}
+        child.info_clear = Mock()
+        child.lw_daily_skip_reason = None
         child.sleep_check_interval = 1
         child.config = {}
         child.default_config = {}

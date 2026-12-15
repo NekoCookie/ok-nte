@@ -17,7 +17,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.char.BaseChar import BaseChar
+from src.char.BaseChar import BaseChar, _AvailableActionResult, _AvailableActionStatus
+from src.utils import clock
 from src.lw.char_ext import CharExtMixin
 
 
@@ -62,7 +63,7 @@ def make_char(clock, is_current=True, dodge_after_cast=True, ocr_raw=None, ocr_r
 class TestSettleSkillAfterCast(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock(now=1000.0)
-        self.patcher = mock.patch("src.lw.char_ext.time", self.clock)
+        self.patcher = mock.patch("src.utils.clock.now", self.clock.time)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
 
@@ -169,7 +170,7 @@ class TestIdleAttackGuard(unittest.TestCase):
         c = self.make_char()
         c.fill_idle_attack = mock.MagicMock(return_value=False)
 
-        with mock.patch("src.char.BaseChar.time.time", return_value=0.0):
+        with mock.patch("src.utils.clock.now", return_value=0.0):
             c.continues_normal_attack(1.0)
 
         c.fill_idle_attack.assert_called_once_with(interval=0.1)
@@ -177,17 +178,18 @@ class TestIdleAttackGuard(unittest.TestCase):
 
 
 class TestCommonSkillSettleHook(unittest.TestCase):
-    def make_char(self, clicked=True, animated=False):
+    def make_char(self, sent=True, animated=False):
         c = BaseChar.__new__(BaseChar)
         c.logger = mock.MagicMock()
         c.skill_available = mock.MagicMock()
         c.lw_skill_send_action = mock.MagicMock(return_value=mock.MagicMock())
-        c._try_available_action = mock.MagicMock(
-            return_value={"timed_out": False, "action_time": 123.0}
+        self.result = _AvailableActionResult(
+            sent=sent,
+            action_time=123.0 if sent else clock.UNSET,
+            animation_start=123.0 if animated else clock.UNSET,
         )
-        c._finish_skill_action = mock.MagicMock(
-            return_value=(clicked, 0.2, animated)
-        )
+        c._try_available_action = mock.MagicMock(return_value=self.result)
+        c._finish_skill_action = mock.MagicMock(return_value=sent)
         c.lw_after_skill_action = mock.MagicMock()
         return c
 
@@ -196,9 +198,7 @@ class TestCommonSkillSettleHook(unittest.TestCase):
 
         self.assertTrue(c.click_skill(down_time=0.2))
 
-        c.lw_after_skill_action.assert_called_once_with(
-            {"timed_out": False, "action_time": 123.0}, True, False, 0.2
-        )
+        c.lw_after_skill_action.assert_called_once_with(self.result, True, False, 0.2)
 
     def test_lw_wrapper_keeps_special_settle_options_out_of_the_ru_signature(self):
         c = self.make_char()
@@ -219,98 +219,82 @@ class TestCommonSkillSettleHook(unittest.TestCase):
         self.assertNotIn("settle_cooldown", inspect.signature(BaseChar.click_skill).parameters)
         self.assertNotIn("settle_max_duration", inspect.signature(BaseChar.click_skill).parameters)
 
-    def test_confirmed_animation_does_not_retry_skill(self):
+    def test_observed_animation_is_reported_so_the_skill_is_not_settled(self):
         c = self.make_char(animated=True)
 
-        self.assertTrue(c.click_skill(has_animation=True))
+        self.assertTrue(c.click_skill())
 
-        c.lw_after_skill_action.assert_called_once_with(
-            {"timed_out": False, "action_time": 123.0}, True, True, 0.05
-        )
+        c.lw_after_skill_action.assert_called_once_with(self.result, True, True, 0.05)
 
     def test_failed_skill_does_not_start_settle(self):
-        c = self.make_char(clicked=False)
+        c = self.make_char(sent=False)
 
         self.assertFalse(c.click_skill())
 
-        c.lw_after_skill_action.assert_called_once_with(
-            {"timed_out": False, "action_time": 123.0}, False, False, 0.05
-        )
+        c.lw_after_skill_action.assert_called_once_with(self.result, False, False, 0.05)
 
 
-class TestAvailableActionCombatCheck(unittest.TestCase):
-    def make_char(self, statuses):
+class TestActionGiveUpHook(unittest.TestCase):
+    def make_char(self, gives_up):
         c = BaseChar.__new__(BaseChar)
         c.logger = mock.MagicMock()
         c.task = mock.MagicMock()
+        c.task.is_in_team.return_value = True
         c.check_combat = mock.MagicMock()
-        c._check_available_action_result = mock.MagicMock(side_effect=statuses)
+        c.lw_action_gives_up = mock.MagicMock(return_value=gives_up)
         return c
 
-    def test_animation_action_does_not_check_combat_while_starting(self):
-        c = self.make_char(["continue", "animation"])
-        available = mock.MagicMock(return_value=True)
-        send_action = mock.MagicMock(return_value=True)
+    def test_pressed_action_the_character_gives_up_is_released(self):
+        c = self.make_char(gives_up=True)
+        result = _AvailableActionResult(sent=True, action_time=1.0)
 
-        result = c._try_available_action(
-            "ultimate",
-            available,
-            send_action,
-            send_click=False,
-            has_animation=True,
-        )
+        with mock.patch("src.utils.clock.now", return_value=1.0):
+            status = c._check_available_action_result(
+                "ultimate", result, start=0.0, time_out=5, available=lambda: True
+            )
 
-        self.assertEqual(result["status"], "animation")
-        send_action.assert_called_once_with()
-        c.task.next_frame.assert_called_once_with()
-        c.check_combat.assert_not_called()
+        self.assertIs(status, _AvailableActionStatus.RELEASED)
 
-    def test_non_animation_action_keeps_combat_check(self):
-        c = self.make_char(["continue", "released"])
-        available = mock.MagicMock(return_value=True)
+    def test_ready_action_keeps_pressing_otherwise(self):
+        c = self.make_char(gives_up=False)
 
-        result = c._try_available_action(
-            "skill",
-            available,
-            mock.MagicMock(return_value=True),
-            send_click=False,
-            has_animation=False,
-        )
+        with mock.patch("src.utils.clock.now", return_value=1.0):
+            status = c._check_available_action_result(
+                "ultimate", _AvailableActionResult(), start=0.0, time_out=5,
+                available=lambda: True,
+            )
 
-        self.assertEqual(result["status"], "released")
+        self.assertIs(status, _AvailableActionStatus.CONTINUE)
         c.check_combat.assert_called_once_with()
 
 
 class TestSkillInputRetryCombatCheck(unittest.TestCase):
-    def make_char(self):
+    def make_char(self, in_team=True):
         c = BaseChar.__new__(BaseChar)
         c.SKILL_INPUT_MODE_RETRY_DELAY = 0.12
         c.task = mock.MagicMock()
         c.task.in_animation = False
-        c.task.is_in_team.return_value = True
+        c.task.is_in_team.return_value = in_team
         c.sleep = mock.MagicMock()
         c.check_combat = mock.MagicMock()
         c._current_char_still_self = mock.MagicMock(return_value=True)
         c.skill_available = mock.MagicMock(return_value=True)
         return c
 
-    def test_animation_skill_retry_probe_skips_full_combat_check(self):
+    def test_probe_in_the_team_view_keeps_combat_check(self):
         c = self.make_char()
 
-        self.assertTrue(
-            c._skill_still_available_after_input_mode_delay(has_animation=True)
-        )
-
-        c.check_combat.assert_not_called()
-
-    def test_non_animation_skill_retry_probe_keeps_combat_check(self):
-        c = self.make_char()
-
-        self.assertTrue(
-            c._skill_still_available_after_input_mode_delay(has_animation=False)
-        )
+        self.assertTrue(c._skill_still_available_after_input_mode_delay())
 
         c.check_combat.assert_called_once_with()
+
+    def test_probe_during_an_animation_skips_combat_check_and_does_not_retry(self):
+        # The skill animation hides the team UI; that is not leaving combat.
+        c = self.make_char(in_team=False)
+
+        self.assertFalse(c._skill_still_available_after_input_mode_delay())
+
+        c.check_combat.assert_not_called()
 
 
 if __name__ == "__main__":

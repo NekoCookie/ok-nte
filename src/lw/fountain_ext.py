@@ -1,9 +1,8 @@
-"""[lw] 喷泉签到: 按文字认许愿选项; 点许愿后点击丢失时补点。
+"""[lw] 喷泉签到: 模板认不到时按文字认许愿选项; 点许愿后点击丢失时补点。
 
-- 选项按文字认("许愿"/"捞"): 原流程等第一项变粉色高亮才点, 高亮表示当前选中哪一行
-  (可能被鼠标悬停等改变), 不表示是哪个选项。12-14 02:00 菜单打开后第一项 30 秒没变粉,
-  任务失败; 当时没留现场图, 第一项为什么不亮不确定。
-  认不到文字才退回原来的粉色判断; 都认不到存现场图(fountain_no_option)。
+- 选项: RU 12-06 起按"许愿"/"捞"两个选项各自的模板认(#430)。模板认不到时再按文字认
+  ("许愿"/"捞"), 都认不到存现场图(fountain_no_option)。原先 LW 按文字认, 是因为旧流程
+  等第一项变粉色高亮才点, 12-14 02:00 第一项 30 秒没变粉, 任务失败。
 - 许愿成功会播动画然后回大世界; 点击没被游戏接收时选项菜单一直停着,
   原流程只会等跳过按钮, 20 秒后失败并把游戏留在对话里。
 接线: FountainTask.fountain_sign_in 两行。
@@ -12,11 +11,12 @@
 from __future__ import annotations
 
 import re
-import time
 
 from ok import WaitFailedException
 
+from src.Labels import Labels
 from src.lw.nte_task_ext import DIALOG_OPTION_TEXT_ROI, dialog_leave_text_re
+from src.utils import clock
 
 LW_WISH_MENU_STUCK_SECONDS = 2.0
 LW_WISH_RECLICK_MAX = 2
@@ -29,15 +29,16 @@ LW_SIGN_OPTION_RE = {
 
 class FountainTaskExtMixin:
     def lw_find_sign_option(self, sign_mode):
-        """返回 (要点的框, 是否按文字认到)。按文字认到的框直接点; 粉色高亮框交给 click_sign_action。"""
+        """返回要点的选项框: 先按 RU 的选项模板认, 认不到再按文字认。"""
+        label = Labels.fountain_coin if sign_mode == self.SIGN_MODE_COIN else Labels.fountain_sign
+        if box := self.find_one(label, box=self.box_of_screen(*self.FOUNTAIN_OPTION_BOX)):
+            return box
         match = LW_SIGN_OPTION_RE.get(sign_mode, LW_SIGN_OPTION_RE["签到"])
         texts = self.ocr(box=self.box_of_screen(*DIALOG_OPTION_TEXT_ROI)) or []
         # 大世界里喷泉的交互提示也在这一列, 有"离开"才算选项菜单已打开
         if any(dialog_leave_text_re.search(t.name) for t in texts):
             if hits := [t for t in texts if match.search(t.name)]:
-                return min(hits, key=lambda b: b.y), True
-        if pink := self.find_sign_in_btn():
-            return pink, False
+                return min(hits, key=lambda b: b.y)
         return None
 
     def lw_wait_sign_option(self, sign_mode, pre_action, time_out):
@@ -54,20 +55,12 @@ class FountainTaskExtMixin:
             raise WaitFailedException("fountain sign option not found")
         return found
 
-    def lw_click_sign_option(self, option, sign_mode):
-        box, by_text = option
-        if by_text:
-            self.log_info(f"点喷泉选项 {box.name}")
-            self.operate_click(box, after_sleep=1)
-        else:
-            self.click_sign_action(box, sign_mode)
-
-    def lw_wait_wish_until_world(self, option, sign_mode, time_out) -> bool:
+    def lw_wait_wish_until_world(self, option, time_out) -> bool:
         """等许愿动画结束回到大世界; 选项菜单停留超过 2 秒视为点击丢失, 最多补点 2 次。"""
-        deadline = time.time() + time_out
+        deadline = clock.now() + time_out
         menu_since = None
         reclicks = 0
-        while time.time() < deadline:
+        while clock.now() < deadline:
             self.next_frame()
             self.check_skip()
             if self.in_team_and_world():
@@ -75,13 +68,13 @@ class FountainTaskExtMixin:
             if self.lw_find_dialog_leave_option() is None:
                 menu_since = None
             elif menu_since is None:
-                menu_since = time.time()
-            elif time.time() - menu_since >= LW_WISH_MENU_STUCK_SECONDS:
+                menu_since = clock.now()
+            elif clock.now() - menu_since >= LW_WISH_MENU_STUCK_SECONDS:
                 if reclicks >= LW_WISH_RECLICK_MAX:
                     break
                 reclicks += 1
                 self.log_info(f"许愿后选项菜单仍在, 补点第 {reclicks} 次")
-                self.lw_click_sign_option(option, sign_mode)
+                self.operate_click(option, after_sleep=1)
                 menu_since = None
             self.sleep(0.2)
         return False

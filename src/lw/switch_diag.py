@@ -9,6 +9,7 @@ import time
 
 import cv2
 from ok import Logger
+from src.utils import clock
 
 logger = Logger.get_logger(__name__)
 
@@ -52,15 +53,19 @@ def _name(char) -> str:
     return type(char).__name__ if char is not None else "None"
 
 
+def _wall_stamp() -> str:
+    """Folder names use the wall clock; durations use the runtime clock."""
+    now = time.time()
+    return time.strftime("%H%M%S", time.localtime(now)) + f"_{int(now * 1000) % 1000:03d}"
+
+
 class SwitchDiag:
     """Frames of one switch: the wait for confirmation, then a short tail after it."""
 
     def __init__(self, current_char, switch_to, describe, tail_seconds=TAIL_SECONDS):
-        self.start = time.time()
-        stamp = time.strftime("%H%M%S", time.localtime(self.start))
-        millis = int(self.start * 1000) % 1000
+        self.start = clock.now()
         self.folder = os.path.join(
-            FOLDER, f"{stamp}_{millis:03d}_{_name(current_char)}_to_{_name(switch_to)}"
+            FOLDER, f"{_wall_stamp()}_{_name(current_char)}_to_{_name(switch_to)}"
         )
         self.describe = describe
         self.last = -1.0
@@ -69,7 +74,7 @@ class SwitchDiag:
         self.tail_seconds = tail_seconds
 
     def _save(self, frame, tag: str) -> None:
-        elapsed = time.time() - self.start
+        elapsed = clock.now() - self.start
         self.last = elapsed
         self.count += 1
         file = f"{self.count:02d}_{elapsed:05.2f}s_{tag}.jpg"
@@ -79,7 +84,7 @@ class SwitchDiag:
     def waiting(self, frame) -> None:
         if frame is None:
             return
-        elapsed = time.time() - self.start
+        elapsed = clock.now() - self.start
         if elapsed > WAIT_LIMIT or (self.last >= 0 and elapsed - self.last < INTERVAL - 0.005):
             return
         self._save(frame, "wait")
@@ -87,14 +92,14 @@ class SwitchDiag:
     def detected(self, frame, reason: str) -> None:
         if frame is not None:
             self._save(frame, "detected_" + reason.replace(" ", "_"))
-        self.tail_until = time.time() + self.tail_seconds
+        self.tail_until = clock.now() + self.tail_seconds
 
     def tail(self, frame) -> bool:
         """Save a tail frame; False once the tail is over."""
 
-        if self.tail_until is None or time.time() > self.tail_until:
+        if self.tail_until is None or clock.now() > self.tail_until:
             return False
-        if frame is not None and time.time() - self.start - self.last >= INTERVAL - 0.005:
+        if frame is not None and clock.now() - self.start - self.last >= INTERVAL - 0.005:
             self._save(frame, "after")
         return True
 
@@ -103,11 +108,9 @@ class StintDiag:
     """Frames of one on-field stint, every INTERVAL up to STINT_LIMIT."""
 
     def __init__(self, char, label: str, describe):
-        self.start = time.time()
-        stamp = time.strftime("%H%M%S", time.localtime(self.start))
-        millis = int(self.start * 1000) % 1000
+        self.start = clock.now()
         slug = "".join(c if c.isalnum() else "_" for c in label).strip("_")
-        self.folder = os.path.join(FOLDER, f"{stamp}_{millis:03d}_{_name(char)}_{slug}")
+        self.folder = os.path.join(FOLDER, f"{_wall_stamp()}_{_name(char)}_{slug}")
         self.describe = describe
         self.last = -1.0
         self.count = 0
@@ -115,7 +118,7 @@ class StintDiag:
     def capture(self, frame, tag: str) -> None:
         if frame is None:
             return
-        elapsed = time.time() - self.start
+        elapsed = clock.now() - self.start
         if elapsed > STINT_LIMIT or (self.last >= 0 and elapsed - self.last < INTERVAL - 0.005):
             return
         self.last = elapsed

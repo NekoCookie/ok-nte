@@ -16,11 +16,11 @@ import re
 
 import numpy as np
 from ok import TaskDisabledException
-from qfluentwidgets import FluentIcon
 
 from src.Labels import Labels
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
 
 # UID为8~10位纯数字整行; 手机号行含掩码星号(或吞星号后仅7位), 均不会误匹配
 UID_RE = re.compile(r"^\d{8,10}$")
@@ -51,7 +51,7 @@ class SwitchAccountTask(NTEOneTimeTask, BaseNTETask):
         super().__init__(*args, **kwargs)
         self.name = "切换账号"
         self.description = "退出当前账号, 从HOTTA已记住的账号列表免密切换到另一个账号并进入游戏"
-        self.icon = FluentIcon.PEOPLE
+        self.icon = task_icon("login")
         self.show_in_task_tab = False
         self.default_config.update(
             {

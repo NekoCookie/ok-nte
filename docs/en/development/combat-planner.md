@@ -1,365 +1,316 @@
-# Combat Planner Development Guide
+# Combat Planner Guide
 
-> **Tip**: Concrete character implementations can be found in [`src/char`](../../../src/char), or viewed in the
-> [GitHub](https://github.com/BnanZ0/ok-nte/tree/main/src/char) and
-> [CNB](https://cnb.cool/BnanZ0/ok-nte-update/-/tree/main/src/char) code directories.
+Characters describe their actions and entry routines. Planner chooses switch targets and runs team routes.
+See [src/char](https://github.com/BnanZ0/ok-nte/tree/main/src/char) for built-in examples.
+Import public APIs from `src.combat.planner`; do not manipulate Planner's internal state.
 
-The planner is the team's brain. A character declares one `CombatPlan`:
-
-- `actions`: the action catalog visible to the planner, used for switch scoring and route/request/reservation matching.
-- `claims`: `FieldClaim` entry requests that express "I should be switched in now".
-- `entry`: the Python generator action flow for an ordinary entry. When omitted, actions run in declaration order.
-
-The public import entry point is fixed:
+## A minimal character
 
 ```python
-from src.combat.planner import ActionSlot, CombatContext, ExpectedEntry, FieldClaim, Planner, RoleProfile
+from src.char.BaseChar import BaseChar
+from src.combat.planner import Planner, RoleProfile
+
+
+class ExampleChar(BaseChar):
+    def describe_role(self):
+        return RoleProfile(role=Planner.Role.SUB_DPS, max_field_time=1.5)
+
+    def combat_plan(self):
+        plan = self.plan()
+        self.register_ultimate(plan)
+        self.register_skill(plan)
+        return plan
 ```
 
-`src.combat.planner` exports only the official development API. Character code must not import internal modules such as `planner/core.py`, `planner/requests.py`, or `planner/state.py` directly.
+An ordinary entry attempts Q, then E, in registration order. If no registered action succeeds and coordination
+allows it, Planner can fall back to normal attacks. `max_field_time=0` disables this fallback;
+it does not limit a burst loop written by the character. Switch scoring uses the character's
+highest-scoring ready action. It neither sums every action nor sets entry order.
 
-## Quick Entry
+Common `RoleProfile` settings:
 
-An ordinary character usually only needs to override `describe_role()` and `combat_plan(context)`:
+| Field | Effect |
+| --- | --- |
+| `role` | Team role: `Planner.Role.MAIN_DPS`, `SUB_DPS`, or `SUPPORT`. Defaults to SUB_DPS. |
+| `field_preference` | Ordinary switching preference. Inferred from role unless specified; `Planner.FieldPreference.SETUP_ONLY` is also available. |
+| `max_field_time` | Normal-attack fallback budget, default 1.5 seconds. |
+| `combat_start_priority` | Positive values participate in the initial combat switch; higher wins. Does not affect ordinary switch scores. |
+
+## Control entry order and parameters
+
+Set `plan.entry` to a method with no required arguments. Call character methods directly,
+keeping their native parameter completion and return values:
 
 ```python
-def describe_role(self):
-    return RoleProfile(
-        role=Planner.Role.SUB_DPS,
-        field_preference=Planner.FieldPreference.SUB_DPS,
-        max_field_time=1.5,
+def combat_plan(self):
+    plan = self.plan()
+    self.register_skill(plan)
+    self.register_ultimate(plan)
+    plan.entry = self.perform_entry
+    return plan
+
+
+def perform_entry(self):
+    if self.click_skill(down_time=0.3, post_sleep=0.2):
+        self.click_ultimate(send_click=False)
+    if self.skill_available():
+        self.click_skill()
+```
+
+Every call is a new attempt, rechecking its registered conditions and Reserve. Q/E helpers also
+check cooldown. There is no entry
+call deduplication or action-count limit, and route results are not replayed into later calls.
+Ordinary E uses the native 0.05-second press default; a character may override its own defaults.
+
+Entry follows normal Python control flow. A request does not force the function to return;
+subsequent registered actions still follow Planner permissions. Even when a later action is
+blocked and returns False, assignments, waits, and ordinary helpers do not automatically stop.
+Write `return` when the entry should end early.
+
+## Register actions
+
+`register_skill(plan)`, `register_ultimate(plan)`, and `register_arc(plan)` register
+`click_skill`, `click_ultimate`, and `click_arc`. They return `None`.
+Q/E helpers supply slots, default tags, and cooldown checks. Support's Q/E helpers also add
+SUPPORT. Arc does not attract a switch by default. Characters still explicitly set
+`self.planner_handles_arc = True` when Planner should handle arc; registration does not change it.
+Without takeover, the default character entry may also cast arc.
+
+Use an ordinary method for custom or composite actions:
+
+```python
+def combat_plan(self):
+    plan = self.plan()
+    plan.register(
+        self.perform_burst,
+        slot=Planner.ActionSlot.CUSTOM,
+        tags={Planner.ActionTag.DAMAGE},
+        reason="burst available",
     )
+    plan.entry = self.perform_entry
+    return plan
 
-def combat_plan(self, context: CombatContext):
-    return self.plan(
-        self.click_ultimate_action(),
-        self.click_skill_action(),
-    )
+
+def perform_entry(self):
+    self.perform_burst(duration=0.8)
+
+
+def perform_burst(self, duration: float = 0.5) -> bool:
+    self.continues_normal_attack(duration)
+    return True
 ```
 
-For complex action ordering, define entry flow with action variables in the same plan. An action can run only once in one entry; use `repeat_for_entry()` for a limited extra execution:
+These options also apply to Q/E/arc helpers, except that their slots are fixed:
+
+| Option | Purpose |
+| --- | --- |
+| `name` / `reason` | Action name, logging, and switch explanation. Usually no custom name is needed. |
+| `tags` / `add_tags` | Replace default tags or append tags. Tags affect scoring and coordination matching. |
+| `can_execute` | No-argument hard condition. False prevents execution. Read coordination through self.combat_context. |
+| `priority_ready` | No-argument scoring condition. False excludes this action from switch scoring, but permits execution. |
+| `slot` | Coordination slot for plan.register(), such as Planner.ActionSlot.SKILL. |
+
+`plan.register()` does not infer slots, tags, or cooldown checks from method names.
+Common tags include SKILL_ACTION, ULTIMATE_ACTION, SUPPORT, TEAM_BUFF, HIGH_PRIORITY, and DAMAGE.
+SKILL_ACTION and ULTIMATE_ACTION already include skill damage scoring; adding DAMAGE is unnecessary.
+
+Register each method once per plan. Different methods may share a slot. A full E combo and a
+single E press can both use SKILL; a slot route picks the first executable match in registration
+order. If both are registered, the E inside the combo also checks permissions and records results.
+If only the combo is registered, the combo is one action. Direct calls to unregistered helpers
+remain ordinary Python calls and do not automatically participate in scoring or result recording.
+References saved before first registration do not automatically become managed calls; call the
+character's current method to participate in Planner execution.
+
+Return `True`, `False`, `None`, or `ActionResult`. False means failure; True and None mean success.
+ActionResult uses its own success flag. Finishing without a return also counts as success.
+Direct calls preserve the original return value; blocked calls return False. Return an explicit
+True/False when the caller needs a Boolean branch. Inner action failures do not automatically
+propagate through a combo function; check the inner result and return False when needed.
+Pass parameters at the call site. Default catalogs and method routes
+supply no extra arguments, so required parameters need defaults. Different skill variants can be
+separate meaningful methods with their own parameters and permissions, as in Akane.
+
+## Request teammate routes
+
+Use this inside an entry or action method; a and b are teammates already found by the character:
 
 ```python
-def combat_plan(self, context: CombatContext):
-    skill = self.click_skill_action(reason="skill available")
-    ultimate = self.click_ultimate_action(reason="ultimate available")
-
-    def entry():
-        skill_result = yield skill
-        if skill_result and self.ultimate_available():
-            self.sleep(0.6)
-
-        ultimate_result = yield ultimate
-        if ultimate_result:
-            yield skill.repeat_for_entry()
-
-    return self.plan(skill, ultimate, entry=entry)
-```
-
-`yield action` gives the action to the planner. The planner checks reservations and `can_execute`, executes the action, records the result, advances the request, and sends the `ActionResult` back to the generator. `bool(ActionResult)` equals `result.success`, so you can write:
-
-```python
-a = yield action_a
-b = yield action_b
-
-if a and b:
-    yield action_c
-
-if a and not b:
-    yield fallback_action
-```
-
-## CombatPlan
-
-Create a `CombatPlan` with `self.plan(*actions, claims=None, entry=None)`:
-
-```python
-def combat_plan(self, context):
-    setup = self.planner_action(...)
-    claims = []
-    if self.should_claim_field():
-        claims.append(FieldClaim.high(reason="burst window"))
-
-    return self.plan(setup, claims=claims)
-```
-
-Rules:
-
-- Only declare actions and entry requests when creating a plan; do not send input.
-- Do not call `context.request_route()`, `reserve_actions()`, or `request_tags()` when creating a plan. Publish these one-time requests in action execution, or after receiving a successful result in the entry flow.
-- Requests published by an entry flow are collected when it next yields or finishes. A request published after receiving a result still takes effect if the flow returns immediately.
-- `actions` is the catalog used for scoring and coordination matching; `entry` is the ordinary entry execution flow.
-- Multiple independent `claims` may be passed. They do not stack scores; the planner uses only the highest-priority matching claim for the current character.
-- Strict routes, expected entries, and active requests take scheduling priority over ordinary entry flow.
-- An ordinary entry flow executes at most `MAX_ACTIONS_PER_ENTRY` actions.
-- The same action is executed at most once during one entry.
-
-## ActionIntent
-
-`ActionIntent` expresses "what the character may try after entering the field". Do not split normal attacks, waits, or repeated presses into many actions; keep those details inside one action's `execute` function.
-
-Fields:
-
-- `tags: set[ActionTag]`: action meaning and scoring basis.
-- `execute: Callable[[CombatContext], ActionResult | bool | None]`: the actual action.
-- `name: str = ""`: advanced exact matching and log name.
-- `slot: ActionSlot | None = None`: action slot. Coordination routes and reservations should preferably match by slot.
-- `reason: str = ""`: planner log and switch reason.
-- `can_execute: Callable[[CombatContext], bool] | None`: a hard restriction at planner level.
-- `priority_ready: Callable[[CombatContext], bool] | None`: used only for switch scoring.
-
-`action.repeat_for_entry()` returns an action copy that can be yielded again in the same entry. It preserves execution, slot, tags, and `can_execute` restrictions, and automatically creates an independent entry deduplication result for each call. It is suitable for a limited flow such as `Q -> E -> try E once more`; the copy should normally be yielded only in the entry flow and should not be added to `CombatPlan.actions`.
-
-Every `yield` counts toward the action limit for one entry. Do not yield it inside a long-running loop; such loops should call `context.is_action_allowed(self, action)` before invoking an existing action helper. This keeps the loop under character-code control while still honoring planner `can_execute` and reservation rules.
-
-When an action has a `slot`, the planner automatically checks reservations through `context.is_slot_available(...)`. A developer-provided `can_execute` only needs to express additional mechanic restrictions. To pre-check a complete action outside an entry flow, use `context.is_action_allowed(self, action)`; it checks both `can_execute` and slot reservations. Ordinary or limited entry actions should still be yielded directly.
-
-`execute` return rules:
-
-- Return `True`: success.
-- Return `False` / `None` / no `return`: failure.
-- Return `ActionResult`: use `ActionResult.success`.
-- Truthy values such as `1` or `"ok"` are not treated as success.
-
-Ordinary characters do not need to construct `ActionResult` manually. Create one only when a custom result name, tags, slot, or reason is required.
-
-## ActionTag
-
-`ActionTag` expresses action meaning and scoring. It must not express a mechanism belonging to one specific character.
-
-Common tags:
-
-- `ULTIMATE_ACTION`: Q.
-- `SKILL_ACTION`: E.
-- `ARC_ACTION`: Arc action, scored as 0.
-- `SUPPORT`: Support, healing, or buff action.
-- `TEAM_BUFF`: A key team-wide buff. Use only when the buff should be cast before the main DPS ultimate.
-- `HIGH_PRIORITY`: Significantly increases an action's switch score. Use for a small number of actions that are especially valuable to attempt; it does not change action order after a character enters.
-- `FIELD_TIME`: A planner-built field-time action; characters should not declare it themselves.
-- `LEGACY_COMBO`: Legacy combo action.
-- `DEFAULT_ACTION`: Low-value fallback entry.
-
-Switch scoring does not add all actions for the same character together; the planner uses the highest-scoring ready action as that character's representative. Tags do not control ordinary entry flow; `CombatPlan.entry` does.
-
-## ActionSlot
-
-`ActionSlot` is the action slot used for coordination matching and is preferred over action names.
-
-Common slots:
-
-- `SKILL`: E.
-- `ULTIMATE`: Q.
-- `ARC`: Arc.
-- `ENTRY_REACTION`: Entry or ring reaction, not a key action.
-- `FIELD_TIME`: Planner-built field time.
-- `LEGACY_COMBO`: Legacy combo.
-- `CUSTOM`: Special action.
-
-Prefer writing coordination and reservations as:
-
-```python
-FollowupStep.for_action(zero, ActionSlot.SKILL)
-ActionReservation.for_action(nanally, ActionSlot.SKILL)
-context.is_slot_available(self, ActionSlot.SKILL)
-```
-
-## BaseChar Helpers
-
-### Combat Session and First Engagement
-
-`BaseCombatTask.begin_combat_session()` is the unified entry point when combat officially starts. It creates the public `task.combat_session`, makes the initial switch decision, and records the actual starting character. `CombatPlanner` only decides the initial switch target; it does not send input or manage the session. `CombatSession.combat_start` is the time combat began; `use_ultimate` and `switch_enabled` are fixed strategies for the current combat.
-
-At the start of `BaseChar.perform()`, the first character to execute actual combat logic in the current battle is recorded. Character logic can use:
-
-```python
-if self.is_first_engage():
-    # First character to actually engage in this battle
-    ...
-
-if self.consume_first_engage():
-    # Returns True only once for the whole battle
-    ...
-```
-
-`is_first_engage()` remains stable during the battle; `consume_first_engage()` returns `True` only once. Neither depends on initial-switch duration or a time window. `task.combat_session` creates a default session on first access. If a task must disable the initial switch and all later switches, set `task.combat_session.switch_enabled = False` before calling `begin_combat_session()`; do not replace the switching method at runtime.
-
-### `click_ultimate_action`
-
-```python
-self.click_ultimate_action(
-    name=None,
-    tags=None,
-    add_tags=None,
-    reason="ultimate action available",
-    can_execute=None,
+self.combat_context.request_route(
+    [
+        Planner.Route.optional(a.click_ultimate),
+        Planner.Route.action(a, slot=Planner.ActionSlot.SKILL),
+        Planner.Route.reaction(a, b, optional=True),
+        b,
+    ],
+    reason="team setup",
+    timeout=8,
 )
 ```
 
-- Automatically sets `slot=ActionSlot.ULTIMATE`.
-- Defaults to `tags={ActionTag.ULTIMATE_ACTION}`.
-- `tags` completely specifies the base tags; `add_tags` can receive one tag or a tag set and appends to them, or appends to the default tags when `tags` is omitted.
-- Defaults to `name=f"{character_name}_ultimate"`.
-- `can_execute` includes `self.ultimate_available()` by default; an extra condition is combined with it.
-- `priority_ready` automatically uses `self.ultimate_available()`.
-- `execute` calls `self.click_ultimate()`.
+This attempts A's optional Q, its specified E, an optional A-to-B reaction, then B's ordinary entry.
+A character object means a complete entry, not arrival alone.
 
-### `click_skill_action`
+| Step | Effect |
+| --- | --- |
+| `a.click_skill` | Switch to A and call the method with its defaults. Registration is optional; registered methods retain their metadata. |
+| `Planner.Route.optional(a.click_skill)` | Skip if unavailable or returning False. |
+| `Planner.Route.action(a, slot=..., tags=..., optional=False)` | Select A's action by slot/tags. Supply at least one filter. Both filters must match when provided; any one tag matches. |
+| `Planner.Route.reaction(a, b, optional=False)` | Trigger the specified reaction from A to B and await confirmation. Switch to A first if necessary. |
+| `a` | Run A's complete ordinary entry. |
+
+Both action and reaction default to required. An unavailable required action waits with brief
+normal attacks that do not complete the step; False keeps it for the next dispatch. An optional step skips when unavailable
+or unsuccessful. A failed first candidate does not cause another candidate to be tried in that
+attempt. Routes do not read priority_ready. Argument mismatches and exceptions from predicates
+or method bodies remain program errors; optional does not suppress them.
+
+Method steps can call unregistered combo functions with ordinary conditions and loops inside.
+Their results are recorded for the route, without adding them to the ordinary action catalog,
+scoring, or installing method wrappers. Unregistered methods have no slot, tags, or additional
+execution predicates; register them when those features are needed. Registered actions called
+inside still check their own execution conditions and Reserve. As with registered actions,
+The same result rules apply: finishing normally without returning False completes the step;
+an ActionResult uses its own success flag.
+
+An optional reaction checks resources and element compatibility after A is actually on field.
+It skips if unavailable. Arrival at B without a confirmed reaction skips an optional step and
+retries a required step. Optional steps can skip dead targets; required steps end as failed.
+After completion, continue the final on-field character's ordinary entry, subject to other
+unfinished coordination requests and Reserve.
+
+A route published during an entry activates after that entry returns. It neither interrupts
+remaining code nor consumes actions from the publishing entry:
 
 ```python
-self.click_skill_action(
-    name=None,
-    tags=None,
-    add_tags=None,
-    reason="skill action available",
-    down_time=0.01,
-    can_execute=None,
+self.combat_context.request_route(teammate.click_skill)
+self.skill_done = True
+self.click_ultimate()  # Attempt normally if its conditions and Reserve allow it.
+# Write return here if the current entry should end immediately.
+```
+
+An existing route is replaced only after the current entry ends. Later publications replace earlier
+routes; waiting for activation does not extend a deadline. Choose either `timeout` or a no-argument
+`until` condition. Omit both for no such deadline.
+`return_to_source=True` prefers switching back to the requester after completion without
+interrupting other characters' actions. The return ends on arrival; no skill use is required.
+
+## Reserve actions and share a window
+
+Use Reserve when a teammate should hold E. It neither switches characters nor progresses a route:
+
+```python
+context = self.combat_context
+context.reserve_actions(
+    [Planner.Reserve.action(teammate, slot=Planner.ActionSlot.SKILL)],
+    until=self.is_record_expire,
+    reason="hold teammate E",
 )
 ```
 
-- Automatically sets `slot=ActionSlot.SKILL`.
-- Defaults to `tags={ActionTag.SKILL_ACTION}`.
-- `tags` completely specifies the base tags; `add_tags` can receive one tag or a tag set and appends to them, or appends to the default tags when `tags` is omitted.
-- Defaults to `name=f"{character_name}_skill"`.
-- `can_execute` includes `self.skill_available()` by default; an extra condition is combined with it.
-- `priority_ready` automatically uses `self.skill_available()`.
-- `execute` calls `self.click_skill(down_time=down_time)`.
+Reservations apply to teammates, not the requester itself. They match a character object and
+slot, affecting all the teammate's actions in that slot.
+An action explicitly requested by the current route can consume the reservation.
+`until` is required: use a no-argument condition or `Planner.NEVER_EXPIRES`. Permanent holds last
+until reset and do not accept on_finish. Reserve multiple slots with multiple Reserve.action entries.
 
-### `planner_action`
+Use a window when holds must survive route completion and last until the window ends:
 
 ```python
-self.planner_action(
-    tags={ActionTag.SKILL_ACTION},
-    execute=self.some_action,
-    name=None,
-    slot=None,
-    reason="",
-    can_execute=None,
-    priority_ready=None,
+timer = self.clock.timer(timeout=6)
+window = self.combat_context.open_window(until=timer.expired, reason="team record window")
+window.reserve_actions(
+    [Planner.Reserve.action(teammate, slot=Planner.ActionSlot.ULTIMATE)]
 )
+route = window.request_route(
+    [Planner.Route.action(teammate, slot=Planner.ActionSlot.SKILL, optional=True)]
+)
+self.record_window = window
 ```
 
-Use this to create a custom action. Long actions should be completed inside `execute`.
+A child route completing or failing does not close the window. Expiration ends unfinished child
+routes and holds. Save a window on the character to reuse it in later entries without passing a
+context around. Adding nonempty requests after expiration raises an error. For multi-stage
+coordination, publish another route from a child route's completion callback while the window remains live.
 
-## FieldClaim
+## Request field entry and other coordination
 
-`FieldClaim` expresses "I should be switched in"; it is not an action. `low`, `normal`, `high`, and `critical` raise the ordinary entry score. `strict` selects that character at the next switch decision. After the character enters, the planner still chooses an action from `actions`, a strict route/request, or `entry`.
+Inside combat_plan, use `plan.add(FieldClaim.high(reason="burst window"))` to raise entry priority.
+low, normal, high, and critical are ordinary scoring levels. `FieldClaim.strict(reason="return now")`
+asks for the next dispatch,
+behind an already active strict route. Claims do not interrupt running entries or sum their scores.
+An ordinary claim can add `expected_entry=ExpectedEntry(slot=Planner.ActionSlot.ULTIMATE)` to
+attempt Q first. Strict claims enter through the ordinary entry routine.
 
-```python
-def combat_plan(self, context):
-    claims = []
-    if self.has_burst_window():
-        claims.append(
-            FieldClaim.high(
-                reason="burst window active",
-                expected_entry=ExpectedEntry(slot=ActionSlot.ULTIMATE),
-            )
-        )
-    return self.plan(self.click_ultimate_action(), claims=claims)
-```
+| Request | Purpose |
+| --- | --- |
+| `context.request_switch(teammate)` | Prefer that teammate at the next ordinary dispatch, without specifying an action. |
+| `context.request_role(Planner.Role.SUPPORT)` | Choose a support-role character; ordinary scoring resolves multiple matches. |
+| `context.request_tags({Planner.ActionTag.SUPPORT}, count=2)` | Ask two different teammates to complete a support-type action. Each counts once; the requester is excluded by default. |
 
-Declare a strict claim in `combat_plan()` when the character must return within a time window:
+request_role matches character roles; request_tags matches action tags. A tag request can include
+the requester with avoid_source=False or ask for a return with return_to_source.
+These requests and routes support until and on_finish; the other requests do not use the new
+route's deferred activation rule.
 
-```python
-def combat_plan(self, context):
-    ultimate = self.click_ultimate_action()
-    claims = []
-    if self.should_return_now():
-        claims.append(
-            FieldClaim.strict(
-                reason="ultimate window ending",
-            )
-        )
-    return self.plan(ultimate, claims=claims)
-```
+Put team-lifetime policies in no-argument `combat_policies()`, called on Planner reset.
+Publish temporary requests from entries, actions, or lifecycle callbacks. combat_plan, scoring
+conditions, describe_role, switch_in_guard, and deadline conditions only query state; they must
+not publish requests or send input.
 
-The planner reads candidate claims again at each switch decision. A locked strict route takes precedence; a strict claim then takes precedence over entry reactions, active requests, and ordinary scoring. If several characters declare strict claims, the planner selects among them by ordinary score and last action time. A strict claim takes effect after the current character finishes its action; it does not interrupt an action. The switch skips `SwitchInGuard` and `wait_switch_cd()` delays. A strict claim only requests the switch; after arrival, the character follows its ordinary `entry` flow.
-
-Usage guidance:
-
-- If only Q/E is available, no `FieldClaim` is needed; the action itself participates in scoring.
-- Use an ordinary `FieldClaim` to take the field back later; use `FieldClaim.strict()` when it must return at the next switch decision.
-- `FieldClaim.critical()` remains an ordinary scoring level and does not force a switch.
-- Add `expected_entry` to an ordinary claim when a specific action should be prioritized after taking the field back.
-- Multiple `FieldClaim` objects can express independent mechanic entry points; the planner does not add claim scores and selects the highest matching level.
-
-## `combat_policies`
-
-`combat_policies(context)` defines policies that remain active across the team lifecycle. The planner calls it when resetting the current team. It is suitable for permanent reservations, not a temporary window that appears only after this Q/E succeeds.
+The target character can delay an ordinary switch with a guard that takes no context argument:
 
 ```python
-def combat_policies(self, context: CombatContext):
-    context.reserve_actions(
-        [ActionReservation.for_action(zero, ActionSlot.SKILL)],
-        reason="reserve Zero skill",
-        until=Planner.NEVER_EXPIRES,
+def switch_in_guard(self, from_char, has_intro):
+    return SwitchInGuard.delay_until_ready(
+        condition=self.skill_available,
+        timeout=1.5,
+        reason="wait for entry state",
     )
 ```
 
-## Coordination Requests
+Import FieldClaim, ExpectedEntry, SwitchInGuard, and other types as needed from src.combat.planner.
+The switch continues when ready or when the timeout elapses. Strict routes and strict claims skip
+this wait.
 
-Publish coordination requests after an action executes successfully, or from `combat_policies()` for long-lived policies.
+## Query state and handle completion
 
-```python
-def combat_plan(self, context):
-    setup = self.click_skill_action()
+`self.combat_context` stays available throughout the current team cycle. After reset, use the
+character's new context; old contexts and windows cannot publish requests.
 
-    def entry():
-        setup_result = yield setup
-        if setup_result:
-            context.request_route(
-                [FollowupStep.for_action(zero, ActionSlot.SKILL, reason="Zero E")],
-                reason="setup route",
-            )
+- `has_active_request()`: Coordination requests, including committed routes awaiting activation; excludes the window itself, pure holds, and switch requests.
+- `has_strict_route()`: Only an already active strict route.
+- `strict_route_wants_action(char, slot=..., tags=...)`: Whether the current step requests this action.
+- `is_slot_available(char, slot=...)`: Slot reservation permission, without cooldown or can_execute checks.
 
-    return self.plan(setup, entry=entry)
-```
-
-Common APIs:
-
-- `context.request_route(...)`: A fixed-order coordination route.
-
-`FollowupStep.for_switch(target, wait_for_turn=True)` switches in and waits for the target's normal turn by default:
+Queries read committed state without driving execution or cleanup. They are not instructions for
+the entry to return immediately. Requests normally return a handle; empty routes or holds return
+None. Subscribe no-argument callbacks:
 
 ```python
-context.request_route([
-    FollowupStep.for_switch(a),
-    FollowupStep.for_action(b, ActionSlot.ULTIMATE),
-])
+if route is not None:
+    route.on_fulfilled(self.on_route_complete)
+    route.on_failed(self.on_route_failed)
+    route.on_expired(self.on_route_expired)
 ```
 
-A finishes its normal entry flow before the route advances to B's ultimate.
-If A is already on field, it still runs its turn. No first action or entry reaction is
-required, and action permissions and reservations still apply. A turn uses the normal
-flow termination conditions and action limit, including field-time fallback when no
-action succeeds. Completion does not require a particular skill to succeed. Exceptions
-do not complete the step; an expired or replaced route is not advanced afterward.
+The callbacks above are methods defined by the character. on_finish runs once for the first
+completion, failure, or expiration. Query is_pending, is_fulfilled, is_failed, is_expired, and
+is_closed; when.fulfilled, failed, expired, closed, and any are predicates usable as another
+request's until. closed means the request no longer affects dispatch and is separate from success,
+failure, and expiration. A return request may be fulfilled while still not closed.
+Use open_window for a continuing window lifetime, rather than an already completed route's
+expiration callback. Callbacks may publish requests. One callback exception does not discard
+other notifications in the batch; the error propagates to the task after processing.
 
-For arrival-only behavior, use `FollowupStep.for_switch(a, wait_for_turn=False)`.
-The step completes on successful arrival or when the target is already on field.
-A single-step route then releases normal flow; a multi-step route advances immediately,
-**without waiting for A's turn or guaranteeing that A performs any action**.
+## Timing and external-code compatibility
 
-Both modes inherit strict-route priority and lifetime. A new route replaces the existing
-route, so this is not merely a higher-priority `request_switch()`. Use the latter for
-ordinary independent switch requests.
+Bound long actions with `self.clock.timer(timeout=...)` and expired(), checking combat as needed.
+`self.clock.now()` uses the shared monotonic clock; do not call time.time/monotonic/perf_counter.
+Use `self.is_first_engage()` for the first acting character or `self.consume_first_engage()` to
+consume that event once per combat. See [Runtime clock](../../runtime_clock.md).
 
-- `context.request_switch(...)`: Request that the next ordinary dispatch switches to a character.
-- `context.request_role(...)`: Request that the next ordinary dispatch switches to a character with a team role. When several characters match, ordinary switch scoring chooses one. It does not specify an action or interrupt the current entry flow.
-- `context.reserve_actions(...)`: Reserve teammate actions.
-- `context.request_tags(...)`: Request a number of actions with particular tags.
-
-`request_role(Planner.Role.SUPPORT)` asks for any support-role character; `request_tags({Planner.ActionTag.SUPPORT})` asks for any support-type action. The former suits "bring in any support character", while the latter suits "let any teammate perform one healing/buff action".
-
-```python
-context.request_role(Planner.Role.SUPPORT, reason="need a support role")
-```
-
-## Behavior Summary
-
-- Switch scoring and ordinary entry execution are separate.
-- Scoring uses the highest-scoring ready action in `actions`, then adds `FieldClaim`, request, and field-preference scores.
-- The current character's ordinary entry execution is controlled by `entry`; without an entry, actions run in declaration order.
-- `priority_ready=False` only reduces switch attractiveness; it does not hard-block execution.
-- `can_execute=False` is a hard block; a blocked entry action receives a failure result and is not actually executed.
-- Strict routes, expected entries, and active requests take priority over ordinary entry flow.
-- `ActionResult.tags` does not control entry flow.
+Deprecated `ActionIntent`, `FollowupStep`, `ActionReservation`, `click_*_action`, `planner_action`, and
+context-taking hooks remain supported for external code awaiting migration. Old action declarations
+retain their original None-means-failure behavior. New characters use the method registration
+and direct calls shown in this guide.

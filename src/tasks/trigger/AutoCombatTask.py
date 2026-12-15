@@ -1,39 +1,54 @@
 from ok import Logger, TriggerTask
-from qfluentwidgets import FluentIcon
 
 from src.combat.BaseCombatTask import BaseCombatTask
+from src.ui.icons import task_icon
+from src.utils import html_format as html
 
 logger = Logger.get_logger(__name__)
+
+INST = html.join(
+    html.line("可去 [角色中心] 配置独立出招表, 否则将使用全角色统一的默认出招表。"),
+)
+
+EN_INST = html.join(
+    html.line(
+        "You can configure an individual combo list in [Char Ctr]; "
+        "otherwise, the unified default combo list will be used for all characters."
+    ),
+)
 
 
 class AutoCombatTask(BaseCombatTask, TriggerTask):
     CONF_USE_ULT = "使用终结技"
     CONF_AUTO_TARGET = "自动目标"
-    CONF_INTRO_MOTION_DURATION = "通用环合普攻时长(s)"
     CONF_COMBAT_START_PRIORITY = "启用开战优先级"
+    CONF_RETARGET_TURN = "脱战旋转索敌"
+    CONF_INTRO_MOTION_DURATION = "通用环合普攻时长(s)"  # [lw]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config = {"_enabled": True}
         self.trigger_interval = 0.1
         self.name = "自动战斗"
-        self.description = "受《异环》UI的特殊性影响, 部分场景下存在识别稳定性波动"
-        self.icon = FluentIcon.CALORIES
+        self.description = "适用于大世界、轨外之境、999夜等各类场景与副本"
+        self.instructions = (INST, EN_INST)
+        self.icon = task_icon("fight")
         self.default_config.update(
             {
                 self.CONF_AUTO_TARGET: True,
                 self.CONF_USE_ULT: True,
-                self.CONF_INTRO_MOTION_DURATION: 1.5,
                 self.CONF_COMBAT_START_PRIORITY: True,
+                self.CONF_RETARGET_TURN: False,
+                self.CONF_INTRO_MOTION_DURATION: 1.5,  # [lw]
             }
         )
         self.config_description = {
             self.CONF_AUTO_TARGET: "关闭时仅在中键选中敌人且画面识别到关键特征时开启战斗",
-            self.CONF_INTRO_MOTION_DURATION: (
+            self.CONF_COMBAT_START_PRIORITY: "关闭时不按角色执行开战首切",
+            self.CONF_INTRO_MOTION_DURATION: (  # [lw]
                 "环合切人后的通用普攻时长, 默认1.5s且每0.1s普攻一次; "
                 "开启实战合轴的残虹主C改用自身静默等待"
             ),
-            self.CONF_COMBAT_START_PRIORITY: "关闭时不按角色执行开战首切",
         }
 
     def switch_to_combat_start_char(self):

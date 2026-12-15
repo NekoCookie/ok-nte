@@ -1,4 +1,3 @@
-import time
 
 from src.char.BaseChar import BaseChar
 from src.combat.planner import (
@@ -14,6 +13,7 @@ from src.lw.coaxis import coaxis_idle_allowed, sleep_to_beat
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.field_claim_ext import lw_preemptive_field_claim
 from src.lw.resource_support import ResourceSupportMixin
+from src.utils import clock
 
 
 class MainDps(LWCombatTestPolicyMixin, BaseChar):
@@ -33,7 +33,7 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
             max_field_time=self.IDLE_ATTACK_DURATION,
         )
 
-    def combat_plan(self, context):
+    def combat_plan(self):
         """大招/技能独立 action，idle 平A 作为一个 LEGACY_COMBO 动作。
 
         entry 编排放大招→技能→没招则 idle。让位辅助由 planner 切人评分负责，
@@ -116,9 +116,9 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
         return False
 
     def idle_normal_attack(self, duration=None):
-        start = time.time()
+        start = clock.now()
         duration = self.IDLE_ATTACK_DURATION if duration is None else duration
-        while time.time() - start < duration:
+        while clock.now() - start < duration:
             if self.should_yield_to_support():
                 self.logger.info("support ready while main dps idle attacking")
                 return
@@ -319,17 +319,17 @@ class SakiriBuffSupport(BuffSupport):
         if not times:
             times.extend(state.get("lw_ultimate_times", ()))
 
-    def combat_plan(self, context):
+    def combat_plan(self):
         if self.lw_skills_disabled_for_test():
             return self.plan()
         if not self.team_has_main_dps():
             # 无主C体系时使用 RU 早雾(Sakiri)的出招计划，而不是 BaseChar 通用版。
             from src.char.Sakiri import Sakiri
 
-            return Sakiri.combat_plan(self, context)
+            return Sakiri.combat_plan(self)
         # 有主C体系: 走 super()=BuffSupport 的 combat_plan(大招/技能独立动作+entry编排)。
         # 长按由 SKILL_DOWN_TIME=0.25 在 skill 的 execute(_execute_support_skill)自动生效, 无需重写。
-        return super().combat_plan(context)
+        return super().combat_plan()
 
     # [lw] 黑羽副C队: 主C大招就绪而早雾buff已过时, 早雾上场放Q, Q没好就留场平A+E攒。
     CHARGE_ATTACK_DURATION = 1.0

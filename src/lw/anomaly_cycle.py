@@ -54,7 +54,7 @@ def run_single_custom_cycle(task, run_target):
         for index in count():
             position = (start + index) % len(targets)
             task_type, task_id = targets[position]
-            task.set_task_type_and_id(task.config, task_type, task_id)
+            task.set_task_type_and_id(task_type, task_id)
             task.info_set(
                 "循环进度",
                 f"第{index // len(targets) + 1}轮, {position + 1}/{len(targets)}",

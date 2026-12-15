@@ -33,6 +33,7 @@ from src.lw.requiem_zankou_axis import (
     perform_requiem_free_skill_followup,
 )
 from src.sound_trigger.SoundCombatContext import SoundCombatContext
+from src.utils import clock
 
 
 class _RequiemCombatIO:
@@ -53,7 +54,7 @@ class _RequiemCombatIO:
         # combo 进度 < 此比例且技能/大招就绪就中断(让路去开)。0=关。round_seconds=这一轮预计总时长。
         self._break_for_skill_ratio = char._combo_break_for_skill_ratio(task) if watch_combat else 0.0
         self._round_seconds = round_seconds
-        self._round_start = time.time()
+        self._round_start = clock.now()
         self._last_combat_check = self._round_start
         self._itx = char.task.executor.interaction
         try:
@@ -86,7 +87,7 @@ class _RequiemCombatIO:
         # 目标已死/打空则抛 NotInCombat 收手, 不再把这一整轮 raw-sleep combo 打完(对着尸体空打)。
         # should_continue 恒在"鼠标已抬起"时被调用, 此处抛异常不会留下按住的左键。
         if self._combat_check_interval > 0:
-            now = time.time()
+            now = clock.now()
             if now - self._last_combat_check >= self._combat_check_interval:
                 self._last_combat_check = now
                 self._char._check_combat_alive()
@@ -202,7 +203,9 @@ class Requiem(RequiemActionsMixin, MainDps):
             return replace(profile, max_field_time=0)
         return profile
 
-    def combat_plan(self, context):
+    def combat_plan(self):
+        # [lw] RU binds it for each planner cycle; None only in offline plan checks.
+        context = self._combat_context
         # 安魂曲一律走 lw 双4a 的 planner 计划(含G检测), 不再降级到 RU 安魂曲(Lacrimosa)。
         return self._lw_combat_plan(context)
 
@@ -397,7 +400,7 @@ class Requiem(RequiemActionsMixin, MainDps):
 
     def should_force_off_field(self):
         return (
-            time.time() < getattr(self, "skill_off_field_until", 0.0)
+            clock.now() < getattr(self, "skill_off_field_until", 0.0)
             or getattr(self, "_free_skill_switch_pending", False)
             or (
                 getattr(self, "_coaxis_switch_pending", False)
@@ -425,13 +428,13 @@ class Requiem(RequiemActionsMixin, MainDps):
         game refuses the switch back after her real skill."""
 
         return (
-            time.time() >= getattr(self, "_coaxis_real_skill_handoff_until", 0.0)
+            clock.now() >= getattr(self, "_coaxis_real_skill_handoff_until", 0.0)
             and not self.real_skill_return_locked()
             and round_allows_switch_in(self)
         )
 
     def real_skill_return_locked(self) -> bool:
-        return time.time() < getattr(self, "real_skill_return_lock_until", 0.0)
+        return clock.now() < getattr(self, "real_skill_return_lock_until", 0.0)
 
     @classmethod
     def _load_skill_templates(cls):
@@ -552,15 +555,15 @@ class Requiem(RequiemActionsMixin, MainDps):
         in_animation / current_char 守卫挡掉,导致一次都不点(技能打空)。
         保证至少出手一次,并打印实际次数便于排查。
         """
-        start = time.time()
+        start = clock.now()
         n = 0
         while True:
-            tick = time.time()  # [lw] 0.1s beat from this normal's start
+            tick = clock.now()  # [lw] 0.1s beat from this normal's start
             self.normal_attack()
             n += 1
-            if time.time() - start >= duration:
+            if clock.now() - start >= duration:
                 break
-            self.sleep(max(0.0, self.FREE_SKILL_ATTACK_INTERVAL - (time.time() - tick)))  # [lw]
+            self.sleep(max(0.0, self.FREE_SKILL_ATTACK_INTERVAL - (clock.now() - tick)))  # [lw]
         self.logger.info(f"requiem pre-skill engage: {n} normal attack(s) over {duration:.2f}s")
 
     def _jump_task(self):
@@ -806,8 +809,8 @@ class Requiem(RequiemActionsMixin, MainDps):
     def _mark_real_skill_overlap(self, reason):
         """真技能确认进CD后: 安排 overlap 下场 + 当场锚16s CD。
         不锚的话overlap切走后锚点停在放招前的"就绪", 切回来 cd-truth 误报"切早"(纯显示噪声)。"""
-        self.skill_off_field_until = time.time() + self.SKILL_OFF_FIELD_DURATION
-        self.real_skill_return_lock_until = time.time() + self.REAL_SKILL_RETURN_LOCK  # [lw]
+        self.skill_off_field_until = clock.now() + self.SKILL_OFF_FIELD_DURATION
+        self.real_skill_return_lock_until = clock.now() + self.REAL_SKILL_RETURN_LOCK  # [lw]
         self.task.note_skill_on_cd(self.index, cd=self.REAL_SKILL_CD)
         self.logger.info(f"requiem REAL skill {reason}, off-field overlap switch")
 
@@ -884,12 +887,12 @@ class Requiem(RequiemActionsMixin, MainDps):
         CD 数字有约 1s 滞后, 故在 REAL_SKILL_LANDED_CONFIRM_WINDOW 内轮询(每帧刷新 + 平A):
         一读到 >=REAL_SKILL_LANDED_MIN_CD 立即 True; 窗口内只读到就绪(无数字)/短CD → False
         (没放成/被打断)。"""
-        deadline = time.time() + self.REAL_SKILL_LANDED_CONFIRM_WINDOW
+        deadline = clock.now() + self.REAL_SKILL_LANDED_CONFIRM_WINDOW
         while True:
             raw = self.task.skill_ocr_raw(self.index)
             if raw is not None and raw >= self.REAL_SKILL_LANDED_MIN_CD:
                 return True
-            if time.time() >= deadline:
+            if clock.now() >= deadline:
                 return False
             self.normal_attack()
             self.sleep(self.REAL_SKILL_LANDED_POLL_INTERVAL)

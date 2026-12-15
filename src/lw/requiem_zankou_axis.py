@@ -18,6 +18,7 @@ from src.lw.coaxis import (
     partner_switch_in_ready,
     sleep_to_beat,
 )
+from src.utils import clock
 
 if TYPE_CHECKING:
     from src.char.BaseChar import BaseChar
@@ -198,7 +199,7 @@ def _gold_skill_held_for_dark_star(char: "BaseChar") -> bool:
 
 
 def _note_gold_skill_cast(char: "BaseChar") -> None:
-    char.lw_gold_skill_cast_at = time.time()  # same clock as last_ultimate_time
+    char.lw_gold_skill_cast_at = clock.now()  # same clock as last_ultimate_time
 
 
 def gold_skill_due_after_sakiri(char: "BaseChar") -> bool:
@@ -429,6 +430,27 @@ def _wait_for_zankou_gold_skill(char: "BaseChar", timeout: float) -> object | No
         char.sleep(min(GOLD_SKILL_CONFIRM_INTERVAL, remaining))
 
 
+def _opening_switcher(task_switch_to_char):
+    """Adapt fixed opening switches to RU ``_switch_to_char(decision, ...)``.
+
+    The opening sequence chooses its own targets, so each switch is an explicit decision
+    without planner retargeting (``retry_intro`` stays False in RU).
+    """
+
+    def switch_to_char(target, *, current_char, has_intro, log_prefix, send_switch_attack=True):
+        from src.combat.planner import SwitchDecision
+
+        decision = SwitchDecision(target, log_prefix, 0, has_intro)
+        return task_switch_to_char(
+            decision,
+            current_char=current_char,
+            log_prefix=log_prefix,
+            send_switch_attack=send_switch_attack,
+        )
+
+    return switch_to_char
+
+
 def _opening_switch_has_intro(planner, current_char: "BaseChar", target: "BaseChar") -> bool:
     """Return whether the opening switch consumes the current ring entry."""
 
@@ -448,7 +470,7 @@ def _consume_opening_intro(char: "BaseChar") -> None:
 
     if not bool(getattr(char, "has_intro", False)):
         return
-    char.add_intro_motion_freeze(time.time())
+    char.add_intro_motion_freeze(clock.now())
     # The opening must finish entry before charging, even when ordinary relay skips it.
     duration = char.intro_motion_freeze_duration()
     char.logger.info(f"combat opening waits for {char} ring entry {duration:.2f}s")
@@ -485,10 +507,11 @@ def run_zankou_opening_gold_skill(task) -> bool:
     """
 
     get_current_char = getattr(task, "get_current_char", None)
-    switch_to_char = getattr(task, "_switch_to_char", None)
+    task_switch_to_char = getattr(task, "_switch_to_char", None)
     planner = getattr(task, "combat_planner", None)
-    if not callable(get_current_char) or not callable(switch_to_char) or planner is None:
+    if not callable(get_current_char) or not callable(task_switch_to_char) or planner is None:
         return False
+    switch_to_char = _opening_switcher(task_switch_to_char)
     current_char = get_current_char(raise_exception=False)
     if current_char is None:
         return False

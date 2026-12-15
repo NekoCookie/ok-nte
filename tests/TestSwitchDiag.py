@@ -47,8 +47,8 @@ class TestSwitchDiag(unittest.TestCase):
         task = diag_task(True)
         frame = np.zeros((4, 4, 3), np.uint8)
         clock = [100.0]
-        with mock.patch.object(switch_diag, "_submit") as submit, mock.patch.object(
-            switch_diag.time, "time", lambda: clock[0]
+        with mock.patch.object(switch_diag, "_submit") as submit, mock.patch(
+            "src.utils.clock.now", lambda: clock[0]
         ):
             diag = task.lw_switch_diag_start(char(True), char(False))
             for step in (0.0, 0.05, 0.1, 0.2):
@@ -72,8 +72,8 @@ class TestSwitchDiag(unittest.TestCase):
         self.assertIsNone(diag_task(False).lw_stint_diag_start(stint_char, "q1 stint"))
         frame = np.zeros((4, 4, 3), np.uint8)
         clock = [100.0]
-        with mock.patch.object(switch_diag, "_submit") as submit, mock.patch.object(
-            switch_diag.time, "time", lambda: clock[0]
+        with mock.patch.object(switch_diag, "_submit") as submit, mock.patch(
+            "src.utils.clock.now", lambda: clock[0]
         ):
             diag = diag_task(True).lw_stint_diag_start(stint_char, "witch stage 1")
             for step in (0.0, 0.05, 0.1, 6.5):

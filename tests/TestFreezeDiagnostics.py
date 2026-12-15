@@ -18,7 +18,7 @@ class TestFreezeDiagnostics(unittest.TestCase):
     def test_lw_diagnostic_cause_does_not_change_ru_freeze_tuple_shape(self):
         task = self._task()
 
-        with mock.patch("src.lw.combat_ext.time.time", return_value=100.0):
+        with mock.patch("src.utils.clock.now", return_value=100.0):
             task.lw_add_freeze_duration(100.0, duration=1.5, cause="ultimate")
 
         self.assertEqual(list(task.freeze_durations), [(100.0, 1.5, 0.1)])

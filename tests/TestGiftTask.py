@@ -112,6 +112,39 @@ class TestGiftTask(unittest.TestCase):
         GiftTask._give_profile(task, "profile", profile, capped)
         self.assertEqual(attempts, [])
 
+    def test_missing_gifts_fail_after_giving_to_remaining_characters(self):
+        task = object.__new__(GiftTask)
+        profiles = {name: {"display_name": name, "target_count": 1} for name in "甲乙丙"}
+        task.manager = SimpleNamespace(get_enabled_profiles=lambda: profiles)
+        task.ensure_main = lambda: None
+        task._enter_gift_page_from_main = lambda: None
+        task._scroll_sidebar_to_top = lambda: None
+        task.operate_click = lambda *_args: None
+        task.sleep = lambda _seconds: None
+        task._report = lambda _message: None
+        task.screenshot = lambda _name: None
+        task._match_current_profile = lambda remaining: next(iter(remaining))
+        task._read_character_gift_remaining = lambda: 3
+        task.ocr = lambda *_args, **_kwargs: []
+        gift = object()
+        task._find_gift_box = lambda profile: gift if profile["display_name"] == "丙" else None
+        sent = []
+        task._give_once = lambda box, _previous: sent.append(box) or True
+        task.info = {}
+        task.info_set = task.info.__setitem__
+
+        for chinese, message in (
+            (True, "首屏没有已配置礼物"),
+            (False, "No gift on page 1"),
+        ):
+            with self.subTest(chinese=chinese):
+                sent.clear()
+                task.is_chinese = lambda: chinese
+                self.assertIs(task.do_run(), False)
+                self.assertEqual(sent, [gift])
+                reason = task.info[task.INFO_DAILY_FAILURE_REASON]
+                self.assertEqual(reason, f"甲: {message}\n乙: {message}")
+
     def test_give_profile_does_not_count_unchanged_counter(self):
         task = object.__new__(GiftTask)
         task._report = lambda _message: None
@@ -166,39 +199,6 @@ class TestGiftTask(unittest.TestCase):
 
         self.assertFalse(GiftTask.lw_give_with_retry(task, "slot", 2))
         self.assertEqual(task.gives, [2])
-
-    def test_used_up_gift_is_reported_as_failure_for_daily_retry(self):
-        task = object.__new__(GiftTask)
-        task._report = lambda _message: None
-        task.screenshot = lambda _name: None
-        task.ocr = lambda *_args, **_kwargs: False
-        task._read_character_gift_remaining = lambda: 3
-        task._find_gift_box = lambda _profile: None
-        summary = {"success": 0, "skipped": [], "failed": []}
-
-        GiftTask._give_profile(
-            task,
-            "profile",
-            {"display_name": "早雾", "target_count": 3, "selected_slots": [0]},
-            summary,
-        )
-
-        self.assertEqual(summary["skipped"], [])
-        self.assertEqual(len(summary["failed"]), 1)
-        self.assertIn("早雾: 首屏没有已配置礼物", summary["failed"][0])
-        self.assertIn("0/3", summary["failed"][0])
-
-    def test_do_run_exposes_failures_to_daily_routine(self):
-        task = object.__new__(GiftTask)
-        task.failure_details = ["stale"]
-        task.run_gifts = lambda: {"success": 3, "skipped": [], "failed": ["早雾: 礼物用完"]}
-
-        self.assertFalse(GiftTask.do_run(task))
-        self.assertEqual(task.failure_details, ["早雾: 礼物用完"])
-
-        task.run_gifts = lambda: {"success": 3, "skipped": ["满级"], "failed": []}
-        self.assertTrue(GiftTask.do_run(task))
-        self.assertEqual(task.failure_details, [])
 
     def test_unvisited_profiles_fail_unless_total_cap_was_reached(self):
         profiles = {"a": {"display_name": "甲"}}

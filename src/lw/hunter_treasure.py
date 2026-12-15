@@ -25,6 +25,7 @@ import numpy as np
 from ok import Logger
 
 from src.Labels import Labels
+from src.utils import clock
 
 logger = Logger.get_logger(__name__)
 
@@ -173,8 +174,8 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
 
     fights = 0
     searched = False
-    deadline = time.time() + TREASURE_WALK_TOTAL_SECONDS
-    while deadline - time.time() > 0:
+    deadline = clock.now() + TREASURE_WALK_TOTAL_SECONDS
+    while deadline - clock.now() > 0:
         if task.in_combat():
             if fights >= TREASURE_WALK_FIGHTS:
                 task.log_info(f"走向宝箱途中又进入战斗, 已打过 {fights} 次, 放弃")
@@ -182,7 +183,7 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
             fights += 1
             task.log_info("走向宝箱途中进入战斗, BOSS 还活着, 先打完再找宝箱")
             task.combat_once(retarget_turn=False)
-            deadline = time.time() + TREASURE_WALK_TOTAL_SECONDS
+            deadline = clock.now() + TREASURE_WALK_TOTAL_SECONDS
             continue
         if find_active_interac(task):
             return True
@@ -201,7 +202,7 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
         try:
             task.walk_to_box(
                 find_on_screen,
-                time_out=min(walk_timeout, max(0.5, deadline - time.time())),
+                time_out=min(walk_timeout, max(0.5, deadline - clock.now())),
                 end_condition=arrived_or_fighting,
                 y_offset=0.1,
                 x_threshold=0.15,
@@ -294,7 +295,7 @@ def save_diag_frame(frame, label: str) -> str | None:
 
         prune_files(DIAG_DIR, keep=DIAG_KEEP_FILES)
         _diag_pruned = True
-    now = time.time()
+    now = time.time()  # wall clock: file name timestamp
     stamp = time.strftime("%m%d-%H%M%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
     name = f"{stamp}_{label}.png"
     try:
@@ -369,3 +370,19 @@ def search_and_walk_to_treasure(task, walk_timeout: float) -> bool:
     task.log_warning("前往BOSS宝箱超时, 判定为失败")
     save_failure_frames(task, start_frame, "treasure_walk_failed")
     return False
+
+
+def log_claim_page_missing(task) -> None:
+    """[lw] The claim page did not open after F: log it with a scene image and the prompt colour.
+
+    Diagnostics only; a failure here never changes the claim result.
+    """
+    task.log_warning("交互 5 秒没出现奖励领取页面")
+    try:
+        frame = task.frame
+        task.log_info(
+            f"现场图: {save_diag_frame(frame, 'claim_page_missing')}"
+            f", 交互提示粉色占比: {prompt_pink_ratio(frame, task.find_interac())}"
+        )
+    except Exception as error:  # noqa: BLE001 - diagnostics must not break the claim flow
+        task.log_info(f"领奖诊断未记录: {error}")

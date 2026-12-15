@@ -216,14 +216,13 @@ class VolleyballWeeklyMixin:
         """From the open world: hunt teleport, map volleyball icon, then F on the court."""
         if not self.is_in_team():
             return False
-        from src.tasks.AnomalyHunter import AnomalyHunter
+        from src.tasks.onetime.AnomalyHunter import AnomalyHunter
 
         self.info_set(self.INFO_LEVEL_STATUS, "周赛: 传送到无首铁驭")
         hunter = self.get_task_by_class(AnomalyHunter)
         hunter.open_hunter_page()
-        hunter.travel_to_hunter_target(
-            hunter.get_target_idx(AnomalyHunter.TARGET_HEADLESS_RIDER)
-        )
+        # RU picks hunt targets by their reward item; 无首铁驭's is the spark plug.
+        hunter.travel_to_hunter_target(AnomalyHunter.TARGET_CHARGING_KNIGHT_SPARK_PLUG)
         self.info_set(self.INFO_LEVEL_STATUS, "周赛: 地图传送到理想馆排球场")
         self._execute_map_teleport(find_func=self.lw_find_weekly_map_icon, zoom="mid")
         self.wait_in_team(time_out=300)

@@ -14,6 +14,10 @@
   </p>
 
   <p>
+    <a href="https://github.com/zzstar101/awesome-nte"><img src="https://raw.githubusercontent.com/zzstar101/awesome-nte/main/assets/badge-listed.svg" alt="已收录至 Awesome NTE"></a>
+  </p>
+
+  <p>
     <a href="docs/zh-CN/getting-started/installation.md">📥 下载最新版</a> ·
     <a href="docs/zh-CN/index.md">📖 使用文档</a> ·
     <a href="docs/zh-CN/guides/quick-start.md">🚀 快速上手</a> ·
@@ -65,7 +69,7 @@ ok-nte 是一款面向《异环》的 Windows 自动化工具，通过截图识�
 推荐使用支持自动更新的安装包：
 
 - **[GitHub](https://github.com/BnanZ0/ok-nte/releases)**: 官方发布页，全球访问速度快。
-- **[Mirror酱](https://mirrorchyan.com/zh/projects?rid=ok-nte&channel=stable)**: 国内镜像，下载可能需要购买其平台的 CD-KEY。
+- **[Mirror酱](https://mirrorchyan.com/zh/projects?rid=ok-nte-zip&channel=stable)**: 国内镜像，下载可能需要购买其平台的 CD-KEY。
 - **[百度网盘](https://pan.baidu.com/s/102Mh1djq2B1T-cIJhct9Gg?pwd=okww)**: 免费下载。
 - **[夸克网盘](https://pan.quark.cn/s/24433f3febc1)**: 免费下载。
 
@@ -89,10 +93,9 @@ ok-nte 是一款面向《异环》的 Windows 自动化工具，通过截图识�
 
 ## 💬 社区与交流
 
-- **QQ 用户群**: [1105569444](https://qm.qq.com/q/bIiSLoUTVS)
-- **QQ 开发者群**: `1087276729`
+- **QQ 群**: [一群](https://qm.qq.com/q/iUPCCWlSHC) · [二群](https://qm.qq.com/q/IoMBj66w0K) · [三群](https://qm.qq.com/q/om5Jel4Ll0)
 - **QQ 频道**: [点击加入](https://pd.qq.com/s/djmm6l44y)
-- **Discord**: [https://discord.gg/vVyCatEBgA](https://discord.gg/vVyCatEBgA)
+- **Discord**: [点击加入](https://discord.gg/vVyCatEBgA)
 
 ## 🔗 使用[ok-script](https://github.com/ok-oldking/ok-script)开发的项目
 

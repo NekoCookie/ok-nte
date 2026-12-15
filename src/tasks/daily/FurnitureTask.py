@@ -2,11 +2,14 @@ from ok import TaskDisabledException
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.Labels import Labels
-from src.lw.furniture_ext import FurnitureTaskExtMixin  # [lw]
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 
 
-class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
+class _MammonRecordFound(Exception):
+    """Stop the challenge confirmation when OCR finds an existing record."""
+
+
+class FurnitureTask(NTEOneTimeTask, BaseCombatTask):
     CONF_MAMMON = "挑战玛门"
 
     def __init__(self, *args, **kwargs):
@@ -14,7 +17,6 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
         self.name = "异象家具"
         self.group_name = "日常/周常"
         self.visible = False
-        self.lw_init_furniture_retry_state()  # [lw]
         self.default_config.update({self.CONF_MAMMON: True})
 
     def run(self):
@@ -33,7 +35,22 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
     def claim_anomaly_furniture(self):
         """领取异象家具奖励"""
 
-        return self.lw_claim_anomaly_furniture()  # [lw]
+        self.log_info("正在领取异象家具奖励")
+
+        furniture = Labels.anomaly_mammon if self.config.get(self.CONF_MAMMON) else None
+        try:
+            claimed = self.claim_furniture(furniture)
+        except TaskDisabledException:
+            raise
+        except Exception as e:
+            self.log_error("领取异象家具失败", e)
+            return False
+
+        if claimed:
+            self.log_info("异象家具奖励全部领取成功")
+        else:
+            self.log_error("异象家具奖励未能全部领取成功")
+        return claimed
 
     def open_house_panel(self):
         def action():
@@ -101,6 +118,9 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
             # 检查房子是否解锁
             if self.check_house_lock(target_y):
                 self.sleep(0.25)
+            elif furniture is None:
+                self.operate_click(ratio_x, target_y, after_sleep=0.5)
+                break
             else:
                 click_card, candidate_snapshot = self.check_house_card(
                     target_y, click_card_snapshot
@@ -165,14 +185,25 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
         return self.wait_in_team(time_out=300, settle_time=1)
 
     def claim_furniture(self, furniture):
-        if not self.lw_reach_furniture(furniture):  # [lw] 原为 teleport_to_furniture: 已在上一个家具的房子里就先不传送
-            self.lw_record_furniture_claim_failure(  # [lw]
-                "未在房产列表中找到目标家具, 或未能传送到对应房产"
-            )
+        if not self.teleport_to_furniture(furniture):
             return False
 
-        # 打开异象家具
-        def action_1():
+        confirm = self.open_claim_page()
+        claimed = self.operate_click(confirm, after_sleep=0.5)
+        self.ensure_main()
+        if not claimed or furniture is None:
+            return claimed
+
+        def claim_target():
+            self.open_claim_page()
+            result = self.click_furniture(furniture)
+            self.ensure_main()
+            return result
+
+        return self.retry_on_action(claim_target, attempt=3)
+
+    def open_claim_page(self):
+        def open_panel():
             try:
                 self.send_key_down("lalt")
                 self.sleep(0.25)
@@ -183,27 +214,25 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
             if not self.is_in_team():
                 return True
 
-        self.retry_on_action(action_1, attempt=10, raise_if_failed=True)
+        self.retry_on_action(open_panel, attempt=10, raise_if_failed=True)
 
         # 切换领取页面
         confirm_box = self.box_of_screen(0.913, 0.887, 0.967, 0.976)
 
-        def action_2():
+        def switch_page():
             self.operate_click(0.924, 0.174)
             self.sleep(1)
-            if confirm := self.find_confirm(box=confirm_box):
-                return confirm
+            return self.find_confirm(box=confirm_box)
 
-        confirm = self.retry_on_action(action_2, attempt=10, raise_if_failed=True)
+        return self.retry_on_action(switch_page, attempt=10, raise_if_failed=True)
 
-        if furniture == Labels.anomaly_fluff:
-            ret = self.operate_click(confirm, after_sleep=0.5)
-        else:
-            ret = self.click_furniture(furniture)
-
-        self.ensure_main()
-        return ret
     def click_furniture(self, furniture):
+        # 滚动至顶部
+        self.operate(
+            lambda: self.scroll(0.8566, 0.4701, 40),
+            block=True,
+        )
+
         box_left = self.box_of_screen(0.024, 0.181, 0.278, 0.775, hcenter=True)
         self.wait_until(
             lambda: self.find_sift_feature(furniture, box=box_left), raise_if_not_found=True
@@ -213,29 +242,15 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
 
         # 点击异象家具
         def action():
-            box = self.find_sift_feature(furniture, box=box_left)
-            if not box:
-                return False
-
-            self.operate_click(box, after_sleep=1)
-
-            if not self.find_sift_feature(furniture, box=box_right):
-                return
-
-            self.operate_click(0.978, 0.848, after_sleep=0.5)
-            self.operate_click(box, after_sleep=1)
-
-            if self.find_sift_feature(furniture, box=box_right):
-                return True
-
+            box = self.find_sift_feature(furniture, box=box_left, small_target_scene_scale=3)
+            if box:
+                self.operate_click(box)
+                self.sleep(0.5)
+                if self.find_sift_feature(furniture, box=box_right, small_target_scene_scale=3):
+                    return True
             self.sleep(0.5)
 
         self.retry_on_action(action, attempt=10, raise_if_failed=True)
-
-        # 二次确认异象家具
-        self.wait_until(
-            lambda: self.find_sift_feature(furniture, box=box_right), raise_if_not_found=True
-        )
 
         # 领取目标家具
         self.sleep(0.5)
@@ -258,23 +273,19 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
                 return True
 
     def claim_mammon(self):
-        exc_msg = "mammon has record"
-
         def check_record():
             mammon_record = self.ocr(0.634, 0.609, 0.762, 0.674, name="mammon_record")
             if self.parse_ocr_number(mammon_record) > 0:
-                raise Exception(exc_msg)
+                raise _MammonRecordFound("mammon has record")
 
         def action():
             self.walk_to_treasure()
             self.send_interac(handle_claim=False)
             if self.wait_click_confirm(
-                range=(0.4168, 0.8153, 0.4609, 0.9049), raise_if_not_found=False, time_out=1.5
+                range=(0.4168, 0.8153, 0.4609, 0.9049), raise_if_not_found=False, time_out=10
             ):
                 return True
 
-        run_mammon = False
-        ret = False
         try:
             run_mammon = self.wait_click_confirm(
                 range=(0.628, 0.712, 0.682, 0.815),
@@ -282,18 +293,16 @@ class FurnitureTask(FurnitureTaskExtMixin, NTEOneTimeTask, BaseCombatTask):  # [
                 raise_if_not_found=False,
                 on_found=check_record,
             )
-        except Exception as e:
-            if str(e) == exc_msg:
-                ret = True
-            else:
-                raise
+        except _MammonRecordFound:
+            return True
 
-        if run_mammon:
-            if self.walk_until_combat(run=True):
-                self.combat_once()
-                self.rotate_and_find_treasure()
-                if self.retry_on_action(action):
-                    return True
-            self.exit_anomaly()
-        self.ensure_main()
-        return ret
+        if not run_mammon:
+            return False
+
+        if self.walk_until_combat(run=True):
+            self.combat_once()
+            self.rotate_and_find_treasure()
+            if self.retry_on_action(action):
+                return True
+        self.exit_anomaly()
+        return False

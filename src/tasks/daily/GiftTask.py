@@ -6,8 +6,8 @@ from ok import CannotFindException, TaskDisabledException
 
 from src.gifts.GiftManager import GiftManager
 from src.gifts.layout import GIFT_LAYOUT
-from src.lw.gift_ext import GIFT_CLICK_RETRIES, GiftTaskExtMixin  # [lw]
 from src.Labels import Labels
+from src.lw.gift_ext import GIFT_CLICK_RETRIES, GiftTaskExtMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.utils import image_utils as iu
@@ -40,7 +40,7 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
     MAX_SIDEBAR_PAGES = GIFT_LAYOUT.max_sidebar_pages
     SEND_BUTTON = GIFT_LAYOUT.send_button
     COUNTER_BOX = GIFT_LAYOUT.counter_box
-    COUNTER_RE = re.compile(r"(\d+)\s*/\s*3")
+    COUNTER_RE = re.compile(r"(?<!\d)(\d++)\s*+/\s*+3")
     MODE_CAPTURE = "capture"
     MODE_RUN = "run"
 
@@ -122,21 +122,19 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
             self.mode = None
 
     def do_run(self) -> bool:
-        self.lw_begin_gift_run()  # [lw]
-        summary = self.run_gifts()
-        return self.lw_gift_result(summary)  # [lw] Shortfalls go to the daily retry list.
+        failures = self.run_gifts()["failed"]
+        self.set_daily_failure_reason(
+            ("\n".join(zh for zh, _ in failures), "\n".join(en for _, en in failures))
+        )
+        return not failures
 
     def run_gifts(self) -> dict:
         profiles = self.manager.get_enabled_profiles()
-        if not profiles:
-            # [lw] A normal error lets the daily routine record it and continue.
-            raise ValueError("没有已启用且选择了礼物的角色")
-
         summary = {"success": 0, "skipped": [], "failed": []}
 
         if not profiles:
-            self.log_info("No enabled gift profile has selected gifts")
-            return summary
+            # [lw] A normal error lets the daily routine record it and continue.
+            raise ValueError("没有已启用且选择了礼物的角色")
 
         self._report(f"开始赠礼，共 {len(profiles)} 个已启用角色")
         self.ensure_main()
@@ -149,7 +147,10 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
                     if summary["success"] >= self.MAX_TOTAL_GIFTS:
                         summary["skipped"].append(f"{profile['display_name']}: 已达赠送总数上限")
                     else:
-                        summary["failed"].append(f"{profile['display_name']}: 未在角色列表中找到")
+                        summary["failed"].append((
+                            f"{profile['display_name']}: 未在角色列表中找到",
+                            f"{profile['display_name']}: Not found in the character list",
+                        ))
             self.ensure_main()
             return summary
         finally:
@@ -159,7 +160,7 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
             )
             for reason in summary["skipped"]:
                 self._report(f"跳过：{reason}")
-            for reason in summary["failed"]:
+            for reason, _ in summary["failed"]:
                 self._report(f"失败：{reason}")
 
     def _enter_gift_page_from_main(self) -> None:
@@ -175,8 +176,7 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         result = self.retry_on_action(action, self.ensure_main)
         if not result:
             self.log_error("无法找到赠礼面板")
-            # [lw] TaskDisabledException means "user stopped" and restarts the whole daily chain.
-            raise CannotFindException("无法找到赠礼面板")
+            raise CannotFindException("无法找到赠礼面板")  # [lw] reason for the daily report
         self.sleep(1)
         self.operate_click(0.802, 0.124)
         self.sleep(1)
@@ -335,7 +335,10 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         summary.setdefault("processed_profiles", set()).add(profile_id)
         remaining = self._read_character_gift_remaining()
         if remaining is None:
-            summary["failed"].append(f"{profile['display_name']}: 无法读取赠送次数")  # [lw]
+            summary["failed"].append((  # [lw] an unread counter is a failure, not a skip
+                f"{profile['display_name']}: 无法读取赠送次数",
+                f"{profile['display_name']}: Cannot read the gift count",
+            ))
             self.screenshot("gift_count_unreadable")
             return
 
@@ -358,17 +361,17 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
                 return
             gift_box = self._find_gift_box(profile)
             if gift_box is None:
-                # [lw] Usually the configured gift is used up; report it for retry.
-                summary["failed"].append(
-                    f"{profile['display_name']}: 首屏没有已配置礼物(可能已用完); "
-                    f"已赠送 {sent}/{requested}"
-                )
+                summary["failed"].append((
+                    f"{profile['display_name']}: 首屏没有已配置礼物",
+                    f"{profile['display_name']}: No gift on page 1",
+                ))
                 self.screenshot("gift_not_found")
                 return
             if not self.lw_give_with_retry(gift_box, remaining):  # [lw] 没送出去就重送
-                summary["failed"].append(
-                    f"{profile['display_name']}: 点击后剩余赠送次数未减少(已重试{GIFT_CLICK_RETRIES}次)"  # [lw]
-                )
+                summary["failed"].append((
+                    f"{profile['display_name']}: 点击后剩余赠送次数未减少(已重试{GIFT_CLICK_RETRIES}次)",
+                    f"{profile['display_name']}: Gift count unchanged",
+                ))
                 self.screenshot("gift_count_unchanged")
                 return
             self.sleep(3)
@@ -384,12 +387,14 @@ class GiftTask(GiftTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         self.operate_click(gift_box)
         self.sleep(0.3)
         self.operate_click(*self.SEND_BUTTON)
+
+        def has_sent_gift():
+            remaining = self._read_character_gift_remaining()
+            return remaining is not None and remaining < previous_count
+
         return bool(
             self.wait_until(
-                lambda: (
-                    (remaining := self._read_character_gift_remaining()) is not None
-                    and remaining < previous_count
-                ),
+                has_sent_gift,
                 time_out=4,
                 raise_if_not_found=False,
                 settle_time=0.2,

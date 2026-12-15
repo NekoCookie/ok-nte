@@ -1,9 +1,9 @@
 from ok import TaskDisabledException
-from qfluentwidgets import FluentIcon
 
 from src.lw.hide_seek_ext import HideSeekTaskMixin  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
 
 
 class HideSeekTask(HideSeekTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
@@ -13,9 +13,9 @@ class HideSeekTask(HideSeekTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
         super().__init__(*args, **kwargs)
         self.name = "自动捉迷藏"
         self.description = "徊影憧憧活动自动挂机: 自动点击开始匹配, 对局结束自动开始下一局"
-        self.icon = FluentIcon.SYNC
+        self.icon = task_icon("activity")
         self.group_name = "都市闲趣"
-        self.group_icon = FluentIcon.GAME
+        self.group_icon = task_icon("city_fun")
         self.add_rounds_config(default=0)
 
     def run(self):

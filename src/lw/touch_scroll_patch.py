@@ -16,7 +16,6 @@ from shiboken6 import isValid
 _GUARDED_EVENTS = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease)
 # Modules that bound ``enable_touch_scrolling`` by name with ``from ... import``.
 _IMPORTING_MODULES = (
-    "ok.ui.qt.MainWindow",
     "ok.ui.qt.widget.Tab",
     "ok.ui.qt.tasks.TemplateTab",
     "ok.ui.qt.tasks.ModifyListDialog",

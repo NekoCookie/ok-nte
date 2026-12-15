@@ -33,7 +33,7 @@ class GlobalsRuntimeStartTest(unittest.TestCase):
         with mock.patch.object(globals_._runtime_services, "start") as start:
             communicate.start_success.emit()
 
-        start.assert_called_once_with()
+        start.assert_called_once_with(preload_models=("target",))
 
 
 if __name__ == "__main__":

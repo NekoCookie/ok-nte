@@ -17,7 +17,6 @@
 # - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
 #   防一个任务卡在对话里拖垮后面整串日常 (接线: BaseNTETask.is_main 一行)
 import re
-import time
 from typing import TYPE_CHECKING
 
 from ok import Box, Logger
@@ -25,6 +24,7 @@ from ok import Box, Logger
 from src.Labels import Labels
 from src.lw.daily_skip import DailySkipMixin
 from src.lw.f1_sidebar import ACTIVITY, DOMAIN, click_sidebar_page, page_shown
+from src.utils import clock
 
 if TYPE_CHECKING:
     from src.tasks.BaseNTETask import BaseNTETask
@@ -259,10 +259,10 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
         """
         clicks = 0
         shown_since = None
-        deadline = time.time() + time_out
-        while time.time() < deadline and not self.is_in_team():
+        deadline = clock.now() + time_out
+        while clock.now() < deadline and not self.is_in_team():
             btn = self.find_traval_button()
-            now = time.time()
+            now = clock.now()
             if not btn:
                 shown_since = None
             elif shown_since is None:

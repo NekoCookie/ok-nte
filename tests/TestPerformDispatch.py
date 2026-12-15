@@ -12,6 +12,7 @@ from src.char.Requiem import Requiem
 from src.char.Sakiri import Sakiri
 from src.combat.planner import ActionSlot, ActionTag, Role
 from src.lw.combat_templates import BuffSupport, MainDps, SakiriBuffSupport
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
 
 def make_char(cls, teammates=()):
@@ -63,7 +64,7 @@ class TestPerformDispatch(unittest.TestCase):
         c.wait_intro = mock.MagicMock()
         c._try_default_arc_click = mock.MagicMock()
         c.task.lw_early_entry_ability_input_enabled.return_value = True
-        with mock.patch("src.char.BaseChar.time.time", side_effect=[123.0, 124.0]):
+        with mock.patch("src.utils.clock.now", side_effect=[123.0, 124.0]):
             c.perform()
         self.assertEqual(c.last_perform, 123.0)
         c.add_intro_motion_freeze.assert_called_once_with(123.0)
@@ -93,7 +94,7 @@ class TestTemplateSystemFallback(unittest.TestCase):
         c = make_char(Requiem)
         c._pending_double_4a = None
         with mock.patch.object(Lacrimosa, "combat_plan") as m:
-            plan = c.combat_plan(None)
+            plan = bind_plan(c, None)
         m.assert_not_called()
         self.assertTrue(any(a.slot == ActionSlot.LEGACY_COMBO for a in plan.actions))
 
@@ -105,7 +106,7 @@ class TestTemplateSystemFallback(unittest.TestCase):
         with mock.patch.object(Lacrimosa, "combat_plan") as ru, mock.patch.object(
             MainDps, "combat_plan"
         ) as maindps:
-            plan = c.combat_plan("ctx")
+            plan = bind_plan(c, "ctx")
         ru.assert_not_called()
         maindps.assert_not_called()
         self.assertTrue(any(a.slot == ActionSlot.LEGACY_COMBO for a in plan.actions))
@@ -113,8 +114,8 @@ class TestTemplateSystemFallback(unittest.TestCase):
     def test_sakiri_support_without_main_dps_delegates_to_ru_sakiri(self):
         c = make_char(SakiriBuffSupport)
         with mock.patch.object(Sakiri, "combat_plan", return_value="ru-sakiri") as m:
-            self.assertEqual(c.combat_plan("ctx"), "ru-sakiri")
-        m.assert_called_once_with(c, "ctx")
+            self.assertEqual(bind_plan(c, "ctx"), "ru-sakiri")
+        m.assert_called_once_with(c)
 
     def test_sakiri_support_with_main_dps_delegates_to_buff_support(self):
         # 有主C体系: SakiriBuffSupport.combat_plan 走 super()=BuffSupport(planner出招),
@@ -123,7 +124,7 @@ class TestTemplateSystemFallback(unittest.TestCase):
         with mock.patch.object(Sakiri, "combat_plan") as ru, mock.patch.object(
             BuffSupport, "combat_plan", return_value="buff-plan"
         ):
-            self.assertEqual(c.combat_plan("ctx"), "buff-plan")
+            self.assertEqual(bind_plan(c, "ctx"), "buff-plan")
         ru.assert_not_called()
 
 
@@ -178,7 +179,7 @@ class TestRequiemDouble4aPlan(unittest.TestCase):
         c = make_char(Requiem)  # 无 teammates
         c._pending_double_4a = None
         with mock.patch.object(Lacrimosa, "combat_plan") as m:
-            plan = c.combat_plan(None)
+            plan = bind_plan(c, None)
         m.assert_not_called()
         self.assertTrue(any(a.slot == ActionSlot.LEGACY_COMBO for a in plan.actions))
 

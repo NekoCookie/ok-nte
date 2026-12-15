@@ -42,8 +42,8 @@ msgstr "Ultimate Key"
 msgid "Your computer's local time when the monthly card will popup, hour in (1-24)"
 msgstr "Your computer's local time when the monthly card will popup, hour in (1-24)"
 
-msgid "[内置代码]"
-msgstr "[Built-in Code]"
+msgid "内置代码"
+msgstr "Built-in Code"
 
 msgid "{combo}: {} 删除成功"
 msgstr "{combo}: {} deleted successfully"
@@ -197,9 +197,6 @@ msgstr "Tap Duration Multiplier"
 
 msgid "点按模式专用。用于微调每次按键的持续时间"
 msgstr "For Tap mode only. Used to fine-tune the duration of each key press."
-
-msgid "编辑名称"
-msgstr "Edit Name"
 
 msgid "自动完成一轮或多轮钓鱼"
 msgstr "Automatically complete one or more rounds of fishing"
@@ -546,8 +543,8 @@ msgstr "Top-Left Button Center:"
 msgid "已收藏"
 msgstr "Favorited"
 
-msgid "当前游戏钢琴使用 36 键半音布局"
-msgstr "Current game piano uses a 36-key chromatic layout"
+msgid "当前乐器使用 36 键半音布局"
+msgstr "36-key chromatic layout for this instrument"
 
 msgid "打印键位映射"
 msgstr "Print Key Mapping"
@@ -555,8 +552,8 @@ msgstr "Print Key Mapping"
 msgid "打开 mid_lib"
 msgstr "Open mid_lib"
 
-msgid "按键坐标配置"
-msgstr "Key Coordinates Config"
+msgid "乐器与键位设置"
+msgstr "Instrument & Key Settings"
 
 msgid "搜索歌曲"
 msgstr "Search Songs"
@@ -594,8 +591,8 @@ msgstr "Test Mid Row"
 msgid "测试全部键"
 msgstr "Test All Keys"
 
-msgid "自动弹琴"
-msgstr "Auto Piano"
+msgid "自动乐器"
+msgstr "Instruments"
 
 msgid "自动音高"
 msgstr "Auto Pitch"
@@ -831,11 +828,31 @@ msgstr "Anomaly Furniture"
 msgid "每2小时重新登入"
 msgstr "Re-login every 2 hours"
 
-msgid "除了选择内建存在的<b style=\"color: #0078d7;\">{combo}</b>外,您也可以自己输入名称来建立自己的<b style=\"color: #0078d7;\">{combo}</b>."
-msgstr "In addition to selecting a built-in <b style=\"color: #0078d7;\">{combo}</b>, you can also enter a name to create your own <b style=\"color: #0078d7;\">{combo}</b>."
+msgid "除了选择内建存在的 [{combo}] 外,您也可以自己输入名称来建立自己的 [文本型{combo}]。"
+msgstr "In addition to selecting a built-in [{combo}], you can also enter a name to create your own [text-based {combo}]."
+
+msgid ""
+"<b>外置代码用法:</b><br>"
+"在 [{data_manager}] 中点击 [{show_builtin}], 选中内置角色后点击 [{copy_external}] 创建可编辑副本。<br>"
+"回到此页, 选择 {external_code} 脚本, 修改 Python 代码后点击 [{apply}] 保存并绑定到当前角色。<br>"
+"也可在 [{data_manager}] 中点击 [{open_folder}] 手动编辑 .py 文件, 保存后点击 [{refresh}] 重新加载。"
+"每个文件须且仅须定义一个 BaseChar 子类。<br>"
+"外置代码会以本软件相同权限运行, 请仅使用可信来源。"
+msgstr ""
+"<b>Using external code:</b><br>"
+"In [{data_manager}], click [{show_builtin}], select a built-in character, then click [{copy_external}] to create an editable copy.<br>"
+"Back on this page, select an {external_code} script, edit its Python code, and click [{apply}] to save it and bind it to the current character.<br>"
+"You can also open [{open_folder}] from [{data_manager}] to edit .py files manually. After saving, click [{refresh}] to reload them. Each file must define exactly one BaseChar subclass.<br>"
+"External code runs with the same permissions as this app. Use trusted code only."
 
 msgid "九百九十九夜"
 msgstr "999 Nights"
+
+msgid "商店购买"
+msgstr "Store Purchase"
+
+msgid "纽扣商店购买异构单元"
+msgstr "Button Shop: Heterogeneous Unit purchase"
 
 msgid "巧克力火山-底层最左边的篝火"
 msgstr "Chocolate Volcano - Bottom Floor Leftmost Bonfire"
@@ -892,13 +909,21 @@ msgid "Open Download Page"
 msgstr "Open Download Page"
 
 msgid ""
-"⚠️ 正在运行{rob_mode}\n"
-"该模式会高频占用/争夺鼠标。如需停止，请使用热键暂停 ok-nte, 再手动停止任务。\n"
-"当前热键: {hotkey} (如无法确认当前热键则点击取消, 主动确认后再运行)"
+"即将运行: {mode}\n"
+"\n"
+"此任务会频繁控制鼠标。\n"
+"停止方法: 按热键暂停 ok-nte, 再手动停止任务。\n"
+"\n"
+"当前热键: {hotkey}\n"
+"如不确定热键, 请点击取消, 确认后再运行。"
 msgstr ""
-"⚠️ Running {rob_mode}\n"
-"This mode will occupy/fight for the mouse at high frequency. To stop, use the hotkey to pause ok-nte, then manually stop the task.\n"
-"Current hotkey: {hotkey} (if you cannot confirm the current hotkey, click cancel and run after confirming manually)"
+"⚠️ About to run: {mode}\n"
+"\n"
+"This task will control the mouse frequently.\n"
+"To stop: press the hotkey to pause ok-nte, then stop the task manually.\n"
+"\n"
+"Current hotkey: {hotkey}\n"
+"If you are unsure of the hotkey, click Cancel, confirm it, then run the task."
 
 msgid "赤龙古堡-残丝长巷篝火"
 msgstr "Red Dragon Castle - Silken Alley Checkpoint"
@@ -921,8 +946,9 @@ msgstr ""
 msgid "大世界检测失败: 请检查游戏内 UI 透明度是否已设置为 1.0。"
 msgstr "Overworld detection failed: Please check if the in-game UI opacity has been set to 1.0."
 
-msgid "当前 CPU 不支持 AVX2, 无法运行 OpenVINO 2026 CPU 推理；自动战斗的目标检测将不可用，交战流畅度将受到影响。"
-msgstr "The current CPU does not support AVX2, so OpenVINO 2026 CPU inference cannot be run. Target detection for auto-combat will be unavailable, and combat smoothness will be affected."
+#, python-brace-format
+msgid "当前 CPU 不支持 AVX2, OpenVINO 检测器 {model} 无法启用。"
+msgstr "The current CPU does not support AVX2. OpenVINO detector {model} could not be enabled."
 
 msgid "战斗后等待至时长上限"
 msgstr "Wait until max duration after combat"
@@ -948,8 +974,11 @@ msgstr "Continue Gifting"
 msgid "停止"
 msgstr "Stop"
 
-msgid "在游戏赠礼页点击{}。点击礼物卡片可设定优先级，再次点击取消。"
-msgstr "Click {} on the game gifting page. Click a gift card to set its priority, and click again to cancel."
+msgid "在游戏赠礼页点击{}"
+msgstr "Click {} on the game gifting page"
+
+msgid "点击礼物卡片可设定优先级，再次点击取消"
+msgstr "Click a gift card to set its priority, and click again to cancel"
 
 msgid "赠礼状态"
 msgstr "Gifting Status"
@@ -1097,19 +1126,14 @@ msgstr "Check in"
 msgid "捞币"
 msgstr "Scoop Coins"
 
-msgid ""
-"导入数据会完整覆盖当前用户资料.\n"
-"导出数据会导出完整用户资料."
-msgstr "Importing data will completely overwrite current user profiles.\nExporting data will export complete user profiles."
-
 msgid "资料管理"
 msgstr "Data Management"
 
 msgid "关闭"
 msgstr "Close"
 
-msgid "[外置代码]"
-msgstr "[External Code]"
+msgid "外置代码"
+msgstr "External Code"
 
 msgid "打开外置代码目录"
 msgstr "Open External Code Folder"
@@ -1231,17 +1255,15 @@ msgstr "Team Scan"
 msgid "提示"
 msgstr "Tips"
 
-msgid "<p><b style=\"color: #d83b01;\">注意：</b>此面板 <b style=\"color: #d83b01;\">不会</b> 在进入战斗或更换阵容时实时自动刷新或同步显示。<br>这是个用于向数据库关联或添加 <b style=\"color: #0078d7;\">角色特征</b> 的工具面板。<br>点击 <b style=\"color: #0078d7;\">{scan_team}</b> 后点击 <b style=\"color: #0078d7;\">关联或添加</b> 特征, 自动战斗时就会识别对应的角色。<br>如果不想管理 <b style=\"color: #0078d7;\">角色特征</b>, 可以直接使用 <b style=\"color: #0078d7;\">{fixed_team}</b> 功能。</p>"
-msgstr "<p><b style=\"color: #d83b01;\">Note:</b> This panel <b style=\"color: #d83b01;\">does NOT</b> automatically refresh or synchronize in real-time when entering combat or changing lineup.<br>This is a tool panel for associating or adding <b style=\"color: #0078d7;\">Character Features</b> to the database.<br>Click <b style=\"color: #0078d7;\">{scan_team}</b> then click <b style=\"color: #0078d7;\">Associate or Add</b> feature, and auto combat will recognize the corresponding characters.<br>If you do not want to manage <b style=\"color: #0078d7;\">Character Features</b>, you can directly use <b style=\"color: #0078d7;\">{fixed_team}</b>.</p>"
+msgid "<p><b style=\"color: #d83b01;\">注意：</b>此面板 <b style=\"color: #d83b01;\">不会</b> 在进入战斗或更换阵容时实时自动刷新或同步显示。<br>这是个用于向数据库关联或添加 [角色特征] 的工具面板。<br>点击 [{scan_team}] 后点击 [关联或添加] 特征, 自动战斗时就会识别对应的角色。<br>如果不想管理 [角色特征], 可以直接使用 [{fixed_team}] 功能。</p>"
+msgstr "<p><b style=\"color: #d83b01;\">Note:</b> This panel <b style=\"color: #d83b01;\">does NOT</b> automatically refresh or synchronize in real-time when entering combat or changing lineup.<br>This is a tool panel for associating or adding [Character Features] to the database.<br>Click [{scan_team}] then click [Associate or Add] feature, and auto combat will recognize the corresponding characters.<br>If you do not want to manage [Character Features], you can directly use [{fixed_team}].</p>"
 
-msgid "<p>用于配置并保存常用的 4 人队伍阵容与出招表, 修改后立即生效。<br>点击 <b style=\"color: #0078d7;\">{apply_preset}</b> 可一键更新应用方案中各角色的出招表 (未选择出招表则保持原配置不变)。<br>开启 <b style=\"color: #0078d7;\">{fixed_preset}</b> 后自动战斗将直接采用此阵容, 无需等待特征识别 (未录入特征的角色亦可直接战斗)。<br>点击 <b style=\"color: #0078d7;\">{fill_scan}</b> 可将上方特征扫描识别出的队伍角色快速填入当前方案。</p>"
-msgstr "<p>Configure and save common 4-character team lineups and combos, effective immediately upon modification.<br>Click <b style=\"color: #0078d7;\">{apply_preset}</b> to update and apply each character's combo in this preset (unselected slots keep original configuration).<br>Enable <b style=\"color: #0078d7;\">{fixed_preset}</b> to directly use this preset lineup in auto combat without waiting for feature recognition (characters without registered features can combat directly).<br>Click <b style=\"color: #0078d7;\">{fill_scan}</b> to quickly fill in the characters recognized from the feature scan above into the current preset.</p>"
+msgid "<p>用于配置并保存常用的 4 人队伍阵容与出招表, 修改后立即生效。<br>方案中的 1~4 号位仅用于 [{fixed_preset}] 功能; 已绑定特征的角色放在哪个号位都可以, 不影响识别。<br>点击 [{apply_preset}] 可一键更新应用方案中各角色的出招表 (未选择出招表则保持原配置不变)。<br>开启 [{fixed_preset}] 后自动战斗将直接采用此阵容, 无需等待特征识别 (未录入特征的角色亦可直接战斗)。<br>点击 [{fill_scan}] 可将上方特征扫描识别出的队伍角色快速填入当前方案。</p>"
+msgstr "<p>Configure and save common 4-character team lineups and combos, effective immediately upon modification.<br>Preset slots 1–4 are only used by the [{fixed_preset}] feature. If a character already has a registered feature, they can occupy any slot without affecting recognition.<br>Click [{apply_preset}] to update and apply each character's combo in this preset (unselected slots keep original configuration).<br>Enable [{fixed_preset}] to directly use this preset lineup in auto combat without waiting for feature recognition (characters without registered features can combat directly).<br>Click [{fill_scan}] to quickly fill in the characters recognized from the feature scan above into the current preset.</p>"
 
-msgid "OpenVINO 单次推理超时，已自动关闭目标检测；重启程序后会重新尝试启用。"
-msgstr "OpenVINO single inference timed out, target detection has been automatically disabled. It will be re-enabled upon restarting the program."
-
-msgid "管理"
-msgstr "Manage"
+#, python-brace-format
+msgid "OpenVINO 检测器 {model} 推理超时, 已自动停用。重启程序后将重新尝试启用。"
+msgstr "OpenVINO detector {model} was disabled after an inference timeout. The app will try to enable it again on restart."
 
 msgid "批量删除"
 msgstr "Batch Delete"
@@ -1285,17 +1307,14 @@ msgstr "Failed to Apply External Code"
 msgid "已应用外置代码: {}"
 msgstr "Applied external code: {}"
 
-msgid "手动添加或修改 Python 代码后, 需点击 [{refresh}] 以生效. 关于编写角色出招表的指南, 请参考 <a href='{doc_url}'>文档</a>."
-msgstr "After manually adding or modifying Python code, click [{refresh}] to take effect. For guidelines on writing character combos, please refer to the <a href='{doc_url}'>documentation</a>."
-
 msgid "角色"
 msgstr "Character"
 
 msgid "指令"
 msgstr "Command"
 
-msgid "请先应用外置代码更改后再运行测试."
-msgstr "Please apply external code changes before running the test."
+msgid "请先应用更改后再运行测试."
+msgstr "Please apply the changes before running the test."
 
 msgid "角色工具任务未注册"
 msgstr "Character tool task is not registered"
@@ -1470,3 +1489,604 @@ msgstr "Enable Combat Start Priority"
 
 msgid "关闭时不按角色执行开战首切"
 msgstr "When disabled, initial character switch at combat start is not performed"
+
+msgid "鼠标占用警告"
+msgstr "Mouse Control Warning"
+
+msgid "数据备份"
+msgstr "Data Backup"
+
+msgid "用户数据"
+msgstr "User Data"
+
+msgid "ZIP 格式备份; 导入将覆盖当前数据"
+msgstr "ZIP backup; import will overwrite current data"
+
+msgid "手动修改 Python 代码后, 需点击 [{refresh}] 生效"
+msgstr "After manually modifying Python code, click [{refresh}] to take effect."
+
+msgid "编写指南"
+msgstr "Writing Guide"
+
+msgid "噗卡乐园 - 命中幸运星"
+msgstr "Puka Land - Hit the Lucky Star"
+
+msgid "在可进行NPC交互的位置启动任务"
+msgstr "Start the task at a location where NPC interaction is available"
+
+msgid "从工坊填入"
+msgstr "Fill from Workshop"
+
+msgid "选择方案与版本, 填入名称、描述、作者和版本."
+msgstr "Select preset and version, fill in name, description, author, and version."
+
+msgid "填入信息"
+msgstr "Fill Information"
+
+msgid "模型生成的最大Token数量"
+msgstr "Maximum number of tokens generated by the model"
+
+msgid "模型生成Token上限"
+msgstr "Model Generation Max Tokens"
+
+msgid "存在失败时发送 BOT 通知"
+msgstr "Send BOT Notification on Failure"
+
+msgid ""
+"开启仅失败或中断时通知, 关闭每次都通知。\n"
+"需在通知设置中启用接收渠道。"
+msgstr ""
+"When enabled, notify only on failure or interruption; when disabled, notify every time.\n"
+"Receiving channels must be enabled in notification settings."
+
+msgid "自动周赛"
+msgstr "Auto Weekly Contest"
+
+msgid "复读接球/传球"
+msgstr "Repeat Receive/Pass"
+
+msgid "脱战旋转索敌"
+msgstr "Out-of-Combat Target Sweep"
+
+msgid "乐器"
+msgstr "Instrument"
+
+msgid "钢琴"
+msgstr "Piano"
+
+msgid "吉他"
+msgstr "Guitar"
+
+msgid "选择与游戏当前演奏界面一致的乐器"
+msgstr "Choose the instrument shown in-game"
+
+msgid "文件列表已变化, 无法自动更新, 请重新导入."
+msgstr "The file list has changed. Import the package again to update."
+
+msgid "本地源码已修改, 已跳过自动更新."
+msgstr "Local source was edited. Automatic update was skipped."
+
+msgid "本地安装文件缺失, 请重新导入."
+msgstr "Installed files are missing. Import the package again."
+
+msgid "无法读取工坊安装记录, 请检查 workshop_installs.json."
+msgstr "Cannot read workshop installation records. Check workshop_installs.json."
+
+msgid "下载的方案与更新信息不一致, 请刷新工坊后重试."
+msgstr "The downloaded package does not match the update. Refresh the workshop and try again."
+
+msgid "一鍵更新"
+msgstr "Update"
+
+msgid "更新"
+msgstr "Update"
+
+msgid "更新到 {}"
+msgstr "Update to {}"
+
+msgid "已是最新"
+msgstr "Up to date"
+
+msgid "正在更新出招表..."
+msgstr "Updating combos..."
+
+msgid "已更新 {} 份方案, {} 项失败"
+msgstr "Updated {} packages, {} failed"
+
+msgid "更新失败"
+msgstr "Update failed"
+
+msgid "请等待当前导入或导出完成后再更新."
+msgstr "Wait for the current import or export to finish before updating."
+
+msgid "加载失败"
+msgstr "Load failed"
+
+msgid "方案"
+msgstr "Preset"
+
+msgid "重命名"
+msgstr "Rename"
+
+msgid ""
+"角色: {character}\n"
+"出招表: {combo}\n"
+"出错位置: {location}\n"
+"{error_type}: {detail}\n"
+"可能与接口或依赖不兼容, 请至工坊更新方案或将此信息反馈给方案作者."
+msgstr ""
+"Character: {character}\n"
+"Combo List: {combo}\n"
+"Error location: {location}\n"
+"{error_type}: {detail}\n"
+"Possible API or dependency incompatibility. Update the preset in the Workshop or send this information to its author."
+
+msgid "找不到模块加载器"
+msgstr "Module loader not found"
+
+msgid "外置角色模块必须且只能定义一个 BaseChar 子类"
+msgstr "External character module must define exactly one BaseChar subclass"
+
+msgid "角色实现标识重复: {impl_id}"
+msgstr "Duplicate character implementation ID: {impl_id}"
+
+msgid "本次仅刷所选类型及其目标; 成功结束后才按循环模式更新下次目标。"
+msgstr "This run farms only the selected type and target. The cycle mode updates the target for the next run only after a successful finish."
+
+msgid "每次日常仅刷当前目标, 本次不在多个目标间分配体力。\n停用: 下次仍刷当前目标。\n自动循环序号/目标: 成功结束后切到同类型的下一个序号或奖励目标, 末项后回到首项。\n自定义循环: 成功结束后按下方序列更新下次目标; 失败或跳过时不切换。"
+msgstr "Each daily run farms only the current target; stamina is not split between targets in this run.\nDisabled: keep the current target for the next run.\nAuto-cycle IDs/targets: after success, select the next ID or reward target of the same type, wrapping to the first.\nCustom cycle: after success, update the next-run target using the list below. Failed or skipped runs do not advance the cycle."
+
+msgid "按列表顺序轮换, 末项后回到首项; 每次日常只刷一个目标, 下次运行才刷下一个。\n数字是副本序号, 不是次数; 例如「异能升级材料: 1」表示该类型的第1项。\n首次仍刷上方当前目标; 若其不在序列中, 成功后将下次目标设为序列首项; 空序列不切换。"
+msgstr "Rotate in list order, wrapping to the first item. Each daily run farms one target; the next target is farmed on the next run.\nNumbers are dungeon IDs, not run counts. For example, Ability Upgrade Materials: 1 means the first dungeon of that type.\nThe first run uses the current target above. If it is absent from the list, success sets the next-run target to the first list item. An empty list leaves the target unchanged."
+
+#, python-brace-format
+msgid "按今日累计消耗计算, 扣除已消耗体力; 每份奖励{cost}体力, 剩余目标向上取整。\n今日已消耗180体力或活跃度达100时跳过; 体力不足时仅刷可领取的次数。"
+msgstr "Today's total stamina spending target, minus stamina already spent. Each reward costs {cost} stamina; the remaining target is rounded up.\nSkipped if 180 stamina has already been spent today or activity reaches 100. If stamina is low, only affordable rewards are claimed."
+
+msgid "筛选"
+msgstr "Filters"
+
+msgid "阵容关键词"
+msgstr "Lineup keywords"
+
+msgid "输入关键词后按 Enter 添加"
+msgstr "Type a keyword and press Enter"
+
+msgid "移除关键词 {}"
+msgstr "Remove keyword {}"
+
+msgid "展开筛选"
+msgstr "Show filters"
+
+msgid "收起筛选"
+msgstr "Hide filters"
+
+msgid "清空筛选"
+msgstr "Clear filters"
+
+#, python-brace-format
+msgid "已安装: {installed}\n最新版本: {latest}"
+msgstr "Installed: {installed}\nLatest version: {latest}"
+
+#, python-brace-format
+msgid "显示 {} / {} 个方案"
+msgstr "Showing {} / {} packages"
+
+msgid "没有匹配的方案"
+msgstr "No matching packages"
+
+msgid "Cancel"
+msgstr "Cancel"
+
+msgid "异象巡礼"
+msgstr "Anomaly Pilgrimage"
+
+msgid "按目标清单顺序进行异象巡礼"
+msgstr "Complete Anomaly Pilgrimage in the order of the target list"
+
+msgid "目标"
+msgstr "Targets"
+
+msgid "轮换起始日期"
+msgstr "Rotation start date"
+
+msgid "按清单顺序循环, 末项后回到首项; 重复选择表示重复挑战同一目标"
+msgstr "Cycle through the list in order, returning to the first item after the last. Select a target more than once to challenge it repeatedly."
+
+msgid "可选, 格式 YYYY-MM-DD。起始日期所在周为第一周, 每逢周一按清单推进3项。本周已领取次数也计入进度。留空则每次从清单首项开始循环。"
+msgstr "Optional, in YYYY-MM-DD format. The week containing the start date is the first week. Advance three places each Monday after that and count rewards already claimed this week. Leave blank to start at the first item each run."
+
+msgid "每周开始运行日"
+msgstr "Weekly start day"
+
+msgid "仅在所选星期至周日运行, 本周更早的日期会跳过。"
+msgstr "Run from the selected day through Sunday. Earlier days of the week are skipped."
+
+msgid "周一"
+msgstr "Monday"
+
+msgid "周二"
+msgstr "Tuesday"
+
+msgid "周三"
+msgstr "Wednesday"
+
+msgid "周四"
+msgstr "Thursday"
+
+msgid "周五"
+msgstr "Friday"
+
+msgid "周六"
+msgstr "Saturday"
+
+msgid "周日"
+msgstr "Sunday"
+
+
+msgid "Close"
+msgstr "Close"
+
+
+msgid "Drag to reorder"
+msgstr "Drag to reorder"
+
+
+msgid "Failed"
+msgstr "Failed"
+
+
+msgid "Include in this daily routine"
+msgstr "Include in this daily routine"
+
+
+msgid "Name"
+msgstr "Name"
+
+
+msgid "No tasks available."
+msgstr "No tasks available."
+
+
+msgid "Pause"
+msgstr "Pause"
+
+
+msgid "Paused"
+msgstr "Paused"
+
+
+msgid "Pending"
+msgstr "Pending"
+
+
+msgid "Queued"
+msgstr "Queued"
+
+
+msgid "Reset"
+msgstr "Reset"
+
+
+msgid "Resume"
+msgstr "Resume"
+
+
+msgid "Routine settings"
+msgstr "Routine settings"
+
+
+msgid "Run info"
+msgstr "Run info"
+
+
+msgid "Running"
+msgstr "Running"
+
+
+msgid "Select a task to see its settings."
+msgstr "Select a task to see its settings."
+
+
+msgid "Skipped"
+msgstr "Skipped"
+
+
+msgid "Start"
+msgstr "Start"
+
+
+msgid "Stop"
+msgstr "Stop"
+
+
+msgid "Succeeded"
+msgstr "Succeeded"
+
+
+msgid "Task settings"
+msgstr "Task settings"
+
+
+msgid "Value"
+msgstr "Value"
+
+
+msgid "检测到该方案包含外置代码, 是否同时删除对应的代码文件?"
+msgstr ""
+"This preset contains external code. Do you also want to delete the "
+"corresponding code files?"
+
+
+msgid "角色列表"
+msgstr "Characters"
+
+msgid "音轨"
+msgstr "Tracks"
+
+msgid "已选音轨"
+msgstr "Selected tracks"
+
+msgid "选中音符"
+msgstr "Selected notes"
+
+msgid "体力本"
+msgstr "Stamina"
+
+msgid "允许约会目标兜底"
+msgstr "Allow date target fallback"
+
+msgid "支持正则表达式匹配目标名称, 留空时选择顶部可选目标"
+msgstr "Supports regex target matching; blank selects the top available target."
+
+msgid "指定目标找不到或不可用时, 尝试选择顶部可选目标"
+msgstr "If the specified target is missing or unavailable, try the top available target."
+
+msgid "领奖失败时留在副本"
+msgstr "Stay in dungeon on reward claim failure"
+
+msgid "领奖失败时停留在副本并通知"
+msgstr "Stay in the dungeon and notify if reward claiming fails."
+
+msgid "自动倒带投币"
+msgstr "Auto Rewind Coin"
+
+msgid "自动倒带投币刷驱动块: 选择难度与投币次数, 自动跳过动画并按词条权重上锁出货或弃用低质驱动块"
+msgstr "Auto-farm drive blocks via Rewind arcade: select difficulty and pull count, skip animations, and lock good rolls or discard low-score blocks by substat weights"
+
+msgid "可从大世界, 空幕页, 倒带街机界面或结算界面直接启动. 默认选择高级难度 + 投币10次 + 蛇形顺序(上排左到右, 下排右到左). 若仅需保留优质胚子可调整「处理动作模式」或阈值; 设置「保留代币下限」可避免把代币刷光."
+msgstr "Can be started from the overworld, Cassette screen, Rewind arcade, or results screen. Defaults to High difficulty, 10x coins, and snake scan order (top left-to-right, bottom right-to-left). Adjust Action Mode or thresholds to customize locking/discarding, and set Min Coins to Keep to preserve tokens."
+
+msgid "难度"
+msgstr "Difficulty"
+
+msgid "投币方式"
+msgstr "Coin Pull Mode"
+
+msgid "投币模式"
+msgstr "Arcade Mode"
+
+msgid "最大投币轮次"
+msgstr "Max Rounds"
+
+msgid "保留代币下限"
+msgstr "Min Coins to Keep"
+
+msgid "余额不足10连时改单抽"
+msgstr "Fallback to Single Pull"
+
+msgid "评分策略"
+msgstr "Scoring Strategy"
+
+msgid "自定义词条权重"
+msgstr "Custom Substat Weights"
+
+msgid "处理动作模式"
+msgstr "Action Mode"
+
+msgid "出货上锁阈值"
+msgstr "Lock Score Threshold"
+
+msgid "弃用阈值"
+msgstr "Discard Score Threshold"
+
+msgid "扫描顺序"
+msgstr "Scan Order"
+
+msgid "完成后返回主界面"
+msgstr "Return to Main Screen After"
+
+msgid "选择倒带街机难度(高级/中级/初级难度)"
+msgstr "Select Rewind arcade difficulty (High / Medium / Low)"
+
+msgid "选择每次投币10次或投币1次"
+msgstr "Choose 10-coin or 1-coin pull per round"
+
+msgid "随机选择或保持当前模式(初级难度无模式切换)"
+msgstr "Use Random mode or keep current selection (no mode toggle on Low difficulty)"
+
+msgid "最多投币轮次(0 表示不限轮次, 直到代币不足)"
+msgstr "Maximum rounds to run (0 = unlimited until tokens run out)"
+
+msgid "剩余代币低于或扣款后低于此值时停止投币"
+msgstr "Stop pulling if remaining tokens after cost would drop below this floor"
+
+msgid "选择投币10次但余额不足时自动改为投币1次"
+msgstr "Automatically switch to 1-coin pull when tokens are insufficient for 10x"
+
+msgid "选择驱动块副词条评分预设或使用自定义权重"
+msgstr "Choose a drive block substat scoring preset or custom weights"
+
+msgid "当评分策略选「自定义权重」时生效, 格式如: 暴击率:35,伤害增加:30,暴击伤害:28,攻击力%:20,固定攻击:10"
+msgstr "Active when Scoring Strategy is Custom Weights, e.g. 暴击率:35,伤害增加:30,暴击伤害:28,攻击力%:20,固定攻击:10"
+
+msgid "控制对出货/低质驱动块执行上锁, 弃用或仅记录"
+msgstr "Control whether to lock high-score blocks, discard low-score blocks, or log only"
+
+msgid "总分大于等于该值视为出货(触发上锁)"
+msgstr "Blocks with total score >= this threshold are locked"
+
+msgid "总分低于该值视为低质(触发弃用)"
+msgstr "Blocks with total score < this threshold are discarded"
+
+msgid "十连结算页遍历顺序(默认上排从左到右, 下排从右到左)"
+msgstr "10-pull results scan order (defaults to top left-to-right, bottom right-to-left)"
+
+msgid "任务结束后按 Esc 返回大世界主界面"
+msgstr "Press Esc to return to overworld main screen after completion"
+
+msgid "初级难度"
+msgstr "Low Difficulty"
+
+msgid "中级难度"
+msgstr "Medium Difficulty"
+
+msgid "高级难度"
+msgstr "High Difficulty"
+
+msgid "投币10次"
+msgstr "Insert 10 Coins"
+
+msgid "投币1次"
+msgstr "Insert 1 Coin"
+
+msgid "随机选择"
+msgstr "Random"
+
+msgid "保持当前"
+msgstr "Keep Current"
+
+msgid "蛇形(上左到右/下右到左)"
+msgstr "Snake (Top L->R, Bottom R->L)"
+
+msgid "逐行(从左到右)"
+msgstr "Row by Row (Left to Right)"
+
+msgid "上锁出货并弃用低质"
+msgstr "Lock Good & Discard Low"
+
+msgid "仅上锁出货"
+msgstr "Lock Good Only"
+
+msgid "仅弃用低质"
+msgstr "Discard Low Only"
+
+msgid "全部不操作(仅记录)"
+msgstr "Do Nothing (Log Only)"
+
+msgid "输出通用"
+msgstr "DPS General"
+
+msgid "源码启发式(NTE-Tuner)"
+msgstr "Heuristic (NTE-Tuner)"
+
+msgid "双暴优先(严格)"
+msgstr "Double Crit Priority (Strict)"
+
+msgid "功能辅助(环合/侵陷)"
+msgstr "Utility Support (Ring / Rupture)"
+
+msgid "生命/奶妈"
+msgstr "HP / Healer"
+
+msgid "防御向"
+msgstr "Defense Focus"
+
+msgid "自定义权重"
+msgstr "Custom Weights"
+
+msgid "自动商店兑换"
+msgstr "Auto Shop Exchange"
+
+msgid "自动兑换商店内的道具与材料: 按从左到右顺序拉满兑换, 一页兑完自动滚动, 直到兑换币不足或全部兑完"
+msgstr "Automatically exchange shop items and materials at max quantity from left to right, scrolling down page by page until currency runs out or all items are sold out"
+
+msgid "默认兑换当前已打开的商店页; 如需从大世界自动进店, 可在配置中选择物流商店, 呗果商店, 勋章商店或异境回收站. 默认全部兑换(包含不限购商品); 如需保留部分商品不兑换, 可在「不兑换商品」中勾选或补充关键字."
+msgstr "Exchanges items on the currently open shop page by default. To navigate automatically from the overworld, choose Logistics, Beiguo, Medal, or Rift Recycling Shop in config. Exchanges all items (including unlimited ones) by default; select or enter keywords below to skip specific items."
+
+msgid "目标商店"
+msgstr "Target Shop"
+
+msgid "从顶部开始"
+msgstr "Start from Top"
+
+msgid "最大滚动次数"
+msgstr "Max Scrolls"
+
+msgid "不兑换商品"
+msgstr "Do Not Exchange Items"
+
+msgid "跳过商品关键字"
+msgstr "Skip Item Keywords"
+
+msgid "选择当前已打开的商店页, 或指定玩法商店自动前往"
+msgstr "Use the currently open shop page, or select a gameplay shop to open automatically"
+
+msgid "启动后先将商店商品列表滚回顶部再开始兑换"
+msgstr "Scroll back to the top of the shop list before exchanging items"
+
+msgid "向下滚动的最大页数上限, 防止异常页面无限滚动"
+msgstr "Maximum downward scroll steps to prevent infinite scrolling on unexpected pages"
+
+msgid "勾选不需要自动兑换的商品名称(默认不勾选即全部兑换)"
+msgstr "Check item names you do not want to exchange automatically (leave unchecked to exchange all)"
+
+msgid "补充要跳过的自定义商品名称或关键字(英文逗号分隔, 与上方不兑换商品合并生效)"
+msgstr "Additional comma-separated custom item names or keywords to skip (combined with above selection)"
+
+msgid "兑换完成后按 Esc 返回大世界主界面"
+msgstr "Press Esc to return to the overworld main screen after exchange finishes"
+
+msgid "当前商店页"
+msgstr "Current Shop Page"
+
+msgid "物流商店"
+msgstr "Logistics Shop"
+
+msgid "呗果商店"
+msgstr "Beiguo Shop"
+
+msgid "勋章商店"
+msgstr "Medal Shop"
+
+msgid "异境回收站"
+msgstr "Rift Recycling Station"
+
+msgid "方斯"
+msgstr "Fangs"
+
+msgid "染剂"
+msgstr "Dye"
+
+msgid "猎人攻略"
+msgstr "Hunter Guide"
+
+msgid "井屑达人"
+msgstr "Well-Scrap Ace"
+
+msgid "超屑井主"
+msgstr "Super Scrap Lord"
+
+msgid "捏造骰子"
+msgstr "Forged Dice"
+
+msgid "渔获大作战"
+msgstr "Fishing Frenzy"
+
+msgid "只刷等级不自动卖鱼, 在可进行NPC交互的位置启动任务"
+msgstr "Farms level only without automatically selling fish; start the task at a location where NPC interaction is available"
+
+msgid "未在配置或注册表中找到启动器路径, 请手动启动异环启动器"
+msgstr "Launcher path was not found in config or registry. Please start the NTE launcher manually."
+
+msgid "无法从路径启动异环启动器: {launcher_path}"
+msgstr "Failed to start NTE launcher from path: {launcher_path}"
+
+msgid "自动追球"
+msgstr "Auto Chase"
+
+msgid "自动调整视角并移动到落点。关闭后, 刷经验和闯关仍会复读接球/传球, 周赛仅发球和扣球。"
+msgstr "Adjusts the camera and moves to the landing spot. When off, Farm EXP and Auto Challenge still repeat receive/pass. Weekly matches only automate serves and spikes."
+
+msgid "活动"
+msgstr "Event"

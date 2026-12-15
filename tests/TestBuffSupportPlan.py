@@ -28,6 +28,7 @@ from src.lw.combat_templates import (
 from src.lw.resource_support import ResourceSupportMixin
 from src.lw.field_claim_ext import is_lw_preemptive_field_claim
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
+from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
 
 def make_buff(main_dps=True, ult_ready=False, skill_ready=True, buff_pending=False):
@@ -69,8 +70,15 @@ class PlannerStubChar:
     def describe_role(self):
         return self._profile
 
-    def combat_plan(self, _context):
+    def combat_plan(self):
         return CombatPlan(self._actions)
+
+    def combat_policies(self):
+        return None
+
+    @property
+    def combat_context(self):
+        return self._combat_context
 
     def is_cycle_full(self):
         return False
@@ -124,7 +132,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
     def test_combat_plan_splits_ultimate_and_skill_actions(self):
         # ru 风格: 大招/技能各是独立声明动作(planner 能分别评分), 不是笼统一个
         c = make_buff(ult_ready=True, buff_pending=True)
-        plan = c.combat_plan(None)
+        plan = bind_plan(c, None)
         by_slot = actions_by_slot(plan)
         self.assertIn(ActionSlot.ULTIMATE, by_slot)
         self.assertIn(ActionSlot.SKILL, by_slot)
@@ -133,14 +141,14 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
 
     def test_combat_plan_ultimate_buff_pending_claims_high(self):
         c = make_buff(ult_ready=True, buff_pending=True)
-        claims = list(c.combat_plan(None).claims)
+        claims = list(bind_plan(c, None).claims)
         self.assertTrue(claims and claims[0].level == FieldClaimLevel.HIGH)
         self.assertTrue(is_lw_preemptive_field_claim(claims[0]))
         self.assertEqual(claims[0].expected_entry.slot, ActionSlot.ULTIMATE)
 
     def test_combat_plan_without_ready_resource_has_no_claim(self):
         c = make_buff(ult_ready=False, skill_ready=False, buff_pending=False)
-        self.assertEqual(list(c.combat_plan(None).claims), [])
+        self.assertEqual(list(bind_plan(c, None).claims), [])
 
     def test_skill_resource_claims_high(self):
         c = make_buff(ult_ready=False, skill_ready=True, buff_pending=False)
@@ -148,14 +156,14 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
         c.task.get_task_by_class.return_value = mock.Mock(
             config={"辅助技能就绪是否切人": True, "辅助E是否提权": True}
         )
-        claims = list(c.combat_plan(None).claims)
+        claims = list(bind_plan(c, None).claims)
         self.assertTrue(claims and claims[0].level == FieldClaimLevel.HIGH)
         self.assertTrue(is_lw_preemptive_field_claim(claims[0]))
         self.assertEqual(claims[0].expected_entry.slot, ActionSlot.SKILL)
 
     def test_support_switches_fall_back_to_config_defaults_without_task(self):
         c = make_buff(ult_ready=False, skill_ready=True, buff_pending=False)
-        claims = list(c.combat_plan(None).claims)
+        claims = list(bind_plan(c, None).claims)
         defaults = RequiemCombatConfigTask.DEFAULT_CONFIG
 
         self.assertTrue(claims and claims[0].level == FieldClaimLevel.HIGH)
@@ -167,7 +175,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
     def test_due_resource_probe_claims_high_and_enables_skill(self):
         c = make_buff(ult_ready=False, skill_ready=False, buff_pending=False)
         c.needs_resource_probe = lambda: True
-        plan = c.combat_plan(None)
+        plan = bind_plan(c, None)
         self.assertEqual(list(plan.claims)[0].level, FieldClaimLevel.HIGH)
         self.assertFalse(is_lw_preemptive_field_claim(list(plan.claims)[0]))
         self.assertTrue(actions_by_slot(plan)[ActionSlot.SKILL].priority_ready(None))
@@ -191,16 +199,16 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
     def test_ultimate_priority_ready_uses_diamond(self):
         # 大招切人评分统一走 RU ultimate_ready_now。
         c = make_buff(ult_ready=True)
-        ult = actions_by_slot(c.combat_plan(None))[ActionSlot.ULTIMATE]
+        ult = actions_by_slot(bind_plan(c, None))[ActionSlot.ULTIMATE]
         self.assertTrue(ult.priority_ready(None))
         c2 = make_buff(ult_ready=False)
-        ult2 = actions_by_slot(c2.combat_plan(None))[ActionSlot.ULTIMATE]
+        ult2 = actions_by_slot(bind_plan(c2, None))[ActionSlot.ULTIMATE]
         self.assertFalse(ult2.priority_ready(None))
 
     def test_combat_plan_no_main_dps_delegates_super(self):
         c = make_buff(main_dps=False)
         with mock.patch.object(BaseChar, "combat_plan", return_value="base-default"):
-            self.assertEqual(c.combat_plan(None), "base-default")
+            self.assertEqual(bind_plan(c, None), "base-default")
 
     def test_skill_execute_anchors_cd_after_common_click_flow(self):
         # 闪避打断恢复已由 BaseChar.click_skill 统一处理；资源模板只负责精确锚 CD。
@@ -271,7 +279,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
         c.task = mock.MagicMock()
         c.lw_skills_disabled_for_test = lambda: False
         c.task.get_cd = mock.MagicMock(return_value=0.6)
-        skill = actions_by_slot(c.combat_plan(None))[ActionSlot.SKILL]
+        skill = actions_by_slot(bind_plan(c, None))[ActionSlot.SKILL]
 
         self.assertTrue(skill.can_execute(None))
         c.task.get_cd.return_value = 1.5
@@ -287,7 +295,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
             config={"辅助E是否提权": False, "辅助Q是否提权": True}
         )
 
-        claim = list(c.combat_plan(None).claims)[0]
+        claim = list(bind_plan(c, None).claims)[0]
 
         self.assertEqual(claim.level, FieldClaimLevel.HIGH)
         self.assertFalse(is_lw_preemptive_field_claim(claim))
@@ -299,7 +307,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
             config={"辅助技能就绪是否切人": False}
         )
 
-        plan = c.combat_plan(None)
+        plan = bind_plan(c, None)
         skill = actions_by_slot(plan)[ActionSlot.SKILL]
 
         self.assertEqual(list(plan.claims), [])
@@ -313,7 +321,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
             config={"辅助E是否提权": True, "辅助Q是否提权": False}
         )
 
-        claim = list(c.combat_plan(None).claims)[0]
+        claim = list(bind_plan(c, None).claims)[0]
 
         self.assertEqual(claim.level, FieldClaimLevel.HIGH)
         self.assertFalse(is_lw_preemptive_field_claim(claim))
@@ -327,7 +335,7 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
             support.task = mock.MagicMock()
             support.task.get_task_by_class.return_value = config_task
 
-            plan = support.combat_plan(None)
+            plan = bind_plan(support, None)
 
             self.assertEqual(list(plan.actions), [])
             self.assertEqual(list(plan.claims), [])
@@ -582,18 +590,18 @@ class TestHealSupportResourcePlan(unittest.TestCase):
     def test_priority_ready_false_when_higher_priority_busy(self):
         # 主C/别的辅助有资源时, 治疗的技能 action priority_ready=False(不抢切人)
         c = self._heal(higher_busy=True)
-        skill = actions_by_slot(c.combat_plan(None))[ActionSlot.SKILL]
+        skill = actions_by_slot(bind_plan(c, None))[ActionSlot.SKILL]
         self.assertFalse(skill.priority_ready(None), "有更高优先级时治疗不吸引切人")
 
     def test_skill_resource_claims_low(self):
         c = self._heal(higher_busy=False, ult_ready=False, skill_ready=True)
-        claims = list(c.combat_plan(None).claims)
+        claims = list(bind_plan(c, None).claims)
         self.assertEqual(claims[0].level, FieldClaimLevel.LOW)
 
     def test_ultimate_does_not_publish_buff_claim(self):
         # 治疗大招靠自身动作参与评分，不发布 BuffSupport 专属的高强度铺 buff claim。
         c = self._heal(higher_busy=False, ult_ready=True, skill_ready=False)
-        self.assertEqual(list(c.combat_plan(None).claims), [])
+        self.assertEqual(list(bind_plan(c, None).claims), [])
 
 
 class TestSakiriSupportInheritsBuffPlan(unittest.TestCase):
@@ -609,7 +617,7 @@ class TestSakiriSupportInheritsBuffPlan(unittest.TestCase):
         c.needs_resource_probe = lambda: False
         c.skill_available = lambda: True
         c.ultimate_available = lambda: True
-        plan = c.combat_plan(None)
+        plan = bind_plan(c, None)
         by_slot = actions_by_slot(plan)
         self.assertIn(ActionSlot.SKILL, by_slot)
         self.assertIn(ActionSlot.ULTIMATE, by_slot)
@@ -622,8 +630,8 @@ class TestSakiriSupportInheritsBuffPlan(unittest.TestCase):
         c = SakiriBuffSupport.__new__(SakiriBuffSupport)
         c.team_has_main_dps = lambda: False
         with mock.patch.object(Sakiri, "combat_plan", return_value="ru-sakiri") as m:
-            self.assertEqual(c.combat_plan("ctx"), "ru-sakiri")
-        m.assert_called_once_with(c, "ctx")
+            self.assertEqual(bind_plan(c, "ctx"), "ru-sakiri")
+        m.assert_called_once_with(c)
 
 
 class TestMainDpsPlannerMigration(unittest.TestCase):
@@ -660,7 +668,7 @@ class TestMainDpsPlannerMigration(unittest.TestCase):
             config={RequiemCombatConfigTask.CONF_DISABLE_SKILLS: True}
         )
 
-        plan = c.combat_plan(None)
+        plan = bind_plan(c, None)
         actions = actions_by_slot(plan)
 
         self.assertFalse(actions[ActionSlot.ULTIMATE].can_execute(None))
