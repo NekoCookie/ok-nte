@@ -14,7 +14,7 @@ from src.combat import requiem_combo
 from src.lw import blackbird_coaxis  # [lw]
 from src.lw import blackbird_sub_dps as blackbird  # [lw]
 from src.lw import nanally_super_jump as nanally  # [lw]
-from src.lw.activity import ActivityController, configure_activity  # [lw]
+from src.lw.activity import migrate_legacy_config  # [lw]
 from src.lw.coaxis import migrate_axis_config  # [lw]
 from src.lw.config_group import config_group, config_group_keys  # [lw]
 from src.lw.requiem_zankou_axis import (
@@ -577,8 +577,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         self.name = "角色自定义配置"
         blackbird.configure_blackbird_sub_dps(self)  # [lw]
         nanally.configure_nanally_super_jump(self)  # [lw] Former standalone task.
-        configure_activity(self)  # [lw] Independent top-level activity group.
-        # 配置档位组放在最后(活动配置之后)。
+        # 配置档位组放在最后。
         self.default_config.update({self.CONF_GROUP_PRESET: False, self.CONF_PRESET_SLOT: "1"})
         self.config_type.update(
             {
@@ -611,9 +610,8 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_PRESET_FILE: "导出=当前配置存成json; 从文件导入=读json回界面",
             }
         )
-        self._activity = ActivityController(self)  # [lw]
         self._nanally = nanally.NanallySuperJump(self)  # [lw]
-        self.description = "按角色分区的自定义配置: 通用 / 安魂曲 / 残虹 / 黑羽 / 娜娜莉, 外加活动辅助"
+        self.description = "按角色分区的自定义配置: 通用 / 安魂曲 / 残虹 / 黑羽 / 娜娜莉"
         self._submitted = False
         self._key_was_down = False
         self._macro_running = False
@@ -650,6 +648,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 previous_values = json.load(source)
         except (OSError, ValueError):
             previous_values = {}
+        migrate_legacy_config(previous_values, folder)  # [lw] 轨外回响辅助拆成独立任务
         super().load_config()
         if isinstance(previous_values, dict) and "实战启用合轴" in previous_values:
             migrated = migrate_axis_config(previous_values)
@@ -673,18 +672,11 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
 
     def run(self):
         if not self._submitted:
-            if not hasattr(self._activity, "_pause_observer"):  # [lw] Bind once per task.
-                self._activity.install_pause_diagnostics()
             self._submitted = True
             self.submit_periodic_task(self.CHECK_INTERVAL, self._loop)
-        # [lw] Vision/input runs on the executor, not against its trigger scheduler.
-        if self._activity.running:
-            self._activity.process()
-            return self._activity.running
 
     def _loop(self):
         if not self.enabled:
-            self._activity.stop()  # [lw]
             self._nanally.reset()  # [lw]
             self._submitted = False
             self._manual_key_triggers_armed = False
@@ -694,8 +686,6 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
             self._coaxis_running = False
             return False
 
-        if self._activity.poll():  # [lw] Activity has its own enable switch.
-            return True
         if self._nanally.poll():  # [lw] Super jump has its own enable switch.
             return True
         if self._poll_manual_key_triggers():

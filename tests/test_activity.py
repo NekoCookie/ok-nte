@@ -1,5 +1,7 @@
 """[lw] Deterministic activity vision, input ownership and card safety regressions."""
 
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -8,8 +10,9 @@ import cv2
 import numpy as np
 
 from src.lw.activity import (
-    ENABLE, FOOT_X, FOOT_Y, GROUP, HOTKEY, MOVE_SECONDS, PRIORITY,
-    ActivityController, configure_activity, danger_mask, escape_keys, select_card,
+    FOOT_X, FOOT_Y, HOTKEY, LEGACY_ENABLE, MOVE_SECONDS, PRIORITY, TASK_CONFIG,
+    ActivityController, configure_activity, danger_mask, escape_keys, migrate_legacy_config,
+    read_json, select_card,
 )
 
 
@@ -511,7 +514,7 @@ class TestActivity(unittest.TestCase):
 
     def make_controller(self):
         task = MagicMock()
-        task.config = {ENABLE: True, HOTKEY: "5"}
+        task.config = {HOTKEY: "5"}
         task.enabled = True
         task._manual_key_triggers_enabled.return_value = True
         task._get_vk_code.side_effect = lambda key: {
@@ -525,15 +528,75 @@ class TestActivity(unittest.TestCase):
         controller = ActivityController(task)
         return controller, task
 
-    def test_group_defaults_off_and_exposes_key(self):
+    def test_defaults_expose_key_without_group_or_switch(self):
         task = SimpleNamespace(default_config={}, config_type={}, config_description={})
         configure_activity(task)
-        self.assertFalse(task.default_config[ENABLE])
         self.assertEqual(task.default_config[HOTKEY], "6")
         self.assertEqual(task.default_config[PRIORITY], "下一关/开始挑战")
-        self.assertEqual(task.config_type[GROUP]["sub_configs"][True],
-                         [ENABLE, HOTKEY, MOVE_SECONDS,
-                          PRIORITY, FOOT_X, FOOT_Y])
+        self.assertEqual(set(task.default_config), {HOTKEY, PRIORITY, FOOT_X, FOOT_Y, MOVE_SECONDS})
+        self.assertEqual(task.config_type, {})  # 开关由任务自身的启用开关代替
+
+    def test_legacy_values_move_once_with_switch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = {"_enabled": True, LEGACY_ENABLE: True, HOTKEY: "mouse4",
+                   PRIORITY: "无尽挑战", "活动配置": True, "安魂曲配置": False}
+            self.assertTrue(migrate_legacy_config(old, folder))
+            target = os.path.join(folder, f"{TASK_CONFIG}.json")
+            self.assertEqual(read_json(target),
+                             {HOTKEY: "mouse4", PRIORITY: "无尽挑战", "_enabled": True})
+            # 已有自己的配置时不再覆盖
+            self.assertFalse(migrate_legacy_config({HOTKEY: "5"}, folder))
+            self.assertEqual(read_json(target)[HOTKEY], "mouse4")
+
+    def test_legacy_switch_needs_combat_config_enabled_and_nothing_to_move_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertFalse(migrate_legacy_config({"安魂曲配置": False}, folder))
+            self.assertFalse(os.listdir(folder))
+            migrate_legacy_config({"_enabled": False, LEGACY_ENABLE: True, HOTKEY: "6"}, folder)
+            self.assertNotIn("_enabled", read_json(os.path.join(folder, f"{TASK_CONFIG}.json")))
+
+    def test_standalone_task_is_in_activity_group_and_owns_the_controller(self):
+        from src.tasks.BaseNTETask import BaseNTETask
+        from src.tasks.trigger.RunawayEchoesTask import RunawayEchoesTask
+
+        task = RunawayEchoesTask.__new__(RunawayEchoesTask)
+        task.default_config, task.config_type, task.config_description = {}, {}, {}
+        with patch.object(BaseNTETask, "__init__", return_value=None):
+            RunawayEchoesTask.__init__(task)
+        self.assertEqual(task.name, "轨外回响辅助")
+        self.assertEqual(task.group_name, "活动")
+        self.assertIs(task._activity.task, task)
+        self.assertEqual(task._get_vk_code("mouse4"), 5)
+        self.assertEqual(task.default_config[HOTKEY], "6")
+
+    def test_standalone_task_runs_activity_on_executor_and_keeps_trigger_priority(self):
+        from src.tasks.trigger.RunawayEchoesTask import RunawayEchoesTask
+
+        task = RunawayEchoesTask.__new__(RunawayEchoesTask)
+        task._submitted = False
+        task._activity = MagicMock()
+        task._activity.running = True
+        task.submit_periodic_task = MagicMock()
+        self.assertTrue(task.run())
+        self.assertTrue(task.run())
+        self.assertEqual(task._activity.process.call_count, 2)
+        task.submit_periodic_task.assert_called_once_with(task.CHECK_INTERVAL, task._loop)
+        task._activity.running = False
+        self.assertFalse(task.run())
+
+    def test_standalone_task_loop_polls_hotkey_and_stops_when_disabled(self):
+        from src.tasks.trigger.RunawayEchoesTask import RunawayEchoesTask
+
+        task = RunawayEchoesTask.__new__(RunawayEchoesTask)
+        task._activity = MagicMock()
+        task._submitted = True
+        task._enabled = True
+        self.assertTrue(task._loop())
+        task._activity.poll.assert_called_once_with()
+        task._enabled = False
+        self.assertFalse(task._loop())
+        task._activity.stop.assert_called_once_with()
+        self.assertFalse(task._submitted)
 
     def test_card_order_and_no_random_fallback(self):
         self.assertEqual(select_card(["卡牌甲", "卡牌 乙", "卡牌丙"], "卡牌乙,卡牌甲"), 1)
@@ -590,7 +653,7 @@ class TestActivity(unittest.TestCase):
     def test_activity_switch_stops_activity_in_background(self):
         controller, task = self.make_controller()
         controller.running = True
-        task.config[ENABLE] = False
+        task.enabled = False
         self.assertFalse(controller.poll())
         self.assertFalse(controller.running)
         task.executor.method.get_frame.assert_not_called()
@@ -669,7 +732,7 @@ class TestActivity(unittest.TestCase):
         controller, task = self.make_controller()
         controller.running = True
         task.executor.interaction.send_key_down.side_effect = (
-            lambda key: task.config.update({ENABLE: False})
+            lambda key: setattr(task, "enabled", False)
         )
         controller.pulse(("w", "a"))
         task.executor.interaction.send_key_down.assert_called_once_with("w")

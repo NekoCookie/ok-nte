@@ -271,6 +271,8 @@ config = {
         ["src.tasks.daily.StoreTask", "StoreTask"],
     ],
     "trigger_tasks": [  # 不断执行的触发式任务
+        # [lw] 轨外回响辅助排第一: 运行中返回 True 时其后的触发任务本轮不跑, 与拆分前一致
+        ["src.tasks.trigger.RunawayEchoesTask", "RunawayEchoesTask"],  # [lw]
         ["src.tasks.trigger.RequiemCombatConfigTask", "RequiemCombatConfigTask"],  # [lw]
         ["src.tasks.trigger.AutoCombatTask", "AutoCombatTask"],
         ["src.tasks.trigger.SoundTriggerTask", "SoundTriggerTask"],

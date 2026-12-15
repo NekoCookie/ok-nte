@@ -1,6 +1,8 @@
 """[lw] Screen-only Runaway Echoes warning detection and deterministic card selection."""
 
+import json
 import math
+import os
 import random
 import re
 import sys
@@ -8,12 +10,8 @@ import time
 
 import cv2
 import numpy as np
+from ok.util.file import get_relative_path
 
-from src.lw.config_group import config_group
-
-
-GROUP = "活动配置"
-ENABLE = "轨外回响辅助"
 HOTKEY = "活动启动停止键"
 PRIORITY = "选卡优先级"
 FOOT_X = "活动脚底横坐标比例"
@@ -21,9 +19,13 @@ FOOT_Y = "活动脚底纵坐标比例"
 MOVE_SECONDS = "活动单次移动时长(s)"
 # 活动配置的唯一默认值来源: 界面默认值和读不到配置时的兜底都读这里。
 DEFAULTS = {
-    GROUP: False, ENABLE: False, HOTKEY: "6", PRIORITY: "下一关/开始挑战",
+    HOTKEY: "6", PRIORITY: "下一关/开始挑战",
     FOOT_X: 0.5, FOOT_Y: 0.565, MOVE_SECONDS: 0.5,
 }
+# 拆成独立任务前, 这些配置在"角色自定义配置"里; 旧开关键只用于迁移。
+LEGACY_TASK_CONFIG = "RequiemCombatConfigTask"
+TASK_CONFIG = "RunawayEchoesTask"
+LEGACY_ENABLE = "轨外回响辅助"
 
 
 def movement_seconds(config):
@@ -45,17 +47,45 @@ def activity_key_pressed(task, key):
 
 def configure_activity(task):
     task.default_config.update(DEFAULTS)
-    task.config_type[GROUP] = config_group([ENABLE, HOTKEY, MOVE_SECONDS,
-                                            PRIORITY, FOOT_X, FOOT_Y])
     task.config_description.update({
-        GROUP: "展开活动独立配置, 不影响其他配置大项",
-        ENABLE: "实验功能, 默认关闭; 独立控制活动热键, 不受手动触发总开关影响",
         HOTKEY: "按一下启动, 再按一下停止; 支持5、mouse4、mouse5; 不要与其他宏重复",
         PRIORITY: "任意界面按文字从左到右优先点击, 支持/、逗号和换行; 如无尽挑战/开始挑战; 同一文字持续出现最多每2秒点击一次",
         FOOT_X: "角色脚底横坐标/画面宽度, 默认0.5; 不是地图中心; 镜头变化需校准",
         FOOT_Y: "角色脚底纵坐标/画面高度, 默认0.565; 不是地图中心或人物身体中心",
         MOVE_SECONDS: "每次移动按住多久, 默认0.5秒; 范围0.05~1.0秒; 越长位移越大但重新识别越慢; 可随时按热键停止",
     })
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def migrate_legacy_config(old_values, folder):
+    """Create the standalone task's config from the assist keys of the combat config, once.
+
+    Both tasks call this before their configs load: whichever loads first still sees the
+    old keys, which the combat config drops from its file as soon as it loads.
+    """
+    target = get_relative_path(folder, f"{TASK_CONFIG}.json")
+    if os.path.exists(target) or not isinstance(old_values, dict):
+        return False
+    values = {key: old_values[key] for key in DEFAULTS if key in old_values}
+    if not values and LEGACY_ENABLE not in old_values:
+        return False
+    if old_values.get(LEGACY_ENABLE) and old_values.get("_enabled"):
+        values["_enabled"] = True
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(values, f, ensure_ascii=False, indent=4)
+    except OSError:
+        return False
+    return True
 
 
 def select_card(texts, priority):
@@ -323,7 +353,7 @@ class ActivityController:
         """Observe framework events synchronously to retain the caller, without patching it."""
         from ok.gui.Communicate import communicate
         def on_pause(paused):
-            if not self.task.config.get(ENABLE, DEFAULTS[ENABLE]):
+            if not self.task.enabled:
                 return
             frame = sys._getframe(1)
             callers = []
@@ -376,13 +406,12 @@ class ActivityController:
 
     def available(self):
         task = self.task
-        return (task.enabled and task.config.get(ENABLE, DEFAULTS[ENABLE])
-                and not self.blocked_reason())
+        return task.enabled and not self.blocked_reason()
 
     def poll(self):
         task = self.task
-        if not task.enabled or not task.config.get(ENABLE, DEFAULTS[ENABLE]):
-            self.stop("活动开关或任务已关闭")
+        if not task.enabled:
+            self.stop("任务已关闭")
             self.armed_key = None
             return False
         key = str(task.config.get(HOTKEY, DEFAULTS[HOTKEY])).strip().lower()

@@ -212,24 +212,10 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
             ],
         )
 
-    def test_activity_is_polled_before_manual_master_gate(self):
-        task = RequiemCombatConfigTask.__new__(RequiemCombatConfigTask)
-        task._enabled = True
-        task.config = {task.CONF_MANUAL_KEY_TRIGGERS: False}
-        task._activity = mock.MagicMock()
-        task._activity.poll.return_value = True
-        task._poll_manual_key_triggers = mock.MagicMock()
-
-        self.assertTrue(task._loop())
-        task._activity.poll.assert_called_once_with()
-        task._poll_manual_key_triggers.assert_not_called()
-
     def test_super_jump_is_polled_before_manual_master_gate(self):
         task = RequiemCombatConfigTask.__new__(RequiemCombatConfigTask)
         task._enabled = True
         task.config = {task.CONF_MANUAL_KEY_TRIGGERS: False}
-        task._activity = mock.MagicMock()
-        task._activity.poll.return_value = False
         task._nanally = mock.MagicMock()
         task._nanally.poll.return_value = True
         task._poll_manual_key_triggers = mock.MagicMock()
@@ -238,23 +224,18 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         task._nanally.poll.assert_called_once_with()
         task._poll_manual_key_triggers.assert_not_called()
 
-    def test_active_activity_runs_on_executor_and_keeps_trigger_priority(self):
+    def test_run_only_submits_the_key_loop_once(self):
+        # [lw] 轨外回响辅助已拆成独立任务, 这里不再接管触发调度
         task = RequiemCombatConfigTask.__new__(RequiemCombatConfigTask)
         task._submitted = False
-        task._activity = mock.MagicMock()
-        task._activity.running = True
         task.submit_periodic_task = mock.MagicMock()
-        self.assertTrue(task.run())
-        self.assertTrue(task.run())
-        self.assertEqual(task._activity.process.call_count, 2)
-        task.submit_periodic_task.assert_called_once_with(task.CHECK_INTERVAL, task._loop)
-        task._activity.running = False
         self.assertIsNone(task.run())
+        self.assertIsNone(task.run())
+        task.submit_periodic_task.assert_called_once_with(task.CHECK_INTERVAL, task._loop)
 
     def test_disabled_manual_key_switch_does_not_poll_any_manual_trigger(self):
         task = RequiemCombatConfigTask.__new__(RequiemCombatConfigTask)
         task.config = {task.CONF_MANUAL_KEY_TRIGGERS: False}
-        task._activity = mock.MagicMock()
         task._manual_key_triggers_armed = True
         task._poll_coaxis_trigger = mock.MagicMock()
         task._poll_dodge_test_trigger = mock.MagicMock()
@@ -271,14 +252,10 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         ):
             poller.assert_not_called()
         self.assertFalse(task._manual_key_triggers_armed)
-        task._activity.stop.assert_not_called()
-        task._activity.poll.assert_not_called()
 
     def test_enabled_manual_key_switch_polls_all_manual_trigger_handlers(self):
         task = RequiemCombatConfigTask.__new__(RequiemCombatConfigTask)
         task.config = {task.CONF_MANUAL_KEY_TRIGGERS: True}
-        task._activity = mock.MagicMock()
-        task._activity.poll.return_value = False
         task._manual_key_triggers_armed = True
         task._poll_coaxis_trigger = mock.MagicMock(return_value=False)
         task._poll_dodge_test_trigger = mock.MagicMock(return_value=False)

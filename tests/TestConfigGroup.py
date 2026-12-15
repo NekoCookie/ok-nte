@@ -6,7 +6,6 @@ from unittest import mock
 from src.lw import blackbird_coaxis
 from src.lw import blackbird_sub_dps as blackbird
 from src.lw import nanally_super_jump as nanally
-from src.lw.activity import GROUP as ACTIVITY_GROUP
 from src.lw.config_group import (
     config_group,
     config_group_depth,
@@ -60,7 +59,7 @@ class TestCharacterConfigSections(unittest.TestCase):
             RequiemCombatConfigTask.__init__(task)
         return task
 
-    def test_top_level_is_character_sections_then_activity_and_presets(self):
+    def test_top_level_is_character_sections_then_presets(self):
         task = self.make_task()
         sub_keys = {
             child
@@ -78,7 +77,7 @@ class TestCharacterConfigSections(unittest.TestCase):
                 task.CONF_SECTION_GENERAL, task.CONF_SECTION_REQUIEM,
                 task.CONF_SECTION_ZANKOU, task.CONF_SECTION_BLACKBIRD,
                 task.CONF_SECTION_NANALLY,
-                ACTIVITY_GROUP, task.CONF_GROUP_PRESET,
+                task.CONF_GROUP_PRESET,
             ],
         )
         self.assertTrue(all(is_config_group(task.config_type[k]) for k in top_level))
