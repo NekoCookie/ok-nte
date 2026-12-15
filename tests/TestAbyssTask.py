@@ -809,6 +809,63 @@ class TestAbyssSealRewards(unittest.TestCase):
         self.assertNotIn("特别路线", task.clicks)
 
 
+class StartTask(ax.AbyssTaskMixin):
+    def __init__(self, preset_enabled, preset_ok=True):
+        self.default_config, self.config_type, self.config_description = {}, {}, {}
+        self.configure_abyss()
+        self.config = dict(self.default_config)
+        self.config[self.CONF_PRESET_ENABLE] = preset_enabled
+        self.events = []
+        self.start_visible = True
+        self.ensure_preset_formation = Mock(
+            side_effect=lambda: self.events.append("preset") or preset_ok
+        )
+        self.wait_in_team = Mock()
+
+    def _abyss_ocr(self, roi, match=None, frame=None):
+        return ["开始挑战"] if self.start_visible else []
+
+    def wait_until(self, condition, pre_action=None, time_out=0, settle_time=0, **_):
+        if pre_action is not None:
+            pre_action()
+        return condition()
+
+    def operate_click(self, *_args, **_kwargs):
+        self.events.append("start")
+        self.start_visible = False
+
+
+class TestAbyssPresetTeam(unittest.TestCase):
+    """Sync 4550755 S-01: RU's preset team step, opt-in before 开始挑战."""
+
+    def test_preset_is_off_by_default_and_never_opens_the_team_ui(self):
+        task = StartTask(preset_enabled=False)
+
+        self.assertFalse(task.default_config[task.CONF_PRESET_ENABLE])
+        self.assertTrue(task.abyss_start_challenge())
+        self.assertEqual(task.events, ["start"])
+
+    def test_enabled_preset_is_applied_before_the_start_click(self):
+        task = StartTask(preset_enabled=True)
+
+        self.assertTrue(task.abyss_start_challenge())
+        self.assertEqual(task.events, ["preset", "start"])
+
+    def test_failed_preset_stops_without_starting(self):
+        task = StartTask(preset_enabled=True, preset_ok=False)
+
+        with self.assertRaises(ax.AbyssAbort):
+            task.abyss_start_challenge()
+        self.assertEqual(task.events, ["preset"])
+
+    def test_preset_steps_are_ru_methods_not_copies(self):
+        from src.tasks.onetime.TracklessRealmTask import TracklessRealmTask
+
+        self.assertIs(
+            ax.AbyssTaskMixin.apply_preset_line, TracklessRealmTask.__dict__["apply_preset_line"]
+        )
+
+
 class TestAbyssRegistration(unittest.TestCase):
     def test_registered_instead_of_the_ru_trackless_realm_task(self):
         # Sync 4550755 S-01: one 轨外之境 entry, the LW task with the RU features ported in.

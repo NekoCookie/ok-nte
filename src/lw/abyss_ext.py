@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 import numpy as np
+from src.lw.abyss_preset import AbyssPresetMixin
 from src.utils import clock
 
 HALF_UPPER = "上行线"
@@ -329,7 +330,7 @@ class AbyssAbort(Exception):
     """The abyss run cannot recover automatically and must stop."""
 
 
-class AbyssTaskMixin:
+class AbyssTaskMixin(AbyssPresetMixin):
     """[lw] Screen-driven Off-Track Realm workflow built on RU navigation and combat."""
 
     # Halves can swap the team without leaving combat: watch for it here only.
@@ -389,6 +390,7 @@ class AbyssTaskMixin:
             self.CONF_MAX_RESTARTS: "同一半场连续重启超过该次数后停止任务并通知",
             self.CONF_MAX_REPLAYS: "站点通关但不满3星时, 找乘务员选择再次游览的最多次数",
         })
+        self.configure_abyss_preset()
 
     def _abyss_int(self, key, default, low, high):
         try:
@@ -556,6 +558,9 @@ class AbyssTaskMixin:
         )
         if not buttons:
             raise AbyssAbort("未识别到开始挑战按钮")
+        if not self.abyss_apply_preset_team():
+            raise AbyssAbort("预设编队套用或头像核对失败")
+        buttons = self._abyss_ocr(self.START_ROI, START_RE) or buttons
         self.wait_until(
             lambda: not self._abyss_ocr(self.START_ROI, START_RE),
             pre_action=lambda: self.operate_click(buttons[0], interval=2),
