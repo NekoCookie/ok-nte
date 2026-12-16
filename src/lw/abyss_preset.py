@@ -50,8 +50,8 @@ class AbyssPresetMixin:
             self.CONF_REAPPLY_PRESET: False,
         })
         self.config_type.update({
-            self.CONF_UPPER_TEAM: {"type": "int", "min": 1, "max": 4},
-            self.CONF_LOWER_TEAM: {"type": "int", "min": 1, "max": 4},
+            self.CONF_UPPER_TEAM: {"min": 1, "max": 4},
+            self.CONF_LOWER_TEAM: {"min": 1, "max": 4},
         })
         self.config_description.update({
             self.CONF_PRESET_ENABLE: (
