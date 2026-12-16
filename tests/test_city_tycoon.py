@@ -171,10 +171,21 @@ class TestShopStep(unittest.TestCase):
         self.assertTrue(shop.city_shop_step())
         self.assertEqual(shop.bought, [2])
 
-    def test_card_pack_is_never_bought(self):
-        shop = _FakeShop(10, {6: 9, 1: 5})
+    def test_card_pack_only_with_money_nothing_else_fits(self):
+        # Cards first even when the pack is cheaper; the pack only gets what is left.
+        shop = _FakeShop(10, {6: 4, 1: 5, 0: 8})
         self.assertTrue(shop.city_shop_step())
-        self.assertEqual(shop.bought, [1])
+        self.assertEqual(shop.bought, [0])  # 10 -> 2: neither the building nor the pack fits
+        shop = _FakeShop(10, {6: 4, 1: 5})
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [1, 6])  # 10 -> 5 -> 1
+        self.assertEqual(shop.next_clicks, 1)
+
+    def test_pack_after_strategy_slots_are_full(self):
+        shop = _FakeShop(9, {6: 4, 3: 7}, slots_full=True)
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [6])
+        self.assertEqual(shop.money, 5)
 
     def test_slot_full_toast_stops_all_strategy_cards(self):
         # 3-5 are strategy cards; the toast on the first means the rest cannot fit either.

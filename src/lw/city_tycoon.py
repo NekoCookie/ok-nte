@@ -374,12 +374,15 @@ class CityTycoonTaskMixin:
     def city_shop_step(self) -> bool:
         """Buy the most expensive affordable card until none fits, then press 下一关.
 
-        Card packs are never bought; strategy cards stop for this visit once their slots are full.
+        Card packs come last: only the money no card fits goes to them (opening one leads to a
+        card-pick screen). Strategy cards stop for this visit once their slots are full.
         """
         self.next_frame()
         kinds = self.city_read_card_kinds()
         self.log_info(f"铺满全城: 卡牌类型 {[f'{s + 1}{k}' for s, k in kinds.items()]}")
-        skipped: set[int] = {s for s, kind in kinds.items() if kind == PACK}
+        packs = {s for s, kind in kinds.items() if kind == PACK}
+        skipped: set[int] = set(packs)
+        packs_open = False
         bought = 0
         confirmed = False
         while True:
@@ -399,6 +402,11 @@ class CityTycoonTaskMixin:
                     # Leaving is irreversible: look again once before giving up the money.
                     confirmed = True
                     self.sleep(self.CONFIRM_DELAY)
+                    continue
+                if packs and not packs_open:
+                    packs_open = True
+                    skipped -= packs
+                    self.log_info(f"铺满全城: 金币{money}买不起其他卡, 改买卡包")
                     continue
                 self.log_info(
                     f"铺满全城: 金币{money}, 在售"
