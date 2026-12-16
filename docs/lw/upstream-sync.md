@@ -25,16 +25,27 @@
 
 ## 3. 合并后检查
 
-测试全绿不代表合并没问题。下面这些是历次合并真正查出问题的步骤：
+测试全绿不代表合并没问题。先跑工具，再做需要判断的几项。
 
-1. **溯源**：`tools/audit_merge_provenance.py M`。只有在 `B` 里存在、在 `U` 里被删的路径才算"上游删除"；只在 `L` 里有的是 LW 自己的代码，`M` 改了或删了它，就是本次合并的决定，要写进账本。
-2. **符号与签名**：`tools/scan_upstream_breaks.py --base B`。报告有噪音（第三方库属性、LW 私有字段），重点看非 LW 名字和签名变化。
-3. **签名没变、函数体变了**：对 LW 调用过的 RU 方法，逐个看 `git diff B U` 里的函数体。踩过的：`match_feature` 改按 id 匹配，`get_current_char` 从抛异常改成返回 None，固定槽字段 `char_name` 改成 `char_id`。
-4. **调用路径变了**：API 还在，但 RU 主循环不再调用它，LW 逻辑被悄悄绕过。踩过的：`perform` 改走 `combat_planner.perform_current_char`，`switch_next_char` 直接调 `decide_switch`。检查 LW 入口（`do_perform`、`combat_plan`、闪避、combo、`lw_*` 钩子）从 RU 主循环出发是否仍能调到。
-5. **钩子丢失**：比较 `git grep -c "self\.lw_\|# \[lw\]"` 在 `L` 和 `M` 中各文件的计数，少了的逐个确认是有意删除。
-6. **上游修复被旧代码覆盖**：LW 没改过的 RU 文件，`git diff U M -- <file>` 应为空；LW 改过的文件，这个 diff 里应只有 `[lw]` 相关的改动。多出来的改动多半是合并时留下了 `B` 的旧代码（775e2bc D-04：娜娜莉入场的修复因此丢失）。
+**工具（都要跑，结果写进账本）**
+
+1. `tools/check_merge_result.py M`：
+   1. LW 没改过的 RU 文件，合并结果应和 `U` 完全一样；不一样就是合并时留下了旧代码（775e2bc D-05 残虹里的无标记回退属这一类）。
+   2. RU 文件里和 `U` 不同的地方，都应带 LW 标记；没有的要么补标记，要么还原成 RU 原样。
+   3. 合并前 RU 代码调用的 `lw_*` 钩子，合并后定义还在却没人调用，就是钩子被冲掉了。连同定义一起删掉的钩子单独列出，逐个确认是有意的。
+   4. 上游这次的改动，在合并结果里仍是改动前的旧代码、没有新代码，就是被顶回去了。紧挨着 `[lw]` 行的旧代码也能查出来（775e2bc D-04 娜娜莉入场修复丢失就是这种）。同一文件里有重复代码时会误报，逐条确认。
+   5. RU 方法被 LW 整个替换（方法体只剩一行 `self.lw_xxx(...)`），而上游这次改了原版方法体：把上游的改动移植进 LW 版本。
+
+   最后打印账本草稿。
+2. `tools/audit_merge_provenance.py M`：只有在 `B` 里存在、在 `U` 里被删的路径才算"上游删除"；只在 `L` 里有的是 LW 自己的代码，`M` 改了或删了它，就是本次合并的决定，要写进账本。
+3. `tools/scan_upstream_breaks.py --base B`：LW 引用了已删除的符号、签名变了的方法。报告有噪音（第三方库属性、LW 私有字段、不同类的同名方法），重点看非 LW 名字和签名变化。
+4. 全量测试（含 `tests/TestLwBoundary.py` 的标记和 mixin 检查）；`ruff --select F,E9`；`git diff --check`。RU 改了战斗框架后，LW 测试的夹具往往要跟着改：例如 planner 会提前对所有动作调用 `can_execute`，用 `__new__` 造出来、没跑 `__init__` 的角色就会因缺字段报错。要改的是夹具，不是生产代码。
+
+**需要判断的**
+
+5. **签名没变、函数体变了**：对 LW 调用过的 RU 方法，逐个看 `git diff B U` 里的函数体。踩过的：`match_feature` 改按 id 匹配，`get_current_char` 从抛异常改成返回 None，固定槽字段 `char_name` 改成 `char_id`。
+6. **调用路径变了**：API 还在，但 RU 主循环不再调用它，LW 逻辑被悄悄绕过。踩过的：`perform` 改走 `combat_planner.perform_current_char`，`switch_next_char` 直接调 `decide_switch`。检查 LW 入口（`do_perform`、`combat_plan`、闪避、combo、`lw_*` 钩子）从 RU 主循环出发是否仍能调到，最好每个入口有一条测试锁住。
 7. **同一件事有多条路径**：同一个意图（例如减员判定）有多条检测或执行路径时，逐条核对防抖、确认等防护是否一致。
-8. 全量测试；`ruff --select F,E9`；`git diff --check`。RU 改了战斗框架后，LW 测试的夹具往往要跟着改：例如 planner 会提前对所有动作调用 `can_execute`，用 `__new__` 造出来、没跑 `__init__` 的角色就会因缺字段报错。要改的是夹具，不是生产代码。
 
 ## 4. 环境
 

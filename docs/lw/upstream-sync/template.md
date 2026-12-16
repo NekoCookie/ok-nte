@@ -44,7 +44,8 @@ action, callback, 钩子要写明返回值含义和后续控制流.
 - 全量测试: <数量> 通过.
 - `ruff --select F,E9`, `git diff --check`: <结论>.
 - `tools/scan_upstream_breaks.py --base <B>`: <结论>.
-- 合并后检查 3-7 (语义变更, 调用路径, 钩子计数, 上游修复覆盖, 多路径防护): <结论>.
+- `tools/check_merge_result.py <M>`: <被覆盖的上游修复 / 无标记改动 / 丢失的钩子 / 连同定义删除的钩子>.
+- 手册第 3 节 5-7 (语义变更, 调用路径, 多路径防护): <结论>.
 
 ## 待实机
 
