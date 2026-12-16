@@ -32,6 +32,12 @@ CARD_HALF_WIDTH = 0.045
 PRICE_COLUMN_TOLERANCE = 0.045
 # "购买" pops up between the card icon and its price.
 BUY_BUTTON_Y = ((0.40, 0.50), (0.67, 0.77))
+# Card faces above the prices: building cards carry a name label (烘焙工坊), card packs
+# read TYCOON'S DECK, round strategy cards have no text. Strategy cards are limited by the
+# slots in the left column; buying one with no slot left shows "策略槽位不足" mid-screen.
+CARD_AREA_ROI = (0.32, 0.29, 0.72, 0.75)
+CARD_AREA_ROW_SPLIT = 0.52  # y ratio between the two card rows
+SLOT_FULL_ROI = (0.25, 0.45, 0.75, 0.55)
 
 # Level choice (小关/大关/底关): 选择/跳过 sit under whichever level is current.
 LEVEL_BUTTON_ROI = (0.10, 0.75, 0.97, 0.85)
@@ -57,6 +63,12 @@ LEVEL_SELECT_RE = re.compile(r"^选择$")
 NEXT_LEVEL_RE = re.compile(r"下一关")
 BUY_RE = re.compile(r"购买")
 NUMBER_RE = re.compile(r"^\d{1,3}$")
+PACK_RE = re.compile(r"TYCOON|DECK", re.IGNORECASE)
+SLOT_FULL_RE = re.compile(r"槽位不足")
+# Shop texts that are not card names: the buy popup, sold-out label, the slot-full toast.
+NOT_CARD_NAME_RE = re.compile(r"购买|售出|槽位|不足|策略")
+
+BUILDING, STRATEGY, PACK = "建筑", "策略", "卡包"
 
 
 @dataclass(frozen=True)
@@ -96,6 +108,29 @@ def choose_offer(offers, money: int, skipped=()) -> Offer | None:
     if not affordable:
         return None
     return min(affordable, key=lambda o: (-o.price, o.slot))
+
+
+def card_slot(x_ratio: float, y_ratio: float) -> int | None:
+    """Card slot under a text center on the card face, or None outside the columns."""
+    column = min(range(len(CARD_COLUMN_X)), key=lambda i: abs(CARD_COLUMN_X[i] - x_ratio))
+    if abs(CARD_COLUMN_X[column] - x_ratio) > CARD_HALF_WIDTH:
+        return None
+    return (y_ratio >= CARD_AREA_ROW_SPLIT) * len(CARD_COLUMN_X) + column
+
+
+def classify_cards(texts) -> dict[int, str]:
+    """texts: (x_ratio, y_ratio, text) read on the card faces. Slots without text are strategy."""
+    kinds: dict[int, str] = {}
+    for x_ratio, y_ratio, text in texts:
+        slot = card_slot(x_ratio, y_ratio)
+        if slot is None:
+            continue
+        text = str(text).strip()
+        if PACK_RE.search(text):
+            kinds[slot] = PACK
+        elif CARD_NAME_RE.search(text) and not NOT_CARD_NAME_RE.search(text):
+            kinds.setdefault(slot, BUILDING)
+    return {slot: kinds.get(slot, STRATEGY) for slot in range(2 * len(CARD_COLUMN_X))}
 
 
 def card_center(slot: int) -> tuple[float, float]:
@@ -152,6 +187,7 @@ class CityTycoonTaskMixin:
     CONFIRM_DELAY = 1.0
     POLL_INTERVAL = 0.3
     UNKNOWN_SCENE_TIMEOUT = 60.0
+    TOAST_TIMEOUT = 5.0
     PLAY_TIMEOUT = 5.0
     SETTLE_TIMEOUT = 5.0
 
@@ -189,6 +225,17 @@ class CityTycoonTaskMixin:
             last = value
         return None
 
+    def city_read_card_kinds(self) -> dict[int, str]:
+        width, height = self.screen_width, self.screen_height
+        texts = [
+            ((b.x + b.width / 2) / width, (b.y + b.height / 2) / height, b.name)
+            for b in self._city_ocr(CARD_AREA_ROI)
+        ]
+        return classify_cards(texts)
+
+    def city_slot_full_shown(self) -> bool:
+        return bool(self._city_ocr(SLOT_FULL_ROI, SLOT_FULL_RE))
+
     def city_read_offers(self) -> list[Offer]:
         width = self.screen_width
         rows = [
@@ -199,8 +246,8 @@ class CityTycoonTaskMixin:
 
     # ---------- shop ----------
 
-    def city_buy(self, offer: Offer, money: int) -> bool:
-        """Click the card, then its 购买 button; True once the money drops."""
+    def city_buy(self, offer: Offer, money: int) -> str:
+        """Click the card, then its 购买 button: "bought", "full" (策略槽位不足) or "failed"."""
         x, y = card_center(offer.slot)
         self.operate_click(x, y, action_name="city_card")
         roi = buy_button_roi(offer.slot)
@@ -212,24 +259,41 @@ class CityTycoonTaskMixin:
             buttons = self._city_ocr(roi, BUY_RE)
         if not buttons:
             self.log_info(f"铺满全城: 卡牌{offer.slot + 1}未出现购买按钮, 跳过")
-            return False
+            return "failed"
         self.operate_click(buttons[0], action_name="city_buy")
         timer = self.clock.timer(timeout=self.PURCHASE_TIMEOUT)
         while not timer.expired():
             self.sleep(self.POLL_INTERVAL)
             self.next_frame()
+            if self.city_slot_full_shown():
+                self.log_info(f"铺满全城: 卡牌{offer.slot + 1}提示策略槽位不足")
+                self.city_wait_toast_gone()
+                return "full"
             if not self.city_in_shop():
-                return True  # Something opened over the shop; the main loop decides.
+                return "bought"  # Something opened over the shop; the main loop decides.
             now = self.city_read_money()
             if now is not None and now < money:
                 self.log_info(f"铺满全城: 买下卡牌{offer.slot + 1}, 花费{money - now}, 剩余{now}")
-                return True
+                return "bought"
         self.log_info(f"铺满全城: 卡牌{offer.slot + 1}点了购买但金币未减少, 跳过")
-        return False
+        return "failed"
+
+    def city_wait_toast_gone(self):
+        """The toast covers the top row's prices; read them only once it has faded."""
+        timer = self.clock.timer(timeout=self.TOAST_TIMEOUT)
+        while self.city_slot_full_shown() and not timer.expired():
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
 
     def city_shop_step(self) -> bool:
-        """Buy the most expensive affordable card until none fits, then press 下一关."""
-        skipped: set[int] = set()
+        """Buy the most expensive affordable card until none fits, then press 下一关.
+
+        Card packs are never bought; strategy cards stop for this visit once their slots are full.
+        """
+        self.next_frame()
+        kinds = self.city_read_card_kinds()
+        self.log_info(f"铺满全城: 卡牌类型 {[f'{s + 1}{k}' for s, k in kinds.items()]}")
+        skipped: set[int] = {s for s, kind in kinds.items() if kind == PACK}
         bought = 0
         confirmed = False
         while True:
@@ -256,9 +320,13 @@ class CityTycoonTaskMixin:
                 self.screenshot("city_tycoon_shop_done")
                 break
             confirmed = False
-            if self.city_buy(offer, money):
+            result = self.city_buy(offer, money)
+            if result == "bought":
                 bought += 1
                 self.info_incr("已买卡牌")
+            elif result == "full" or kinds.get(offer.slot) == STRATEGY:
+                # No money drop on a strategy card means the same thing as the toast.
+                skipped |= {s for s, kind in kinds.items() if kind == STRATEGY}
             else:
                 skipped.add(offer.slot)
         return self.city_next_level()

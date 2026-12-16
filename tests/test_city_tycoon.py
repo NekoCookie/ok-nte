@@ -26,6 +26,17 @@ class TestParsing(unittest.TestCase):
             [Offer(0, 5), Offer(1, 5), Offer(2, 4), Offer(3, 8), Offer(4, 9), Offer(6, 4)],
         )
 
+    def test_card_kinds_from_face_texts(self):
+        texts = [
+            (0.367, 0.457, "烘焙工坊"), (0.367, 0.30, "sale"), (0.571, 0.457, "购买"),
+            (0.469, 0.42, "120"), (0.571, 0.68, "TYCOON'S"), (0.5, 0.49, "策略槽位不足"),
+        ]
+        kinds = ct.classify_cards(texts)
+        self.assertEqual(kinds[0], ct.BUILDING)
+        self.assertEqual(kinds[1], ct.STRATEGY)
+        self.assertEqual(kinds[2], ct.STRATEGY)
+        self.assertEqual(kinds[6], ct.PACK)
+
     def test_text_outside_columns_and_words_are_ignored(self):
         self.assertEqual(parse_offers([[(0.22, "10"), (0.80, "3"), (0.38, "购买")], []]), [])
 
@@ -43,17 +54,22 @@ class TestParsing(unittest.TestCase):
 class _FakeShop(CityTycoonTaskMixin):
     """Shop state: money and slot prices; clicking a card then 购买 pays for it."""
 
-    def __init__(self, money, prices, broken=(), glitches=()):
+    # Shop layout seen in game: 1-2 buildings, 3-5 strategy cards, 7 a card pack.
+    FACES = {0: "烘焙工坊", 1: "便利快餐", 6: "TYCOON'S DECK"}
+
+    def __init__(self, money, prices, broken=(), glitches=(), slots_full=False):
         self.money = money
         # Money texts shown before the real amount, as while the counter animates.
         self.glitches = list(glitches)
         self.prices = dict(prices)
         self.broken = set(broken)
+        self.slots_full = slots_full
+        self.toast_reads = 0
         self.in_shop = True
         self.selected = None
         self.bought = []
         self.next_clicks = 0
-        self.screen_width = W
+        self.screen_width, self.screen_height = W, H
         self.info = {}
         self.sleep = self.next_frame = self.log_info = self.screenshot = MagicMock()
         self.clock = MagicMock()
@@ -74,6 +90,17 @@ class _FakeShop(CityTycoonTaskMixin):
         if box == ct.MONEY_ROI:
             text = self.glitches.pop(0) if self.glitches else str(self.money)
             return [Box(180, 70, 40, 40, name=text)]
+        if box == ct.CARD_AREA_ROI:
+            result = []
+            for slot, text in self.FACES.items():
+                x, y = ct.card_center(slot)
+                result.append(Box(round(x * W) - 50, round((y + 0.07) * H), 100, 30, name=text))
+            return result
+        if box == ct.SLOT_FULL_ROI:
+            if self.toast_reads:
+                self.toast_reads -= 1
+                return [Box(1160, 690, 250, 60, name="策略槽位不足")]
+            return []
         if box == ct.NEXT_LEVEL_ROI:
             return [Box(2230, 1290, 100, 50, name="下一关")]
         if box in ct.PRICE_ROW_ROIS:
@@ -91,6 +118,8 @@ class _FakeShop(CityTycoonTaskMixin):
     def operate_click(self, x, y=-1, action_name=None, **_kwargs):
         if action_name == "city_card":
             self.selected = next(s for s in self.prices if ct.card_center(s) == (x, y))
+        elif action_name == "city_buy" and self.slots_full and self.selected not in self.FACES:
+            self.toast_reads = 2
         elif action_name == "city_buy" and self.selected not in self.broken:
             self.money -= self.prices.pop(self.selected)
             self.bought.append(self.selected)
@@ -121,9 +150,26 @@ class TestShopStep(unittest.TestCase):
         self.assertEqual(shop.info["已买卡牌"], 2)
 
     def test_card_that_cannot_be_bought_is_skipped(self):
-        shop = _FakeShop(10, {4: 9, 2: 4}, broken={4})
+        shop = _FakeShop(10, {0: 9, 2: 4}, broken={0})
         self.assertTrue(shop.city_shop_step())
         self.assertEqual(shop.bought, [2])
+
+    def test_card_pack_is_never_bought(self):
+        shop = _FakeShop(10, {6: 9, 1: 5})
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [1])
+
+    def test_slot_full_toast_stops_all_strategy_cards(self):
+        # 3-5 are strategy cards; the toast on the first means the rest cannot fit either.
+        shop = _FakeShop(20, {4: 10, 3: 7, 2: 6, 1: 5}, slots_full=True)
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [1])
+        self.assertEqual(shop.money, 15)
+
+    def test_strategy_card_without_money_drop_counts_as_full(self):
+        shop = _FakeShop(20, {4: 10, 3: 7, 1: 5}, broken={4})
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [1])
         self.assertEqual(shop.next_clicks, 1)
 
     def test_money_misread_on_one_frame_is_not_trusted(self):
