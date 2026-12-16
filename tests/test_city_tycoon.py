@@ -184,6 +184,19 @@ class TestShopStep(unittest.TestCase):
         self.assertEqual(shop.bought, [])
         self.assertEqual(shop.next_clicks, 1)
 
+    def test_money_hidden_after_a_purchase_is_waited_for(self):
+        shop = _FakeShop(11, {0: 5, 1: 5})
+        buy = shop.operate_click
+
+        def hide_money_after_buy(x, y=-1, action_name=None, **kwargs):
+            buy(x, y, action_name=action_name, **kwargs)
+            if action_name == "city_buy":
+                shop.glitches = ["云"] * 30
+        shop.operate_click = hide_money_after_buy
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [0, 1])
+        self.assertEqual(shop.next_clicks, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -239,24 +252,35 @@ class TestPlayButton(unittest.TestCase):
 
 
 class _FakeBoard(_FakeShop):
-    def __init__(self, hand, played):
+    def __init__(self, hand, played, ignored_settles=0):
         super().__init__(8, {})
         self.in_shop = False
         self.hand = hand
         self.played = played  # hand size after 一键出牌
+        self.ignored_settles = ignored_settles  # 结算 clicks made while the cards are still landing
+        self.settles = 3
         self.clicked = []
 
     def ocr(self, box, match=None):
         if box == ct.HAND_ROI:
             return [Box(900 + 230 * i, 1340, 100, 30, name="便利快餐") for i in range(self.hand)]
         if box == ct.SETTLE_ROI:
-            return [Box(2440, 1100, 30, 30, name="3"), Box(2260, 1140, 100, 60, name="结算")]
+            return [Box(2260, 1140, 100, 60, name="结算")]
+        if box == ct.SETTLE_BADGE_ROI:
+            return [Box(2440, 1100, 30, 30, name=str(self.settles))]
+        if box == ct.SCORE_ROI:
+            return [Box(1150, 150, 250, 50, name="总分：0/1500")]
         return super().ocr(box, match)
 
     def operate_click(self, x, y=-1, action_name=None, **_kwargs):
         self.clicked.append(action_name)
         if action_name == "city_play_all":
             self.hand = self.played
+        elif action_name == "city_settle":
+            if self.ignored_settles:
+                self.ignored_settles -= 1
+            else:
+                self.settles -= 1
 
 
 class TestBoardStep(unittest.TestCase):
@@ -272,6 +296,23 @@ class TestBoardStep(unittest.TestCase):
         board = _FakeBoard(hand=5, played=5)
         self.assertFalse(board.city_board_step(self.BUTTON))
         self.assertEqual(board.clicked, ["city_play_all"])
+
+    def test_no_click_before_the_cards_are_dealt(self):
+        board = _FakeBoard(hand=0, played=0)
+        self.assertFalse(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.clicked, [])
+
+    def test_ignored_settle_is_clicked_again(self):
+        board = _FakeBoard(hand=5, played=0, ignored_settles=1)
+        self.assertTrue(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.clicked, ["city_play_all", "city_settle", "city_settle"])
+        self.assertEqual(board.settles, 2)
+        self.assertEqual(board.info["结算次数"], 1)
+
+    def test_settle_gives_up_after_attempts(self):
+        board = _FakeBoard(hand=5, played=0, ignored_settles=99)
+        self.assertFalse(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.clicked.count("city_settle"), CityTycoonTaskMixin.SETTLE_ATTEMPTS)
 
 
 class _FakeOther(_FakeShop):

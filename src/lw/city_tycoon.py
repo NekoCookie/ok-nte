@@ -55,6 +55,9 @@ PLAY_ICON_MIN_COLOURFUL = 0.3
 PLAY_ICON_SATURATION = 80
 HAND_ROI = (0.31, 0.905, 0.81, 0.985)  # card names along the bottom of the hand
 SETTLE_ROI = (0.84, 0.76, 0.97, 0.86)
+# Remaining settles (badge on 结算) and the level score: either changes once a settle took.
+SETTLE_BADGE_ROI = (0.94, 0.75, 0.98, 0.81)
+SCORE_ROI = (0.42, 0.10, 0.60, 0.14)
 
 SHOP_TITLE_RE = re.compile(r"卡牌商店")
 SETTLE_RE = re.compile(r"^结算$")
@@ -180,7 +183,8 @@ class CityTycoonTaskMixin:
     EXTRA_CLICK_INTERVAL = 1.5
 
     BUY_BUTTON_TIMEOUT = 2.0
-    PURCHASE_TIMEOUT = 3.0
+    PURCHASE_TIMEOUT = 6.0
+    MONEY_RETRY_TIMEOUT = 5.0
     NEXT_LEVEL_TIMEOUT = 5.0
     NEXT_LEVEL_ATTEMPTS = 3
     MONEY_READ_ATTEMPTS = 5
@@ -190,6 +194,10 @@ class CityTycoonTaskMixin:
     TOAST_TIMEOUT = 5.0
     PLAY_TIMEOUT = 5.0
     SETTLE_TIMEOUT = 5.0
+    HAND_STABLE_DELAY = 0.5
+    SETTLE_DELAY = 1.0
+    SETTLE_VERIFY_TIMEOUT = 4.0
+    SETTLE_ATTEMPTS = 3
 
     def configure_city_tycoon(self):
         self.default_config.update({self.CONF_EXTRA_WORDS: ""})
@@ -224,6 +232,19 @@ class CityTycoonTaskMixin:
                 return value
             last = value
         return None
+
+    def city_read_money_patiently(self) -> int | None:
+        """Something (an animation, a popup) can hide the money for a while after a purchase."""
+        timer = self.clock.timer(timeout=self.MONEY_RETRY_TIMEOUT)
+        while True:
+            money = self.city_read_money()
+            if money is not None or timer.expired() or not self.city_in_shop():
+                if money is None:
+                    texts = [b.name for b in self._city_ocr(MONEY_ROI)]
+                    self.log_info(f"铺满全城: 金币区域识别到 {texts}")
+                return money
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
 
     def city_read_card_kinds(self) -> dict[int, str]:
         width, height = self.screen_width, self.screen_height
@@ -300,9 +321,10 @@ class CityTycoonTaskMixin:
             self.next_frame()
             if not self.city_in_shop():
                 return bought > 0
-            money = self.city_read_money()
+            money = self.city_read_money_patiently()
             if money is None:
-                self.log_info("铺满全城: 读不到金币, 不再购买")
+                self.log_info("铺满全城: 读不到金币, 不再购买", notify=True)
+                self.screenshot("city_tycoon_money_unreadable")
                 break
             offers = self.city_read_offers()
             offer = choose_offer(offers, money, skipped)
@@ -379,9 +401,22 @@ class CityTycoonTaskMixin:
     def city_hand_count(self) -> int:
         return sum(1 for b in self._city_ocr(HAND_ROI) if CARD_NAME_RE.search(b.name))
 
+    def city_stable_hand_count(self) -> int:
+        """Hand size that reads the same twice: cards are still flying in while being dealt."""
+        last = self.city_hand_count()
+        while True:
+            self.sleep(self.HAND_STABLE_DELAY)
+            self.next_frame()
+            now = self.city_hand_count()
+            if now == last:
+                return now
+            last = now
+
     def city_board_step(self, button: Box) -> bool:
         """一键出牌, wait until the hand shrinks (not every card may be playable), then 结算."""
-        before = self.city_hand_count()
+        before = self.city_stable_hand_count()
+        if before <= 0:
+            return False  # Not dealt yet: the button can look ready before the cards arrive.
         # The pill part of the template, right of the ALL icon.
         target = Box(
             button.x + round(button.width * PLAY_ICON_WIDTH), button.y,
@@ -397,17 +432,45 @@ class CityTycoonTaskMixin:
         if after >= before:
             self.log_info(f"铺满全城: 一键出牌后手牌未减少({before}张)")
             return False
+        after = self.city_stable_hand_count()
         self.log_info(f"铺满全城: 一键出牌, 手牌{before}->{after}, 结算")
-        timer = self.clock.timer(timeout=self.SETTLE_TIMEOUT)
-        while not timer.expired():
-            buttons = self._city_ocr(SETTLE_ROI, SETTLE_RE)
-            if buttons:
-                self.operate_click(buttons[0], action_name="city_settle")
-                self.info_incr("结算次数")
-                return True
-            self.sleep(self.POLL_INTERVAL)
+        # The played cards are still landing on the board; 结算 ignores clicks until they are down.
+        self.sleep(self.SETTLE_DELAY)
+        return self.city_settle()
+
+    def city_settle_state(self) -> tuple[str, str]:
+        badge = "".join(b.name for b in self._city_ocr(SETTLE_BADGE_ROI))
+        score = "".join(b.name for b in self._city_ocr(SCORE_ROI))
+        return badge, score
+
+    def city_settle(self) -> bool:
+        """Click 结算 until the remaining count or the score changes: an early click is ignored."""
+        for attempt in range(self.SETTLE_ATTEMPTS):
             self.next_frame()
-        self.log_info("铺满全城: 未找到结算按钮")
+            buttons = []
+            timer = self.clock.timer(timeout=self.SETTLE_TIMEOUT)
+            while not buttons and not timer.expired():
+                buttons = self._city_ocr(SETTLE_ROI, SETTLE_RE)
+                if not buttons:
+                    self.sleep(self.POLL_INTERVAL)
+                    self.next_frame()
+            if not buttons:
+                if attempt == 0:
+                    self.log_info("铺满全城: 未找到结算按钮")
+                    return False
+                return True  # The board moved on after an earlier click.
+            before = self.city_settle_state()
+            self.operate_click(buttons[0], action_name="city_settle")
+            timer = self.clock.timer(timeout=self.SETTLE_VERIFY_TIMEOUT)
+            while not timer.expired():
+                self.sleep(self.POLL_INTERVAL)
+                self.next_frame()
+                if not self._city_ocr(SETTLE_ROI, SETTLE_RE) or self.city_settle_state() != before:
+                    self.info_incr("结算次数")
+                    return True
+            self.log_info(f"铺满全城: 点结算后剩余次数和总分都没变 {before}, 重试")
+        self.log_info("铺满全城: 结算多次未生效", notify=True)
+        self.screenshot("city_tycoon_settle_failed")
         return False
 
     # ---------- other screens ----------
