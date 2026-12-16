@@ -257,6 +257,7 @@ config = {
         ["src.tasks.onetime.AutoShopExchangeTask", "AutoShopExchangeTask"],
         ["src.tasks.OcrClickTask", "OcrClickTask"],  # [lw] OCR识别点击
         ["src.tasks.CakeGuardTask", "CakeGuardTask"],  # [lw] 自动炭团守蛋糕
+        ["src.tasks.CityTycoonTask", "CityTycoonTask"],  # [lw] 铺满全城
         # 测试相关
         ["src.tasks.debug.CombatDetectionTestTask", "CombatDetectionTestTask"],
         ["src.tasks.debug.DebugCharTask", "DebugCharTask"],

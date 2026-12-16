@@ -1,0 +1,28 @@
+from ok import TaskDisabledException
+
+from src.lw.city_tycoon import CityTycoonTaskMixin  # [lw]
+from src.tasks.BaseNTETask import BaseNTETask
+from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.ui.icons import task_icon
+
+
+class CityTycoonTask(CityTycoonTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
+    """[lw] 铺满全城活动: 卡牌商店按价格从高到低买卡, 钱不够后点下一关."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.name = "铺满全城"
+        self.description = "卡牌商店里按价格从高到低买卡, 买不起后点下一关; 在卡牌商店界面启动"
+        self.icon = task_icon("activity")
+        self.group_name = "活动"
+        self.group_icon = task_icon("activity")
+
+    def run(self):
+        super().run()
+        try:
+            self.city_tycoon_run()
+        except TaskDisabledException:
+            pass
+        except Exception as e:
+            self.screenshot("city_tycoon_unexpected_exception")
+            self.log_error("CityTycoonTask Error", e)
