@@ -646,7 +646,9 @@ class TestLandShop(unittest.TestCase):
         self.assertEqual(shop.land_bought, 1)
         self.assertEqual(shop.bought, [1])
         self.assertEqual(shop.money, 0)
-        shop = _FakeLandShop(6, {3: 7, 1: 4})
+        # Slots found full in an earlier shop: the land still goes before the card.
+        shop = _FakeLandShop(6, {1: 4})
+        shop._city_strategy_full = True
         shop.city_shop_step()
         self.assertEqual((shop.land_bought, shop.bought, shop.money), (1, [], 3))
 
