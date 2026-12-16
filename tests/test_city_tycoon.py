@@ -40,6 +40,23 @@ class TestParsing(unittest.TestCase):
     def test_text_outside_columns_and_words_are_ignored(self):
         self.assertEqual(parse_offers([[(0.22, "10"), (0.80, "3"), (0.38, "购买")], []]), [])
 
+    def test_money_digits_crop_is_recognised_alone(self):
+        frame = np.zeros((1440, 2560, 3), np.uint8)
+        seen = []
+
+        def recognise(crop):
+            seen.append(crop.shape)
+            return "4", 0.99
+        self.assertEqual(ct.read_money_digits(frame, recognise), 4)
+        self.assertEqual(seen, [(108, 153, 3)])  # the digits right of the coin, not the coin
+
+    def test_money_digits_rejects_unsure_or_non_numbers(self):
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        self.assertIsNone(ct.read_money_digits(frame, lambda crop: ("4", 0.5)))
+        self.assertIsNone(ct.read_money_digits(frame, lambda crop: ("D", 0.99)))
+        self.assertIsNone(ct.read_money_digits(frame, lambda crop: ("", 0.0)))
+        self.assertIsNone(ct.read_money_digits(None, lambda crop: ("4", 0.99)))
+
     def test_choose_most_expensive_affordable(self):
         offers = [Offer(0, 5), Offer(3, 8), Offer(4, 9), Offer(6, 4)]
         self.assertEqual(choose_offer(offers, 16), Offer(4, 9))

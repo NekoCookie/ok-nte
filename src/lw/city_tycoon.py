@@ -17,9 +17,13 @@ from ok import Box
 from src.lw.ocr_click_ext import parse_words, rank_matches
 
 # Ratios measured on 2560x1440; OCR boxes are padded so 1080p/4K land inside.
-# A lone digit in a tight crop is often missed or misread ("8" as "1"); this wider strip
-# read 8 and 16 at 1080p/1440p/4K. It starts below the FPS overlay some players run.
+# Fallback when MONEY_DIGITS_ROI cannot be read: detection over a wider strip. A lone digit
+# in a tight crop is often missed or misread ("8" as "1"). It starts below the FPS overlay.
 MONEY_ROI = (0.0, 0.025, 0.2, 0.12)
+# Just the digits right of the coin. Text detection often finds nothing around a lone digit
+# (4, 6, 8 were missed on real frames), so this crop goes to the recogniser alone.
+MONEY_DIGITS_ROI = (0.055, 0.03, 0.115, 0.105)
+MONEY_DIGITS_MIN_CONFIDENCE = 0.8
 SHOP_TITLE_ROI = (0.10, 0.15, 0.30, 0.23)
 NEXT_LEVEL_ROI = (0.80, 0.87, 0.98, 0.96)
 # Price strips under the two card rows; the card art above them also carries numbers.
@@ -113,6 +117,22 @@ def choose_offer(offers, money: int, skipped=()) -> Offer | None:
     if not affordable:
         return None
     return min(affordable, key=lambda o: (-o.price, o.slot))
+
+
+def read_money_digits(frame, recognise) -> int | None:
+    """Money from the fixed digits crop; recognise(image) -> (text, confidence)."""
+    if frame is None:
+        return None
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = MONEY_DIGITS_ROI
+    crop = frame[round(y1 * height):round(y2 * height), round(x1 * width):round(x2 * width)]
+    if crop.size == 0:
+        return None
+    text, confidence = recognise(crop)
+    text = (text or "").strip()
+    if confidence < MONEY_DIGITS_MIN_CONFIDENCE or not NUMBER_RE.match(text):
+        return None
+    return int(text)
 
 
 def card_slot(x_ratio: float, y_ratio: float) -> int | None:
@@ -217,7 +237,17 @@ class CityTycoonTaskMixin:
     def city_in_shop(self) -> bool:
         return bool(self._city_ocr(SHOP_TITLE_ROI, SHOP_TITLE_RE))
 
+    def _city_recognise(self, image):
+        text, confidence = self.executor.ocr_lib("default").ocr(image, det=False)[0][0]
+        return text, float(confidence)
+
     def _city_money_once(self) -> int | None:
+        try:
+            money = read_money_digits(self.frame, self._city_recognise)
+        except Exception:  # Another OCR lib without recognition-only mode: detect instead.
+            money = None
+        if money is not None:
+            return money
         numbers = [b for b in self._city_ocr(MONEY_ROI) if NUMBER_RE.match(b.name.strip())]
         if not numbers:
             return None
