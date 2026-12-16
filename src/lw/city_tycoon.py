@@ -1,4 +1,4 @@
-"""[lw] 铺满全城活动: 按界面分步处理, 目前支持卡牌商店买卡后点下一关."""
+"""[lw] 铺满全城活动: 按界面分步处理; 卡牌商店买卡后点下一关, 选关界面点选择."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import re
 from dataclasses import dataclass
 
 # Ratios measured on 2560x1440; OCR boxes are padded so 1080p/4K land inside.
-MONEY_ROI = (0.05, 0.03, 0.13, 0.10)
+# A lone digit in a tight crop is often missed or misread ("8" as "1"); this wider strip
+# read 8 and 16 at 1080p/1440p/4K. It starts below the FPS overlay some players run.
+MONEY_ROI = (0.0, 0.025, 0.2, 0.12)
 SHOP_TITLE_ROI = (0.10, 0.15, 0.30, 0.23)
 NEXT_LEVEL_ROI = (0.80, 0.87, 0.98, 0.96)
 # Price strips under the two card rows; the card art above them also carries numbers.
@@ -20,7 +22,11 @@ PRICE_COLUMN_TOLERANCE = 0.045
 # "购买" pops up between the card icon and its price.
 BUY_BUTTON_Y = ((0.40, 0.50), (0.67, 0.77))
 
+# Level choice (小关/大关/底关): 选择/跳过 sit under whichever level is current.
+LEVEL_BUTTON_ROI = (0.10, 0.75, 0.97, 0.85)
+
 SHOP_TITLE_RE = re.compile(r"卡牌商店")
+LEVEL_SELECT_RE = re.compile(r"^选择$")
 NEXT_LEVEL_RE = re.compile(r"下一关")
 BUY_RE = re.compile(r"购买")
 NUMBER_RE = re.compile(r"^\d{1,3}$")
@@ -208,6 +214,24 @@ class CityTycoonTaskMixin:
         self.log_info("铺满全城: 点下一关后仍在卡牌商店")
         return False
 
+    # ---------- level choice ----------
+
+    def city_level_buttons(self):
+        return self._city_ocr(LEVEL_BUTTON_ROI, LEVEL_SELECT_RE)
+
+    def city_level_step(self, buttons) -> bool:
+        """Press 选择 under the current level and wait for the screen to change."""
+        self.operate_click(buttons[0], action_name="city_level_select")
+        timer = self.clock.timer(timeout=self.NEXT_LEVEL_TIMEOUT)
+        while not timer.expired():
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
+            if not self.city_level_buttons():
+                self.log_info("铺满全城: 已选择关卡")
+                return True
+        self.log_info("铺满全城: 点选择后仍在选关界面")
+        return False
+
     # ---------- main loop ----------
 
     def city_tycoon_run(self):
@@ -218,6 +242,12 @@ class CityTycoonTaskMixin:
             if self.city_in_shop():
                 self.info_set("状态", "卡牌商店")
                 self.city_shop_step()
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            buttons = self.city_level_buttons()
+            if buttons:
+                self.info_set("状态", "选择关卡")
+                self.city_level_step(buttons)
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
                 continue
             self.info_set("状态", "等待已支持的界面")

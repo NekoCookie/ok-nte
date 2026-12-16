@@ -138,3 +138,30 @@ class TestShopStep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _FakeLevel(_FakeShop):
+    def __init__(self):
+        super().__init__(8, {})
+        self.in_shop = False
+        self.level_shown = True
+        self.clicked = []
+
+    def ocr(self, box, match=None):
+        if box == ct.LEVEL_BUTTON_ROI:
+            return [Box(310, 1110, 280, 80, name="选择")] if self.level_shown else []
+        return super().ocr(box, match)
+
+    def operate_click(self, x, y=-1, action_name=None, **_kwargs):
+        self.clicked.append(action_name)
+        if action_name == "city_level_select":
+            self.level_shown = False
+
+
+class TestLevelStep(unittest.TestCase):
+    def test_select_pressed_until_screen_changes(self):
+        task = _FakeLevel()
+        self.assertTrue(task.city_level_step(task.city_level_buttons()))
+        self.assertEqual(task.clicked, ["city_level_select"])
+        self.assertIsNotNone(ct.LEVEL_SELECT_RE.match("选择"))
+        self.assertIsNone(ct.LEVEL_SELECT_RE.match("选择关卡"))
