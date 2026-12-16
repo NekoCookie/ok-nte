@@ -1,7 +1,3 @@
 # Claude repository instructions
 
-All shared repository instructions are maintained in [AGENTS.md](AGENTS.md). Read and follow that file in full before making changes. This indirection keeps Codex and Claude conventions synchronized during upstream merges.
-
-There are no Claude-specific exceptions to the shared RU/LW architecture, safety boundaries, testing requirements, or commit rules.
-
-Project preference: do not synchronize gettext catalogs for each individual feature. Update and compile translations only when the user explicitly requests a release, localization, or consolidated translation pass.
+仓库约定统一写在 [AGENTS.md](AGENTS.md), Codex 与 Claude 共用, 先完整阅读并遵守; 没有 Claude 专属的例外。LW 规则在该文件末尾的"LW 定制层"一节, 合并上游见 [docs/lw/upstream-sync.md](docs/lw/upstream-sync.md)。
