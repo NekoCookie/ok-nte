@@ -44,7 +44,7 @@ CARD_AREA_ROW_SPLIT = 0.52  # y ratio between the two card rows
 SLOT_FULL_ROI = (0.25, 0.45, 0.75, 0.55)
 
 # Land expansion (地块扩张): the shop's right panel sells tiles; its top-left one is plain land.
-LAND_TILE_CENTER = (0.807, 0.542)
+LAND_TILE_PRICE = (0.807, 0.620)  # the 3-coin pill opens the dialog; the tile icon does not
 LAND_PRICE_DIGITS_ROI = (0.805, 0.600, 0.832, 0.642)  # recognition only, like the money
 LAND_SLOT = 8  # after the 8 card slots, so a building at the same price goes first
 # The tile dialog: an isometric grid, one step is (110, 60) px at 2560 wide. A yellow-outlined
@@ -332,7 +332,8 @@ class CityTycoonTaskMixin:
     LEAVE_BOARD_TIMEOUT = 5.0
     PICK_VERIFY_TIMEOUT = 1.5
     PICK_CONFIRM_ATTEMPTS = 3
-    LAND_DIALOG_TIMEOUT = 2.0
+    LAND_DIALOG_TIMEOUT = 3.0
+    LAND_OPEN_ATTEMPTS = 3
     LAND_MOVE_TIMEOUT = 1.5
     LAND_CELL_ATTEMPTS = 3
     LAND_CLOSE_TIMEOUT = 3.0
@@ -512,10 +513,15 @@ class CityTycoonTaskMixin:
                 break
             confirmed = False
             if offer.slot == LAND_SLOT:
-                skipped.add(LAND_SLOT)  # One tile a visit, bought or not.
+                skipped.add(LAND_SLOT)  # One tile a visit.
                 if self.city_buy_land(money):
                     self.info_incr("已买地块")
-                continue
+                    continue
+                # The money is meant for the land: keep it and let the user look.
+                self.log_info("铺满全城: 地块没买成, 停止任务, 不再买别的卡", notify=True)
+                self.screenshot("city_tycoon_land_failed")
+                self._city_stop = True
+                return bought > 0
             result = self.city_buy(offer, money)
             if result == "bought":
                 bought += 1
@@ -534,17 +540,21 @@ class CityTycoonTaskMixin:
     def city_land_dialog(self) -> bool:
         return bool(self._city_ocr(LAND_HINT_ROI, LAND_HINT_RE))
 
+    def city_open_land(self) -> bool:
+        for attempt in range(1, self.LAND_OPEN_ATTEMPTS + 1):
+            self.operate_click(*LAND_TILE_PRICE, action_name="city_land_tile")
+            timer = self.clock.timer(timeout=self.LAND_DIALOG_TIMEOUT)
+            while not timer.expired():
+                self.sleep(self.POLL_INTERVAL)
+                self.next_frame()
+                if self.city_land_dialog():
+                    return True
+            self.log_info(f"铺满全城: 第{attempt}次点地块价格后未出现地块扩张界面")
+        return False
+
     def city_buy_land(self, money: int) -> bool:
         """Open the plain land tile from the shop and place it next to the land."""
-        self.operate_click(*LAND_TILE_CENTER, action_name="city_land_tile")
-        timer = self.clock.timer(timeout=self.LAND_DIALOG_TIMEOUT)
-        while not timer.expired():
-            self.sleep(self.POLL_INTERVAL)
-            self.next_frame()
-            if self.city_land_dialog():
-                break
-        else:
-            self.log_info("铺满全城: 点地块后未出现地块扩张界面, 跳过")
+        if not self.city_open_land():
             return False
         if not self.city_land_place():
             return False
@@ -842,6 +852,7 @@ class CityTycoonTaskMixin:
     def city_tycoon_run(self):
         self.info_set("已买卡牌", 0)
         self._city_strategy_full = False
+        self._city_stop = False
         unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
         idle = None
         while True:
@@ -851,6 +862,8 @@ class CityTycoonTaskMixin:
             if self.city_in_shop():
                 self.info_set("状态", "卡牌商店")
                 self.city_shop_step()
+                if self._city_stop:
+                    return
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
                 continue
             if self.city_land_dialog():

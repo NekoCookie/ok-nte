@@ -587,6 +587,7 @@ class _FakeLandShop(_FakeShop):
         self.dialog = False
         self.preview = (0, 1)
         self.land_bought = 0
+        self.opens = True
         self.frame = None
 
     def city_land_price(self):
@@ -606,7 +607,7 @@ class _FakeLandShop(_FakeShop):
 
     def operate_click(self, x, y=-1, action_name=None, **_kwargs):
         if action_name == "city_land_tile":
-            self.dialog = True
+            self.dialog = self.opens
         elif action_name == "city_land_cell" and self.moves:
             self.preview = self._drawing_cell(x * W, y * H)
         elif action_name == "city_land_confirm":
@@ -652,6 +653,14 @@ class TestLandShop(unittest.TestCase):
         shop.city_shop_step()
         self.assertEqual((shop.land_bought, shop.bought, shop.money), (1, [], 3))
 
+    def test_land_that_does_not_open_stops_buying(self):
+        shop = _FakeLandShop(11, {3: 7, 0: 3, 1: 3})
+        shop.opens = False
+        shop.city_shop_step()
+        self.assertEqual((shop.land_bought, shop.bought, shop.money), (0, [], 11))
+        self.assertEqual(shop.next_clicks, 0)
+        self.assertTrue(shop._city_stop)
+
     def test_no_land_before_strategy_full(self):
         shop = _FakeLandShop(20, {1: 5})
         shop.slots_full = False
@@ -663,3 +672,4 @@ class TestLandShop(unittest.TestCase):
         shop.city_shop_step()
         self.assertEqual(shop.land_bought, 0)
         self.assertFalse(shop.dialog)
+        self.assertTrue(shop._city_stop)
