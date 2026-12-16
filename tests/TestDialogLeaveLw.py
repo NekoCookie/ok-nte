@@ -170,5 +170,31 @@ class TestWishReclick(unittest.TestCase):
         self.assertEqual(task.operate_click.call_count, 2)
 
 
+
+class _LeaveTask(FountainTaskExtMixin):
+    def __init__(self):
+        self.executor = SimpleNamespace(current_task=self)
+        self.click_nearest_map_teleport = mock.Mock()
+        self.log_info = mock.Mock()
+
+
+class TestLeaveFountain(unittest.TestCase):
+    def test_standalone_run_teleports_away(self):
+        task = _LeaveTask()
+
+        task.lw_leave_fountain()
+
+        task.click_nearest_map_teleport.assert_called_once()
+
+    def test_daily_routine_skips_teleport(self):
+        # 12-17: the next daily item opens its own panel and teleports, the booth trip cost 10-14s.
+        task = _LeaveTask()
+        task.executor.current_task = SimpleNamespace(_active_routine_task=task)
+
+        task.lw_leave_fountain()
+
+        task.click_nearest_map_teleport.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

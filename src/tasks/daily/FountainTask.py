@@ -261,7 +261,7 @@ class FountainTask(FountainTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
             return False
         signed_count, _ = self.read_fountain_sign_count()
         if signed_count == 0:
-            self.click_nearest_map_teleport()
+            self.lw_leave_fountain()  # [lw] 原为 click_nearest_map_teleport: 日常中不传送
             self.log_info("喷泉签到完成")
             return True
 

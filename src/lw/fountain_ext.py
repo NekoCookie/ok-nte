@@ -5,7 +5,9 @@
   等第一项变粉色高亮才点, 12-14 02:00 第一项 30 秒没变粉, 任务失败。
 - 许愿成功会播动画然后回大世界; 点击没被游戏接收时选项菜单一直停着,
   原流程只会等跳过按钮, 20 秒后失败并把游戏留在对话里。
-接线: FountainTask.fountain_sign_in 两行。
+- 签到完 RU 会开地图传送到最近的电话亭离开喷泉。日常里下一项(异象家具等)都自己开面板传送,
+  这一下白花 10~14 秒(12-17 实测), 日常里跳过; 单独运行喷泉签到时照旧传送。
+接线: FountainTask.fountain_sign_in 三行。
 """
 
 from __future__ import annotations
@@ -28,6 +30,14 @@ LW_SIGN_OPTION_RE = {
 
 
 class FountainTaskExtMixin:
+    def lw_leave_fountain(self):
+        """签到完离开喷泉: 由日常调用时不传送, 后面的项各自传送。"""
+        routine = getattr(self.executor, "current_task", None)
+        if routine is not self and getattr(routine, "_active_routine_task", None) is self:
+            self.log_info("日常中签到完不传送电话亭, 下一项会自己传送")
+            return
+        self.click_nearest_map_teleport()
+
     def lw_find_sign_option(self, sign_mode):
         """返回要点的选项框: 先按 RU 的选项模板认, 认不到再按文字认。"""
         label = Labels.fountain_coin if sign_mode == self.SIGN_MODE_COIN else Labels.fountain_sign
