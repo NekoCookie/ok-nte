@@ -84,7 +84,8 @@ class CityTycoonTaskMixin:
     PURCHASE_TIMEOUT = 3.0
     NEXT_LEVEL_TIMEOUT = 5.0
     NEXT_LEVEL_ATTEMPTS = 3
-    MONEY_READ_ATTEMPTS = 3
+    MONEY_READ_ATTEMPTS = 5
+    CONFIRM_DELAY = 1.0
     POLL_INTERVAL = 0.3
     UNKNOWN_SCENE_TIMEOUT = 60.0
 
@@ -96,14 +97,23 @@ class CityTycoonTaskMixin:
     def city_in_shop(self) -> bool:
         return bool(self._city_ocr(SHOP_TITLE_ROI, SHOP_TITLE_RE))
 
+    def _city_money_once(self) -> int | None:
+        numbers = [b for b in self._city_ocr(MONEY_ROI) if NUMBER_RE.match(b.name.strip())]
+        if not numbers:
+            return None
+        # The coin icon can read as an extra "0" to the left of the amount.
+        return int(max(numbers, key=lambda b: b.x).name.strip())
+
     def city_read_money(self) -> int | None:
+        """Money that reads the same on two frames: it counts up/down after a purchase."""
+        last = self._city_money_once()
         for _ in range(self.MONEY_READ_ATTEMPTS):
-            numbers = [b for b in self._city_ocr(MONEY_ROI) if NUMBER_RE.match(b.name.strip())]
-            if numbers:
-                # The coin icon can read as an extra "0" to the left of the amount.
-                return int(max(numbers, key=lambda b: b.x).name.strip())
             self.sleep(self.POLL_INTERVAL)
             self.next_frame()
+            value = self._city_money_once()
+            if value is not None and value == last:
+                return value
+            last = value
         return None
 
     def city_read_offers(self) -> list[Offer]:
@@ -148,6 +158,7 @@ class CityTycoonTaskMixin:
         """Buy the most expensive affordable card until none fits, then press 下一关."""
         skipped: set[int] = set()
         bought = 0
+        confirmed = False
         while True:
             self.next_frame()
             if not self.city_in_shop():
@@ -160,11 +171,18 @@ class CityTycoonTaskMixin:
             offer = choose_offer(offers, money, skipped)
             self.info_set("金币", money)
             if offer is None:
+                if not confirmed:
+                    # Leaving is irreversible: look again once before giving up the money.
+                    confirmed = True
+                    self.sleep(self.CONFIRM_DELAY)
+                    continue
                 self.log_info(
                     f"铺满全城: 金币{money}, 在售"
                     f"{[(o.slot + 1, o.price) for o in offers]}, 没有买得起的"
                 )
+                self.screenshot("city_tycoon_shop_done")
                 break
+            confirmed = False
             if self.city_buy(offer, money):
                 bought += 1
                 self.info_incr("已买卡牌")

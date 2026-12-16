@@ -40,8 +40,10 @@ class TestParsing(unittest.TestCase):
 class _FakeShop(CityTycoonTaskMixin):
     """Shop state: money and slot prices; clicking a card then 购买 pays for it."""
 
-    def __init__(self, money, prices, broken=()):
+    def __init__(self, money, prices, broken=(), glitches=()):
         self.money = money
+        # Money texts shown before the real amount, as while the counter animates.
+        self.glitches = list(glitches)
         self.prices = dict(prices)
         self.broken = set(broken)
         self.in_shop = True
@@ -50,7 +52,7 @@ class _FakeShop(CityTycoonTaskMixin):
         self.next_clicks = 0
         self.screen_width = W
         self.info = {}
-        self.sleep = self.next_frame = self.log_info = MagicMock()
+        self.sleep = self.next_frame = self.log_info = self.screenshot = MagicMock()
         self.clock = MagicMock()
         self.clock.timer.side_effect = lambda timeout: _Ticks(3)
 
@@ -67,7 +69,8 @@ class _FakeShop(CityTycoonTaskMixin):
         if box == ct.SHOP_TITLE_ROI:
             return [Box(0, 0, 1, 1, name="卡牌商店")] if self.in_shop else []
         if box == ct.MONEY_ROI:
-            return [Box(180, 70, 40, 40, name=str(self.money))]
+            text = self.glitches.pop(0) if self.glitches else str(self.money)
+            return [Box(180, 70, 40, 40, name=text)]
         if box == ct.NEXT_LEVEL_ROI:
             return [Box(2230, 1290, 100, 50, name="下一关")]
         if box in ct.PRICE_ROW_ROIS:
@@ -118,6 +121,12 @@ class TestShopStep(unittest.TestCase):
         shop = _FakeShop(10, {4: 9, 2: 4}, broken={4})
         self.assertTrue(shop.city_shop_step())
         self.assertEqual(shop.bought, [2])
+        self.assertEqual(shop.next_clicks, 1)
+
+    def test_money_misread_on_one_frame_is_not_trusted(self):
+        shop = _FakeShop(8, {0: 5, 2: 4}, glitches=["1", "1"])
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.bought, [0])
         self.assertEqual(shop.next_clicks, 1)
 
     def test_no_money_goes_straight_to_next_level(self):
