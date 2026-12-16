@@ -3,6 +3,9 @@
 import unittest
 from unittest.mock import MagicMock
 
+import cv2
+import numpy as np
+
 from ok import Box
 
 from src.lw import city_tycoon as ct
@@ -165,3 +168,61 @@ class TestLevelStep(unittest.TestCase):
         self.assertEqual(task.clicked, ["city_level_select"])
         self.assertIsNotNone(ct.LEVEL_SELECT_RE.match("选择"))
         self.assertIsNone(ct.LEVEL_SELECT_RE.match("选择关卡"))
+
+
+class TestPlayButton(unittest.TestCase):
+    def frame_with(self, template):
+        frame = np.full((1440, 2560, 3), 120, np.uint8)
+        h, w = template.shape[:2]
+        frame[915:915 + h, 2040:2040 + w] = template
+        return frame
+
+    def find(self, frame):
+        x1, y1, x2, y2 = ct.PLAY_SEARCH_ROI
+        return ct.find_play_button(frame, (int(x1 * 2560), int(y1 * 1440), int(x2 * 2560), int(y2 * 1440)))[0]
+
+    def test_pink_button_found_where_it_is(self):
+        template = cv2.imread(ct.PLAY_TEMPLATE)
+        box = self.find(self.frame_with(template))
+        self.assertIsNotNone(box)
+        self.assertEqual((box.x, box.y), (2040, 915))
+
+    def test_greyed_button_is_not_clickable(self):
+        grey = cv2.cvtColor(cv2.cvtColor(cv2.imread(ct.PLAY_TEMPLATE), cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        self.assertIsNone(self.find(self.frame_with(grey)))
+
+
+class _FakeBoard(_FakeShop):
+    def __init__(self, hand, played):
+        super().__init__(8, {})
+        self.in_shop = False
+        self.hand = hand
+        self.played = played  # hand size after 一键出牌
+        self.clicked = []
+
+    def ocr(self, box, match=None):
+        if box == ct.HAND_ROI:
+            return [Box(900 + 230 * i, 1340, 100, 30, name="便利快餐") for i in range(self.hand)]
+        if box == ct.SETTLE_ROI:
+            return [Box(2440, 1100, 30, 30, name="3"), Box(2260, 1140, 100, 60, name="结算")]
+        return super().ocr(box, match)
+
+    def operate_click(self, x, y=-1, action_name=None, **_kwargs):
+        self.clicked.append(action_name)
+        if action_name == "city_play_all":
+            self.hand = self.played
+
+
+class TestBoardStep(unittest.TestCase):
+    BUTTON = Box(2040, 915, 445, 87, name="一键出牌")
+
+    def test_settles_once_the_hand_shrinks(self):
+        board = _FakeBoard(hand=5, played=2)
+        self.assertTrue(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.clicked, ["city_play_all", "city_settle"])
+        self.assertEqual(board.info["结算次数"], 1)
+
+    def test_no_settle_when_nothing_was_played(self):
+        board = _FakeBoard(hand=5, played=5)
+        self.assertFalse(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.clicked, ["city_play_all"])

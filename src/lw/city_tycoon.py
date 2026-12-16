@@ -1,9 +1,18 @@
-"""[lw] 铺满全城活动: 按界面分步处理; 卡牌商店买卡后点下一关, 选关界面点选择."""
+"""[lw] 铺满全城活动: 按界面分步处理.
+
+卡牌商店买卡后点下一关; 选关界面点选择; 出牌界面一键出牌, 手牌变少后点结算.
+"""
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
+from functools import cache
+
+import cv2
+import numpy as np
+from ok import Box
 
 # Ratios measured on 2560x1440; OCR boxes are padded so 1080p/4K land inside.
 # A lone digit in a tight crop is often missed or misread ("8" as "1"); this wider strip
@@ -25,7 +34,23 @@ BUY_BUTTON_Y = ((0.40, 0.50), (0.67, 0.77))
 # Level choice (小关/大关/底关): 选择/跳过 sit under whichever level is current.
 LEVEL_BUTTON_ROI = (0.10, 0.75, 0.97, 0.85)
 
+# Board: 一键出牌 is only clickable while its ALL icon is pink; it greys out once played.
+# Text OCR cannot tell the two states apart, so match the icon+button in colour.
+PLAY_TEMPLATE = os.path.join("assets", "lw_city_tycoon", "play_all.png")
+PLAY_TEMPLATE_WIDTH = 2560  # screenshot width the template was cut from
+PLAY_SEARCH_ROI = (0.77, 0.61, 0.99, 0.72)
+# 2026-12-16 shots: clickable 1.00, greyed 0.78 (TM_CCOEFF_NORMED).
+PLAY_MATCH_THRESHOLD = 0.9
+# Share of saturated pixels on the ALL icon (left 88 of 445 template px): pink 0.62, grey 0.0.
+PLAY_ICON_WIDTH = 88 / 445
+PLAY_ICON_MIN_COLOURFUL = 0.3
+PLAY_ICON_SATURATION = 80
+HAND_ROI = (0.31, 0.905, 0.81, 0.985)  # card names along the bottom of the hand
+SETTLE_ROI = (0.84, 0.76, 0.97, 0.86)
+
 SHOP_TITLE_RE = re.compile(r"卡牌商店")
+SETTLE_RE = re.compile(r"^结算$")
+CARD_NAME_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 LEVEL_SELECT_RE = re.compile(r"^选择$")
 NEXT_LEVEL_RE = re.compile(r"下一关")
 BUY_RE = re.compile(r"购买")
@@ -83,6 +108,33 @@ def buy_button_roi(slot: int) -> tuple[float, float, float, float]:
     return x - CARD_HALF_WIDTH, top, x + CARD_HALF_WIDTH, bottom
 
 
+@cache
+def _play_template() -> np.ndarray | None:
+    return cv2.imread(PLAY_TEMPLATE, cv2.IMREAD_COLOR)
+
+
+def find_play_button(frame, roi) -> tuple[Box | None, float, float]:
+    """Clickable 一键出牌 inside roi=(x1, y1, x2, y2) pixels: (box, match, icon colour share)."""
+    template = _play_template()
+    if frame is None or template is None:
+        return None, 0.0, 0.0
+    scale = frame.shape[1] / PLAY_TEMPLATE_WIDTH
+    if abs(scale - 1) > 1e-3:
+        template = cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    x1, y1, x2, y2 = roi
+    region = frame[y1:y2, x1:x2, :3]
+    th, tw = template.shape[:2]
+    if region.shape[0] < th or region.shape[1] < tw:
+        return None, 0.0, 0.0
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED))
+    icon = region[y:y + th, x:x + max(1, round(tw * PLAY_ICON_WIDTH))]
+    saturation = cv2.cvtColor(icon, cv2.COLOR_BGR2HSV)[..., 1]
+    colourful = float((saturation > PLAY_ICON_SATURATION).mean())
+    if score < PLAY_MATCH_THRESHOLD or colourful < PLAY_ICON_MIN_COLOURFUL:
+        return None, float(score), colourful
+    return Box(x1 + x, y1 + y, tw, th, confidence=float(score), name="一键出牌"), float(score), colourful
+
+
 class CityTycoonTaskMixin:
     """[lw] 主循环按 OCR 识别当前界面, 每种界面一个处理步骤."""
 
@@ -94,6 +146,8 @@ class CityTycoonTaskMixin:
     CONFIRM_DELAY = 1.0
     POLL_INTERVAL = 0.3
     UNKNOWN_SCENE_TIMEOUT = 60.0
+    PLAY_TIMEOUT = 5.0
+    SETTLE_TIMEOUT = 5.0
 
     # ---------- vision ----------
 
@@ -232,6 +286,49 @@ class CityTycoonTaskMixin:
         self.log_info("铺满全城: 点选择后仍在选关界面")
         return False
 
+    # ---------- board ----------
+
+    def city_play_button(self) -> Box | None:
+        roi = self.box_of_screen(*PLAY_SEARCH_ROI)
+        box, _, _ = find_play_button(
+            self.frame, (roi.x, roi.y, roi.x + roi.width, roi.y + roi.height)
+        )
+        return box
+
+    def city_hand_count(self) -> int:
+        return sum(1 for b in self._city_ocr(HAND_ROI) if CARD_NAME_RE.search(b.name))
+
+    def city_board_step(self, button: Box) -> bool:
+        """一键出牌, wait until the hand shrinks (not every card may be playable), then 结算."""
+        before = self.city_hand_count()
+        # The pill part of the template, right of the ALL icon.
+        target = Box(
+            button.x + round(button.width * PLAY_ICON_WIDTH), button.y,
+            button.width - round(button.width * PLAY_ICON_WIDTH), button.height, name="一键出牌",
+        )
+        self.operate_click(target, action_name="city_play_all")
+        timer = self.clock.timer(timeout=self.PLAY_TIMEOUT)
+        after = before
+        while after >= before and not timer.expired():
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
+            after = self.city_hand_count()
+        if after >= before:
+            self.log_info(f"铺满全城: 一键出牌后手牌未减少({before}张)")
+            return False
+        self.log_info(f"铺满全城: 一键出牌, 手牌{before}->{after}, 结算")
+        timer = self.clock.timer(timeout=self.SETTLE_TIMEOUT)
+        while not timer.expired():
+            buttons = self._city_ocr(SETTLE_ROI, SETTLE_RE)
+            if buttons:
+                self.operate_click(buttons[0], action_name="city_settle")
+                self.info_incr("结算次数")
+                return True
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
+        self.log_info("铺满全城: 未找到结算按钮")
+        return False
+
     # ---------- main loop ----------
 
     def city_tycoon_run(self):
@@ -242,6 +339,12 @@ class CityTycoonTaskMixin:
             if self.city_in_shop():
                 self.info_set("状态", "卡牌商店")
                 self.city_shop_step()
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            play = self.city_play_button()
+            if play is not None:
+                self.info_set("状态", "出牌")
+                self.city_board_step(play)
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
                 continue
             buttons = self.city_level_buttons()

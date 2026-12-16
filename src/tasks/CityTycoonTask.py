@@ -12,7 +12,7 @@ class CityTycoonTask(CityTycoonTaskMixin, NTEOneTimeTask, BaseNTETask):  # [lw]
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "铺满全城"
-        self.description = "卡牌商店里按价格从高到低买卡, 买不起后点下一关; 选关界面点选择; 在活动界面启动"
+        self.description = "卡牌商店里按价格从高到低买卡, 买不起后点下一关; 选关界面点选择; 出牌界面一键出牌, 手牌变少后结算; 在活动界面启动"
         self.icon = task_icon("activity")
         self.group_name = "活动"
         self.group_icon = task_icon("activity")
