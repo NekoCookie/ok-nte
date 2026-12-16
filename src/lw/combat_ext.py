@@ -615,6 +615,10 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                 ocr_cds["skill"] = cd
             elif text.x > self.width_of_screen(0.925):
                 ocr_cds["ultimate"] = cd
+        # 临时诊断 (2026-12-17): 对照 RU 按框识别冷却, 测完连同 src/lw/cd_ocr_compare.py 删除
+        from src.lw import cd_ocr_compare
+
+        cd_ocr_compare.compare(self, index, ocr_cds, cd_regex, convert_cd)
         # 关键: 不要把"OCR 没读到数字"当成 CD=0。读不到时用图标高亮区分:
         #   图标亮 = 已就绪 -> 锚 0; 图标暗 = 仍在冷却但数字没识别(坏帧) -> 保留上次可信锚点。
         for box, ocr_cd in ocr_cds.items():
