@@ -55,6 +55,9 @@ LAND_CLOSE = (0.941, 0.192)
 LAND_AREA = (0.10, 0.25, 0.90, 0.76)  # where tiles are drawn (above the hint bar)
 LAND_STEP = (110, 60)
 LAND_BRIGHT = 100  # tile tops are 190+; empty cells and grid lines stay below 40
+# configs/lw_city_tycoon_state.json: whether the strategy slots were last found full.
+STATE_NAME = "lw_city_tycoon_state"
+STATE_STRATEGY_FULL = "strategy_full"
 LAND_HINT_RE = re.compile(r"选择地块位置")
 CONFIRM_RE = re.compile(r"^确认$")
 
@@ -406,6 +409,22 @@ class CityTycoonTaskMixin:
     def city_slot_full_shown(self) -> bool:
         return bool(self._city_ocr(SLOT_FULL_ROI, SLOT_FULL_RE))
 
+    def _city_state(self):
+        from ok.util.config import Config
+
+        state = getattr(self, "_city_state_store", None)
+        if state is None:
+            state = self._city_state_store = Config(STATE_NAME, {STATE_STRATEGY_FULL: False})
+        return state
+
+    def city_strategy_full(self) -> bool:
+        return bool(self._city_state().get(STATE_STRATEGY_FULL, False))
+
+    def city_set_strategy_full(self, full: bool):
+        if self.city_strategy_full() != full:
+            self.log_info(f"铺满全城: 记录策略槽位{'已满' if full else '未满'}")
+            self._city_state()[STATE_STRATEGY_FULL] = full  # Config saves on top-level set.
+
     def city_land_price(self) -> int | None:
         try:
             return read_digits(self.frame, LAND_PRICE_DIGITS_ROI, self._city_recognise)
@@ -487,7 +506,7 @@ class CityTycoonTaskMixin:
                 break
             offers = self.city_read_offers()
             offer = None
-            if getattr(self, "_city_strategy_full", False) and LAND_SLOT not in skipped:
+            if self.city_strategy_full() and LAND_SLOT not in skipped:
                 # The land tile goes before every card, whatever their prices.
                 land_price = self.city_land_price()
                 if land_price and land_price <= money:
@@ -526,10 +545,13 @@ class CityTycoonTaskMixin:
             if result == "bought":
                 bought += 1
                 self.info_incr("已买卡牌")
+                if kinds.get(offer.slot) == STRATEGY:
+                    self.city_set_strategy_full(False)  # A slot was free after all.
             elif result == "full" or kinds.get(offer.slot) == STRATEGY:
                 # No money drop on a strategy card means the same thing as the toast.
-                # Kept for the whole run: from then on one land tile is bought per shop visit.
-                self._city_strategy_full = True
+                # Saved across restarts: from then on one land tile is bought per shop visit,
+                # even in a shop whose strategy cards are too dear to try.
+                self.city_set_strategy_full(True)
                 skipped |= {s for s, kind in kinds.items() if kind == STRATEGY}
             else:
                 skipped.add(offer.slot)
@@ -851,7 +873,6 @@ class CityTycoonTaskMixin:
 
     def city_tycoon_run(self):
         self.info_set("已买卡牌", 0)
-        self._city_strategy_full = False
         self._city_stop = False
         unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
         idle = None

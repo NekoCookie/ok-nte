@@ -87,6 +87,8 @@ class _FakeShop(CityTycoonTaskMixin):
         self.bought = []
         self.next_clicks = 0
         self.screen_width, self.screen_height = W, H
+        self.state = {}
+        self._city_state = lambda: self.state
         self.info = {}
         self.sleep = self.next_frame = self.log_info = self.screenshot = MagicMock()
         self.clock = MagicMock()
@@ -649,7 +651,7 @@ class TestLandShop(unittest.TestCase):
         self.assertEqual(shop.money, 0)
         # Slots found full in an earlier shop: the land still goes before the card.
         shop = _FakeLandShop(6, {1: 4})
-        shop._city_strategy_full = True
+        shop.state["strategy_full"] = True
         shop.city_shop_step()
         self.assertEqual((shop.land_bought, shop.bought, shop.money), (1, [], 3))
 
@@ -660,6 +662,23 @@ class TestLandShop(unittest.TestCase):
         self.assertEqual((shop.land_bought, shop.bought, shop.money), (0, [], 11))
         self.assertEqual(shop.next_clicks, 0)
         self.assertTrue(shop._city_stop)
+
+    def test_full_slots_remembered_by_a_later_shop(self):
+        # Seen in game: after a restart with 5 coins the 7-coin strategy card could not be tried,
+        # so the slots were not known full and a pack was bought instead of the land.
+        first = _FakeLandShop(20, {3: 7})
+        first.city_shop_step()
+        later = _FakeLandShop(5, {3: 7, 6: 4})
+        later.state = first.state
+        later.city_shop_step()
+        self.assertEqual((later.land_bought, later.bought, later.money), (1, [], 2))
+
+    def test_strategy_bought_clears_full(self):
+        shop = _FakeShop(10, {3: 7})
+        shop.state["strategy_full"] = True
+        shop.city_shop_step()
+        self.assertEqual(shop.bought, [3])
+        self.assertFalse(shop.state["strategy_full"])
 
     def test_no_land_before_strategy_full(self):
         shop = _FakeLandShop(20, {1: 5})
