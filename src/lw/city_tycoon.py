@@ -14,6 +14,8 @@ import cv2
 import numpy as np
 from ok import Box
 
+from src.lw.ocr_click_ext import parse_words, rank_matches
+
 # Ratios measured on 2560x1440; OCR boxes are padded so 1080p/4K land inside.
 # A lone digit in a tight crop is often missed or misread ("8" as "1"); this wider strip
 # read 8 and 16 at 1080p/1440p/4K. It starts below the FPS overlay some players run.
@@ -138,6 +140,10 @@ def find_play_button(frame, roi) -> tuple[Box | None, float, float]:
 class CityTycoonTaskMixin:
     """[lw] 主循环按 OCR 识别当前界面, 每种界面一个处理步骤."""
 
+    CONF_EXTRA_WORDS = "其他界面点击文字"
+    EXTRA_OCR_THRESHOLD = 0.8
+    EXTRA_CLICK_INTERVAL = 1.5
+
     BUY_BUTTON_TIMEOUT = 2.0
     PURCHASE_TIMEOUT = 3.0
     NEXT_LEVEL_TIMEOUT = 5.0
@@ -148,6 +154,13 @@ class CityTycoonTaskMixin:
     UNKNOWN_SCENE_TIMEOUT = 60.0
     PLAY_TIMEOUT = 5.0
     SETTLE_TIMEOUT = 5.0
+
+    def configure_city_tycoon(self):
+        self.default_config.update({self.CONF_EXTRA_WORDS: ""})
+        self.config_description.update({
+            self.CONF_EXTRA_WORDS: "不在已支持的界面(商店/选关/出牌)时全屏OCR, 按文字从左到右优先点击, "
+                                   "支持/、逗号和换行, 如 确认/继续/点击空白处; 每项至少2个字",
+        })
 
     # ---------- vision ----------
 
@@ -329,6 +342,26 @@ class CityTycoonTaskMixin:
         self.log_info("铺满全城: 未找到结算按钮")
         return False
 
+    # ---------- other screens ----------
+
+    def city_click_extra_text(self) -> bool:
+        """Scenes without a dedicated step: click the first configured word OCR finds."""
+        words = parse_words(self.config.get(self.CONF_EXTRA_WORDS, ""))
+        if not words:
+            return False
+        ranked = rank_matches(self.ocr(threshold=self.EXTRA_OCR_THRESHOLD) or [], words)
+        if not ranked:
+            return False
+        word, box = ranked[0]
+        clicked = self.operate_click(
+            box, action_name="city_extra_text", interval=self.EXTRA_CLICK_INTERVAL
+        )
+        if clicked is False:
+            return False
+        self.info_set("状态", f"点击文字: {word}")
+        self.log_info(f"铺满全城: 点击文字 {word}")
+        return True
+
     # ---------- main loop ----------
 
     def city_tycoon_run(self):
@@ -352,6 +385,10 @@ class CityTycoonTaskMixin:
                 self.info_set("状态", "选择关卡")
                 self.city_level_step(buttons)
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            if self.city_click_extra_text():
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                self.sleep(self.POLL_INTERVAL * 2)
                 continue
             self.info_set("状态", "等待已支持的界面")
             if unknown.expired():

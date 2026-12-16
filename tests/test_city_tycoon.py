@@ -226,3 +226,34 @@ class TestBoardStep(unittest.TestCase):
         board = _FakeBoard(hand=5, played=5)
         self.assertFalse(board.city_board_step(self.BUTTON))
         self.assertEqual(board.clicked, ["city_play_all"])
+
+
+class _FakeOther(_FakeShop):
+    def __init__(self, words, texts):
+        super().__init__(8, {})
+        self.default_config, self.config_description = {}, {}
+        self.configure_city_tycoon()
+        self.config = dict(self.default_config, **{self.CONF_EXTRA_WORDS: words})
+        self.texts = texts
+        self.clicked = []
+
+    def ocr(self, box=None, match=None, threshold=0):
+        if box is None:
+            return [Box(1000, 300 + 100 * i, 200, 50, name=t) for i, t in enumerate(self.texts)]
+        return []
+
+    def operate_click(self, box, y=-1, action_name=None, **_kwargs):
+        self.clicked.append(box.name)
+
+
+class TestExtraText(unittest.TestCase):
+    def test_clicks_configured_word_in_priority_order(self):
+        task = _FakeOther("继续/确认", ["确认", "点击继续"])
+        self.assertTrue(task.city_click_extra_text())
+        self.assertEqual(task.clicked, ["点击继续"])
+
+    def test_nothing_configured_or_matched(self):
+        self.assertFalse(_FakeOther("", ["确认"]).city_click_extra_text())
+        task = _FakeOther("继续", ["确认"])
+        self.assertFalse(task.city_click_extra_text())
+        self.assertEqual(task.clicked, [])
