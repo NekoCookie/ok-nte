@@ -1,22 +1,30 @@
-"""全链路断裂扫描: 对比 merge-base(46e9225) 与当前代码的上游符号差异,
+"""全链路断裂扫描: 对比合并基点 B 与当前代码的上游符号差异,
 再对照用户代码(src/lw/ + 用户全权文件 + 上游文件中的[lw]行)的全部引用, 一次找全。
 
 视角A: 上游"消失的符号"(方法/类属性/模块级名/self.实例字段) ∩ 用户代码引用 → 断裂
 视角B: 用户代码引用的属性名, 在当前(上游文件+ok库)的定义/赋值全集中找不到 → 可疑
 视角C: 同名方法在新旧两版签名(参数)或返回形态(元组vs单值)变了, 且用户代码引用过 → 需人工过
+
+用法: python tools/scan_upstream_breaks.py --base <B> [--upstream upstream/main]
+合并后 B 是合并提交两个父提交的 merge-base: git merge-base M^1 M^2
 """
+import argparse
 import ast
 import glob
 import os
 import subprocess
 import sys
 
-MB = "46e9225"
-# 用户全权文件(upstream/main 里不存在的本地文件 + src/lw)
+_parser = argparse.ArgumentParser(description="LW 合并上游后的符号断裂扫描")
+_parser.add_argument("--base", required=True, help="本次合并的合并基点 B")
+_parser.add_argument("--upstream", default="upstream/main", help="用来区分 RU 文件与 LW 独有文件的上游引用")
+_args = _parser.parse_args()
+MB = _args.base
+# 用户全权文件(上游引用里不存在的本地文件 + src/lw)
 USER_FILES = set()
 upstream_files = set(
     subprocess.run(
-        ["git", "ls-tree", "-r", "--name-only", "upstream/main", "src"],
+        ["git", "ls-tree", "-r", "--name-only", _args.upstream, "src"],
         capture_output=True, text=True, encoding="utf-8",
     ).stdout.split()
 )
