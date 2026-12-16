@@ -6,7 +6,12 @@ from unittest import mock
 from PySide6.QtCore import QRect, Qt
 
 from src.lw import window_screen_patch
-from src.lw.window_screen_patch import restore_on_saved_screen
+from src.lw.window_screen_patch import (
+    STORE_KEY,
+    find_saved_screen,
+    record_window_screen,
+    restore_on_saved_screen,
+)
 
 
 def _fit(width, height, min_width, min_height, available_width, available_height):
@@ -75,17 +80,70 @@ class TestWindowScreenPatch(unittest.TestCase):
             self.assertFalse(restore_on_saved_screen(window, 800, 600, _fit), config)
             window.setGeometry.assert_not_called()
 
+    def test_maximized_window_reopens_on_the_screen_it_was_maximized_on(self):
+        # 2026-12-17: maximized on the second screen, moved to the first, closed there; the
+        # framework kept x=3052 from before maximizing and the window reopened on the second.
+        window = self.window(window_x=3052, window_y=0, window_width=1215, window_height=929,
+                             window_maximized=True)
+
+        self.assertTrue(restore_on_saved_screen(window, 800, 600, _fit, PRIMARY))
+        window.setGeometry.assert_called_once_with(1706 - 1215, 0, 1215, 929)
+        self.assertEqual(window.setWindowState.call_args_list[-1],
+                         mock.call(Qt.WindowState.WindowMaximized))
+
+    def test_maximized_on_primary_with_top_edge_position_still_maximizes(self):
+        # The framework restores maximized only when window_y > 0.
+        window = self.window(window_x=141, window_y=0, window_maximized=True)
+
+        self.assertTrue(restore_on_saved_screen(window, 800, 600, _fit, PRIMARY))
+        self.assertEqual(window.setWindowState.call_args_list[-1],
+                         mock.call(Qt.WindowState.WindowMaximized))
+
+    def test_saved_screen_is_ignored_for_a_normal_window(self):
+        window = self.window()
+
+        restore_on_saved_screen(window, 800, 600, _fit, PRIMARY)
+        window.setGeometry.assert_called_once_with(2715, 63, 1200, 800)
+
+    def test_records_the_window_screen_once(self):
+        window = mock.MagicMock()
+        window.screen.return_value = SECOND
+        store = mock.MagicMock()
+        store.get.return_value = None
+
+        record_window_screen(window, store)
+        store.__setitem__.assert_called_once_with(STORE_KEY, [2560, 0, 1707, 929])
+
+        store.reset_mock()
+        store.get.return_value = [2560, 0, 1707, 929]
+        record_window_screen(window, store)
+        store.__setitem__.assert_not_called()
+
+    def test_find_saved_screen(self):
+        with mock.patch.object(window_screen_patch.QGuiApplication, "screens",
+                               return_value=[PRIMARY, SECOND]):
+            self.assertIs(find_saved_screen([2560, 0, 1707, 929]), SECOND)
+            self.assertIs(find_saved_screen([2560, 0, 1707, 880]), SECOND)  # taskbar moved
+            self.assertIsNone(find_saved_screen([9000, 0, 100, 100]))  # screen unplugged
+            self.assertIsNone(find_saved_screen([]))
+
     def test_install_wraps_framework_sizing_once(self):
         from ok.ui.qt import MainWindow as main_window_module
 
-        original = main_window_module.MainWindow.set_window_size
-        self.addCleanup(setattr, main_window_module.MainWindow, "set_window_size", original)
+        window_class = main_window_module.MainWindow
+        original = window_class.set_window_size
+        original_update = window_class.update_ok_config
+        self.addCleanup(setattr, window_class, "set_window_size", original)
+        self.addCleanup(setattr, window_class, "update_ok_config", original_update)
         window_screen_patch.install_window_screen_patch()
-        patched = main_window_module.MainWindow.set_window_size
+        patched = window_class.set_window_size
+        patched_update = window_class.update_ok_config
         window_screen_patch.install_window_screen_patch()
 
-        self.assertIs(main_window_module.MainWindow.set_window_size, patched)
+        self.assertIs(window_class.set_window_size, patched)
+        self.assertIs(window_class.update_ok_config, patched_update)
         self.assertIs(patched.__wrapped__, original)
+        self.assertIs(patched_update.__wrapped__, original_update)
 
 
 if __name__ == "__main__":
