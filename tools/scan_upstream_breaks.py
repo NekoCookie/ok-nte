@@ -3,11 +3,13 @@
 
 视角A: 上游"消失的符号"(方法/类属性/模块级名/self.实例字段) ∩ 用户代码引用 → 断裂
 视角B: 用户代码引用的属性名, 在当前(上游文件+ok库)的定义/赋值全集中找不到 → 可疑
-视角C: 同名方法在新旧两版签名(参数)或返回形态(元组vs单值)变了, 且用户代码引用过 → 需人工过
+视角C: 同名方法在新旧两版签名(参数)、返回标注或返回形态变了, 且用户代码引用过 → 需人工过
+        返回形态 = return 语句返回的是什么调用/值, 例如 find_one(单个Box) 改成 find_feature(列表)
 
 用法: python tools/scan_upstream_breaks.py --base <B> [--upstream upstream/main]
 合并后 B 是合并提交两个父提交的 merge-base: git merge-base M^1 M^2
 """
+
 import argparse
 import ast
 import glob
@@ -17,7 +19,9 @@ import sys
 
 _parser = argparse.ArgumentParser(description="LW 合并上游后的符号断裂扫描")
 _parser.add_argument("--base", required=True, help="本次合并的合并基点 B")
-_parser.add_argument("--upstream", default="upstream/main", help="用来区分 RU 文件与 LW 独有文件的上游引用")
+_parser.add_argument(
+    "--upstream", default="upstream/main", help="用来区分 RU 文件与 LW 独有文件的上游引用"
+)
 _args = _parser.parse_args()
 MB = _args.base
 # 用户全权文件(上游引用里不存在的本地文件 + src/lw)
@@ -25,7 +29,9 @@ USER_FILES = set()
 upstream_files = set(
     subprocess.run(
         ["git", "ls-tree", "-r", "--name-only", _args.upstream, "src"],
-        capture_output=True, text=True, encoding="utf-8",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     ).stdout.split()
 )
 for f in glob.glob("src/**/*.py", recursive=True):
@@ -34,7 +40,8 @@ for f in glob.glob("src/**/*.py", recursive=True):
         USER_FILES.add(f)
 
 UPSTREAM_LOCAL = sorted(
-    f.replace("\\", "/") for f in glob.glob("src/**/*.py", recursive=True)
+    f.replace("\\", "/")
+    for f in glob.glob("src/**/*.py", recursive=True)
     if f.replace("\\", "/") not in USER_FILES
 )
 
@@ -46,21 +53,46 @@ def parse(src):
         return None
 
 
+def _own_returns(func):
+    """Return statements of ``func`` itself, not of functions nested in it."""
+    stack = list(func.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Return):
+            yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def _return_shape(value):
+    if isinstance(value, ast.Call):
+        func = value.func
+        return "call:" + (
+            func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "?")
+        )
+    return type(value).__name__
+
+
+def _ru_calls(shapes):
+    """The calls a function returns, LW hand-overs (lw_*) left out."""
+    return {
+        shape for shape in shapes if shape.startswith("call:") and not shape.startswith("call:lw_")
+    }
+
+
 def collect_defs(tree):
     """返回 (names, methods, self_attrs, func_sigs)
     names: 模块级函数/类/常量名 + 类方法/类属性名 的并集
-    func_sigs: {方法名: (参数名元组, 是否return元组)}"""
+    func_sigs: {方法名: (参数名元组, 是否return元组, 返回标注, 返回形态集合)}"""
     names, self_attrs, sigs = set(), set(), {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             names.add(node.name)
             args = tuple(a.arg for a in node.args.args)
-            ret_tuple = any(
-                isinstance(r.value, ast.Tuple)
-                for r in ast.walk(node)
-                if isinstance(r, ast.Return) and r.value is not None
-            )
-            sigs[node.name] = (args, ret_tuple)
+            returns = [r.value for r in _own_returns(node) if r.value is not None]
+            ret_tuple = any(isinstance(value, ast.Tuple) for value in returns)
+            annotation = ast.unparse(node.returns) if node.returns else None
+            sigs[node.name] = (args, ret_tuple, annotation, frozenset(map(_return_shape, returns)))
         elif isinstance(node, ast.ClassDef):
             names.add(node.name)
             for stmt in node.body:
@@ -95,15 +127,20 @@ def collect_defs(tree):
 
 
 def git_show(rev, path):
-    r = subprocess.run(["git", "show", f"{rev}:{path}"], capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(
+        ["git", "show", f"{rev}:{path}"], capture_output=True, text=True, encoding="utf-8"
+    )
     return r.stdout if r.returncode == 0 else None
 
 
 # ---- 旧版(merge-base)上游符号全集 ----
 old_files = [
-    f for f in subprocess.run(
+    f
+    for f in subprocess.run(
         ["git", "ls-tree", "-r", "--name-only", MB, "src"],
-        capture_output=True, text=True, encoding="utf-8",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     ).stdout.split()
     if f.endswith(".py")
 ]
@@ -123,6 +160,7 @@ new_names, new_self, new_sigs = set(), set(), {}
 ok_dir = None
 try:
     import ok as _ok
+
     ok_dir = os.path.dirname(_ok.__file__)
 except Exception:
     pass
@@ -212,11 +250,18 @@ print("\n".join(missing) if missing else "  (无)")
 print("\n=== C. 用户代码引用过、且新旧签名/返回形态变了的方法 ===")
 for name in sorted(set(usage) & set(old_sigs) & set(new_sigs)):
     if old_sigs[name] != new_sigs[name]:
-        oa, ot = old_sigs[name]
-        na, nt = new_sigs[name]
+        oa, ot, o_ann, o_shape = old_sigs[name]
+        na, nt, n_ann, n_shape = new_sigs[name]
         diffs = []
         if oa != na:
             diffs.append(f"参数 {oa} -> {na}")
         if ot != nt:
             diffs.append(f"return元组 {ot} -> {nt}")
+        if o_ann != n_ann and o_ann is not None and n_ann is not None:
+            diffs.append(f"返回标注 {o_ann} -> {n_ann}")
+        o_calls, n_calls = _ru_calls(o_shape), _ru_calls(n_shape)
+        if o_calls and n_calls and o_calls != n_calls:
+            diffs.append(f"返回形态 {sorted(o_calls)} -> {sorted(n_calls)}")
+        if not diffs:
+            continue
         print(f"  {name}: {'; '.join(diffs)}  (引用: {usage[name][0]})")

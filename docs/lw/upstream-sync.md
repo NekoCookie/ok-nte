@@ -38,7 +38,7 @@
 
    最后打印账本草稿。
 2. `tools/audit_merge_provenance.py M`：只有在 `B` 里存在、在 `U` 里被删的路径才算"上游删除"；只在 `L` 里有的是 LW 自己的代码，`M` 改了或删了它，就是本次合并的决定，要写进账本。
-3. `tools/scan_upstream_breaks.py --base B`：LW 引用了已删除的符号、签名变了的方法。报告有噪音（第三方库属性、LW 私有字段、不同类的同名方法），重点看非 LW 名字和签名变化。
+3. `tools/scan_upstream_breaks.py --base B`：LW 引用了已删除的符号、签名变了的方法，以及返回类型变了的方法（返回标注变了，或返回的调用换了，例如 `find_interac` 从 `find_one` 单个框改成 `find_feature` 列表）。返回类型变了的，逐个检查 LW 调用处，并把测试替身的返回值改成新格式：替身还返回旧格式，测试就会一直绿（4550755 P-03）。报告有噪音（第三方库属性、LW 私有字段、不同类的同名方法），重点看非 LW 名字和签名变化。
 4. 全量测试（含 `tests/TestLwBoundary.py` 的标记和 mixin 检查）；`ruff --select F,E9`；`git diff --check`。RU 改了战斗框架后，LW 测试的夹具往往要跟着改：例如 planner 会提前对所有动作调用 `can_execute`，用 `__new__` 造出来、没跑 `__init__` 的角色就会因缺字段报错。要改的是夹具，不是生产代码。
 
 **需要判断的**

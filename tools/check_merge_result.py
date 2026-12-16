@@ -48,6 +48,17 @@ def tree(revision: str) -> dict[str, str]:
     return entries
 
 
+def renamed_from(b: str, u: str) -> dict[str, str]:
+    """U path -> B path for files RU moved between B and U."""
+    out = git("diff", "-M", "--name-status", "--diff-filter=R", b, u).stdout
+    moves = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3:
+            moves[parts[2]] = parts[1]
+    return moves
+
+
 def overwritten_ru_fixes(tb, tl, tu, tm) -> list[str]:
     return sorted(
         path
@@ -74,25 +85,31 @@ def _contains(haystack: list[str], needle: list[str]) -> bool:
     )
 
 
-def reverted_ru_edits(b: str, u: str, m: str, tb, tl, tu, tm):
+def reverted_ru_edits(b: str, u: str, m: str, tb, tl, tu, tm, moves):
     """B-to-U hunks of files both sides changed whose old code M kept instead of U's.
 
     The old side (with one line of context) must appear in M as one contiguous run and
     the new side must not, so a common line found elsewhere in the file does not count.
     """
-    both = [
-        path
-        for path in sorted(set(tb) & set(tu) & set(tm))
-        if path.endswith(".py")
-        and len({tb[path], tl.get(path), tu[path]}) == 3
-        and tm[path] != tu[path]
-    ]
+    both = []
+    for path in sorted(set(tu) & set(tm)):
+        old_path = moves.get(path, path)
+        if (
+            path.endswith(".py")
+            and old_path in tb
+            and len({tb[old_path], tl.get(old_path, tl.get(path)), tu[path]}) == 3
+            and tm[path] != tu[path]
+        ):
+            both.append(path)
     if not both:
         return []
-    diff = git("diff", "-U1", "--no-color", "--no-renames", b, u, "--", *both).stdout
+    old_paths = sorted({moves.get(path, path) for path in both})
+    diff = git("diff", "-U1", "--no-color", "-M", b, u, "--", *old_paths, *both).stdout
     merged: dict[str, list[str]] = {}
     found = []
     for hunk in parse_hunks(diff):
+        if hunk.path not in both:
+            continue
         removed = _code_lines(line[1:] for line in hunk.lines if line.startswith("-"))
         added = _code_lines(line[1:] for line in hunk.lines if line.startswith("+"))
         new_side = _code_lines(line[1:] for line in hunk.lines if line[:1] in " +")
@@ -156,17 +173,24 @@ def _body_dump(node) -> str:
     return "\n".join(ast.dump(stmt) for stmt in node.body)
 
 
-def replaced_methods_changed(b: str, u: str, m: str, tb, tu, tm) -> list[str]:
+def replaced_methods_changed(b: str, u: str, m: str, tb, tu, tm, moves) -> list[str]:
     """RU methods M hands over to LW whose RU body changed from B to U."""
     found = []
-    for path in sorted(set(tb) & set(tu) & set(tm)):
-        if not path.endswith(".py") or path.startswith("src/lw/") or tb[path] == tu[path]:
+    for path in sorted(set(tu) & set(tm)):
+        old_path = moves.get(path, path)
+        if (
+            not path.endswith(".py")
+            or path.startswith("src/lw/")
+            or old_path not in tb
+            or tb[old_path] == tu[path]
+        ):
             continue
         merged = _functions(git("show", f"{m}:{path}").stdout)
         handed = [name for name, node in merged.items() if _hands_over_to_lw(node)]
         if not handed:
             continue
-        old, new = (_functions(git("show", f"{rev}:{path}").stdout) for rev in (b, u))
+        old = _functions(git("show", f"{b}:{old_path}").stdout)
+        new = _functions(git("show", f"{u}:{path}").stdout)
         for name in handed:
             if name in old and name in new and _body_dump(old[name]) != _body_dump(new[name]):
                 found.append(f"{path}: {name}")
@@ -240,13 +264,14 @@ def main() -> int:
             )
         )
 
-    reverted = reverted_ru_edits(b, u, m, tb, tl, tu, tm)
+    moves = renamed_from(b, u)
+    reverted = reverted_ru_edits(b, u, m, tb, tl, tu, tm, moves)
     print(f"\n4. 上游这次的改动在合并结果里被旧代码顶回去的: {len(reverted)}")
     for hunk in reverted:
         print("   " + hunk.describe().replace("\n", "\n   "))
     problems += len(reverted)
 
-    replaced = replaced_methods_changed(b, u, m, tb, tu, tm)
+    replaced = replaced_methods_changed(b, u, m, tb, tu, tm, moves)
     print(f"\n5. 被 LW 整个替换的 RU 方法, 上游这次改了原版: {len(replaced)}")
     for item in replaced:
         print(f"   {item}")
