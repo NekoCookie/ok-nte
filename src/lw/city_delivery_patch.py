@@ -1,0 +1,131 @@
+"""[lw] 运通全城插件(ok_import/city_delivery)的外部补丁, 不改插件文件, 插件自动更新后照样生效。
+
+结算昨日派遣: 插件点「派遣管理」后只等「全部结算」, 没有可结算的单时这几个字不会出现,
+只能等满 10 秒超时(12-17 00:19 实测这一步共 15 秒)。补丁在这一次等待里同时看画面:
+点完后「今日派送」订单列表和「派遣管理」按钮还在(插件注释说派遣管理面板是全屏的, 打开就会盖住),
+连续 2 秒, 就当面板没打开、没有可结算的单, 提前结束等待, 后续仍走插件原来的收尾。
+两样都看不到(面板开了但没有「全部结算」)时照原样等满, 并存一张现场图, 以后据此再提速。
+
+接线: src/patches/startup_patches.py 一行; 包住 ok TaskManager._prepare_import_entry,
+插件首次加载和更新后重新加载都会经过它。
+"""
+
+from __future__ import annotations
+
+import sys
+from functools import wraps
+
+from ok import Logger
+
+logger = Logger.get_logger(__name__)
+
+PLUGIN_MIXIN_NAME = "CityDeliveryMixin"
+# 点完「派遣管理」后, 订单列表连续这么久还在, 才认为面板没打开。
+LIST_STABLE_SECONDS = 2.0
+PROBE_INTERVAL = 0.2
+_PATCH_MARK = "_lw_city_delivery_patch"
+
+
+def _flow_module(mixin):
+    module = sys.modules.get(mixin.__module__)
+    names = ("TXT_SETTLE_ALL", "TXT_ORDER_TITLE", "TXT_MANAGE", "POS")
+    if module is None or not all(hasattr(module, name) for name in names):
+        return None
+    return module
+
+
+def _in_area(task, box, area) -> bool:
+    cx = (box.x + box.width / 2) / task.width
+    cy = (box.y + box.height / 2) / task.height
+    return area[0] <= cx <= area[2] and area[1] <= cy <= area[3]
+
+
+def _has_text(boxes, text) -> list:
+    return [box for box in boxes if text in (box.name or "")]
+
+
+def wait_settle_all(task, flow, time_out):
+    """等「全部结算」; 订单列表一直没被面板盖住时提前返回 None。"""
+    timer = task.clock.timer(timeout=time_out)
+    list_since = None
+    while not timer.expired():
+        task.next_frame()
+        boxes = task.ocr() or []
+        if found := _has_text(boxes, flow.TXT_SETTLE_ALL):
+            return found
+        on_list = _has_text(boxes, flow.TXT_ORDER_TITLE) and any(
+            _in_area(task, box, flow.POS.manage_area) for box in _has_text(boxes, flow.TXT_MANAGE)
+        )
+        if not on_list:
+            list_since = None
+        elif list_since is None:
+            list_since = task.clock.now()
+        elif task.clock.now() - list_since >= LIST_STABLE_SECONDS:
+            task.log_info("[lw] 点派遣管理后仍在订单列表, 没有可结算的单")
+            return None
+        task.sleep(PROBE_INTERVAL)
+    from src.lw.hunter_treasure import save_diag_frame
+
+    task.log_info(f"[lw] 派遣管理里没有「全部结算」, 现场图: {save_diag_frame(task.frame, 'cd_no_settle_all')}")
+    return None
+
+
+def wrap_settle_deliveries(original, flow):
+    @wraps(original)
+    def settle_deliveries(self, *args, **kwargs):
+        plain_wait = self.wait_ocr
+
+        def wait_ocr(*wait_args, **wait_kwargs):
+            # 只接管插件那一次全屏等「全部结算」; 其余等待原样转发。
+            if not wait_args and set(wait_kwargs) <= {"match", "time_out"} and wait_kwargs.get(
+                "match"
+            ) == flow.TXT_SETTLE_ALL:
+                return wait_settle_all(self, flow, wait_kwargs.get("time_out", 10))
+            return plain_wait(*wait_args, **wait_kwargs)
+
+        self.wait_ocr = wait_ocr
+        try:
+            return original(self, *args, **kwargs)
+        finally:
+            self.__dict__.pop("wait_ocr", None)
+
+    setattr(settle_deliveries, _PATCH_MARK, True)
+    return settle_deliveries
+
+
+def patch_plugin_task(task) -> bool:
+    """给运通全城任务所在的插件类打补丁; 不是这个插件或已打过返回 False。"""
+    mixin = next((cls for cls in type(task).__mro__ if cls.__name__ == PLUGIN_MIXIN_NAME), None)
+    original = getattr(mixin, "settle_deliveries", None) if mixin is not None else None
+    if original is None or getattr(original, _PATCH_MARK, False):
+        return False
+    flow = _flow_module(mixin)
+    if flow is None:
+        logger.warning("[lw] 运通全城插件结构已变, 跳过结算提速补丁")
+        return False
+    mixin.settle_deliveries = wrap_settle_deliveries(original, flow)
+    logger.info("[lw] 已给运通全城插件打结算提速补丁")
+    return True
+
+
+def wrap_prepare_import_entry(original):
+    @wraps(original)
+    def prepare_import_entry(self, imp, *args, **kwargs):
+        entry = original(self, imp, *args, **kwargs)
+        for task in (entry or {}).get("tasks", ()):
+            try:
+                patch_plugin_task(task)
+            except Exception as error:  # 补丁失败不能连累插件加载
+                logger.warning(f"[lw] 插件补丁失败: {error}")
+        return entry
+
+    setattr(prepare_import_entry, _PATCH_MARK, True)
+    return prepare_import_entry
+
+
+def install_city_delivery_patch():
+    from ok.core.task_manager import TaskManager
+
+    if getattr(TaskManager._prepare_import_entry, _PATCH_MARK, False):
+        return
+    TaskManager._prepare_import_entry = wrap_prepare_import_entry(TaskManager._prepare_import_entry)
