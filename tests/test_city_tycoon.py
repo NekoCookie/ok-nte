@@ -315,6 +315,42 @@ class TestBoardStep(unittest.TestCase):
         self.assertEqual(board.clicked.count("city_settle"), CityTycoonTaskMixin.SETTLE_ATTEMPTS)
 
 
+class _FakeEarlyClear(_FakeBoard):
+    def __init__(self, stuck=False):
+        super().__init__(hand=5, played=0)
+        self.shown = True
+        self.stuck = stuck
+
+    def ocr(self, box, match=None):
+        if box == ct.EARLY_CLEAR_ROI:
+            return [Box(2190, 60, 120, 50, name="提前通关")] if self.shown else []
+        return super().ocr(box, match)
+
+    def operate_click(self, x, y=-1, action_name=None, **kwargs):
+        super().operate_click(x, y, action_name=action_name, **kwargs)
+        if action_name == "city_early_clear" and not self.stuck:
+            self.shown = False
+
+
+class TestEarlyClear(unittest.TestCase):
+    def test_clicks_early_clear_until_it_goes(self):
+        board = _FakeEarlyClear()
+        button = board.city_early_clear_button()
+        self.assertIsNotNone(button)
+        self.assertTrue(board.city_early_clear_step(button))
+        self.assertEqual(board.clicked, ["city_early_clear"])
+        self.assertEqual(board.info["提前通关次数"], 1)
+
+    def test_reports_when_the_button_stays(self):
+        board = _FakeEarlyClear(stuck=True)
+        self.assertFalse(board.city_early_clear_step(board.city_early_clear_button()))
+
+    def test_hidden_on_a_normal_board(self):
+        board = _FakeEarlyClear()
+        board.shown = False
+        self.assertIsNone(board.city_early_clear_button())
+
+
 class _FakeOther(_FakeShop):
     def __init__(self, words, texts):
         super().__init__(8, {})

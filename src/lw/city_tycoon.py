@@ -58,9 +58,11 @@ SETTLE_ROI = (0.84, 0.76, 0.97, 0.86)
 # Remaining settles (badge on 结算) and the level score: either changes once a settle took.
 SETTLE_BADGE_ROI = (0.94, 0.75, 0.98, 0.81)
 SCORE_ROI = (0.42, 0.10, 0.60, 0.14)
+EARLY_CLEAR_ROI = (0.80, 0.02, 0.95, 0.10)  # 提前通关, top right once the level score is reached
 
 SHOP_TITLE_RE = re.compile(r"卡牌商店")
 SETTLE_RE = re.compile(r"^结算$")
+EARLY_CLEAR_RE = re.compile(r"提前通关")
 CARD_NAME_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 LEVEL_SELECT_RE = re.compile(r"^选择$")
 NEXT_LEVEL_RE = re.compile(r"下一关")
@@ -198,6 +200,7 @@ class CityTycoonTaskMixin:
     SETTLE_DELAY = 1.0
     SETTLE_VERIFY_TIMEOUT = 4.0
     SETTLE_ATTEMPTS = 3
+    EARLY_CLEAR_TIMEOUT = 5.0
 
     def configure_city_tycoon(self):
         self.default_config.update({self.CONF_EXTRA_WORDS: ""})
@@ -473,6 +476,24 @@ class CityTycoonTaskMixin:
         self.screenshot("city_tycoon_settle_failed")
         return False
 
+    def city_early_clear_button(self):
+        buttons = self._city_ocr(EARLY_CLEAR_ROI, EARLY_CLEAR_RE)
+        return buttons[0] if buttons else None
+
+    def city_early_clear_step(self, button: Box) -> bool:
+        """The level score is reached: leave now instead of playing the remaining hands."""
+        self.operate_click(button, action_name="city_early_clear")
+        timer = self.clock.timer(timeout=self.EARLY_CLEAR_TIMEOUT)
+        while not timer.expired():
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
+            if self.city_early_clear_button() is None:
+                self.log_info("铺满全城: 已点提前通关")
+                self.info_incr("提前通关次数")
+                return True
+        self.log_info("铺满全城: 点提前通关后按钮仍在")
+        return False
+
     # ---------- other screens ----------
 
     def city_click_extra_text(self) -> bool:
@@ -503,6 +524,12 @@ class CityTycoonTaskMixin:
             if self.city_in_shop():
                 self.info_set("状态", "卡牌商店")
                 self.city_shop_step()
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            early = self.city_early_clear_button()
+            if early is not None:
+                self.info_set("状态", "提前通关")
+                self.city_early_clear_step(early)
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
                 continue
             play = self.city_play_button()
