@@ -465,7 +465,7 @@ class CityTycoonTaskMixin:
 
         Card packs come last: only the money no card fits goes to them (opening one leads to a
         card-pick screen). Strategy cards stop for this visit once their slots are full; from then
-        on one plain land tile is bought per visit, ranked by its price like a card.
+        on one plain land tile is bought per visit, before any card.
         """
         self.next_frame()
         kinds = self.city_read_card_kinds()
@@ -485,11 +485,13 @@ class CityTycoonTaskMixin:
                 self.screenshot("city_tycoon_money_unreadable")
                 break
             offers = self.city_read_offers()
+            offer = None
             if getattr(self, "_city_strategy_full", False) and LAND_SLOT not in skipped:
+                # The land tile goes before every card, whatever their prices.
                 land_price = self.city_land_price()
-                if land_price:
-                    offers.append(Offer(LAND_SLOT, land_price))
-            offer = choose_offer(offers, money, skipped)
+                if land_price and land_price <= money:
+                    offer = Offer(LAND_SLOT, land_price)
+            offer = offer or choose_offer(offers, money, skipped)
             self.info_set("金币", money)
             if offer is None:
                 if not confirmed:

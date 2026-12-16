@@ -630,7 +630,7 @@ class TestLandShop(unittest.TestCase):
     def test_land_bought_once_after_strategy_full(self):
         shop = _FakeLandShop(20, {3: 7, 1: 5})
         self.assertTrue(shop.city_shop_step())
-        # 3 toasts "full"; building 5, then land 3 once; 12 left but nothing else to buy.
+        # 3 toasts "full"; land 3 once, then building 5; 12 left but nothing else to buy.
         self.assertEqual(shop.bought, [1])
         self.assertEqual(shop.land_bought, 1)
         self.assertEqual(shop.money, 12)
@@ -638,6 +638,17 @@ class TestLandShop(unittest.TestCase):
         a, b = shop.preview
         self.assertNotIn(shop.preview, TestLandGrid.BLOCK)
         self.assertTrue({(a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)} & set(TestLandGrid.BLOCK))
+
+    def test_land_before_dearer_card(self):
+        # Seen in game: after the toast a 4-coin 拆除 was bought instead of the 3-coin land.
+        shop = _FakeLandShop(7, {3: 7, 1: 4})
+        shop.city_shop_step()
+        self.assertEqual(shop.land_bought, 1)
+        self.assertEqual(shop.bought, [1])
+        self.assertEqual(shop.money, 0)
+        shop = _FakeLandShop(6, {3: 7, 1: 4})
+        shop.city_shop_step()
+        self.assertEqual((shop.land_bought, shop.bought, shop.money), (1, [], 3))
 
     def test_no_land_before_strategy_full(self):
         shop = _FakeLandShop(20, {1: 5})
