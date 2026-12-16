@@ -59,9 +59,8 @@ PLAY_ICON_MIN_COLOURFUL = 0.3
 PLAY_ICON_SATURATION = 80
 HAND_ROI = (0.31, 0.905, 0.81, 0.985)  # card names along the bottom of the hand
 SETTLE_ROI = (0.84, 0.76, 0.97, 0.86)
-# Remaining settles (badge on 结算) and the level score: either changes once a settle took.
+# Remaining settles (badge on 结算): drops by one once a settle took.
 SETTLE_BADGE_ROI = (0.94, 0.75, 0.98, 0.81)
-SCORE_ROI = (0.42, 0.10, 0.60, 0.14)
 EARLY_CLEAR_ROI = (0.80, 0.02, 0.95, 0.10)  # 提前通关, top right once the level score is reached
 
 SHOP_TITLE_RE = re.compile(r"卡牌商店")
@@ -221,11 +220,15 @@ class CityTycoonTaskMixin:
     TOAST_TIMEOUT = 5.0
     PLAY_TIMEOUT = 5.0
     SETTLE_TIMEOUT = 5.0
-    HAND_STABLE_DELAY = 0.5
+    # Cards leave the hand one by one; 5->4 can be read while the rest are still flying.
+    HAND_STABLE_DELAY = 0.3
     # A 结算 click 0.1s after the hand emptied was ignored; ~2.5s was later than needed.
     SETTLE_DELAY = 0.4
-    # Retry only once both badge and score stayed put this long, so one settle is never spent twice.
+    # Retry only once the remaining-settles badge stayed put this long, so one is never spent twice.
     SETTLE_VERIFY_TIMEOUT = 1.5
+    # Board left with nothing to play and 结算 not taken (a missed click): settle after this long.
+    # A real settle's scoring and the next deal finish well inside it.
+    IDLE_BOARD_SETTLE_DELAY = 8.0
     SETTLE_ATTEMPTS = 5
     # The first click right as 提前通关 appears is sometimes ignored: retry quickly, it is harmless.
     EARLY_CLEAR_VERIFY_TIMEOUT = 1.0
@@ -475,15 +478,16 @@ class CityTycoonTaskMixin:
         if after >= before:
             self.log_info(f"铺满全城: 一键出牌后手牌未减少({before}张)")
             return False
+        after = self.city_stable_hand_count()
         self.log_info(f"铺满全城: 一键出牌, 手牌{before}->{after}, 结算")
         # The played cards are still landing on the board; 结算 ignores clicks until they are down.
         self.sleep(self.SETTLE_DELAY)
         return self.city_settle()
 
-    def city_settle_state(self) -> tuple[str, str]:
-        badge = "".join(b.name for b in self._city_ocr(SETTLE_BADGE_ROI))
-        score = "".join(b.name for b in self._city_ocr(SCORE_ROI))
-        return badge, score
+    def city_settles_left(self) -> int | None:
+        """The badge on 结算. The score is no proof of a settle: it also rises as played cards land."""
+        digits = re.findall(r"\d", "".join(b.name for b in self._city_ocr(SETTLE_BADGE_ROI)))
+        return int(digits[0]) if len(digits) == 1 else None
 
     def city_settle(self) -> bool:
         """Click 结算 until the remaining count or the score changes: an early click is ignored."""
@@ -501,17 +505,24 @@ class CityTycoonTaskMixin:
                     self.log_info("铺满全城: 未找到结算按钮")
                     return False
                 return True  # The board moved on after an earlier click.
-            before = self.city_settle_state()
+            before = self.city_settles_left()
             self.operate_click(buttons[0], action_name="city_settle")
             timer = self.clock.timer(timeout=self.SETTLE_VERIFY_TIMEOUT)
             while not timer.expired():
                 self.sleep(self.POLL_INTERVAL)
                 self.next_frame()
-                if not self._city_ocr(SETTLE_ROI, SETTLE_RE) or self.city_settle_state() != before:
+                now = self.city_settles_left()
+                taken = before is not None and now is not None and now < before
+                if taken or not self._city_ocr(SETTLE_ROI, SETTLE_RE):
                     self.info_incr("结算次数")
                     self.log_info(f"铺满全城: 第{attempt + 1}次点结算生效, {_elapsed(timer)}")
                     return True
-            self.log_info(f"铺满全城: 点结算后剩余次数和总分都没变 {before}, 重试")
+            if before is None:
+                # Without the count a second click could spend another settle: leave it to the
+                # idle-board check in the main loop.
+                self.log_info("铺满全城: 读不到结算剩余次数, 不重点")
+                return False
+            self.log_info(f"铺满全城: 点结算后剩余次数没变({before}), 重试")
         self.log_info("铺满全城: 结算多次未生效", notify=True)
         self.screenshot("city_tycoon_settle_failed")
         return False
@@ -545,6 +556,10 @@ class CityTycoonTaskMixin:
             self.sleep(self.POLL_INTERVAL)
             self.next_frame()
 
+    def city_idle_board(self) -> bool:
+        """Board with 一键出牌 greyed, an empty hand and 结算 still offered."""
+        return bool(self._city_ocr(SETTLE_ROI, SETTLE_RE)) and self.city_hand_count() == 0
+
     # ---------- other screens ----------
 
     def city_click_extra_text(self) -> bool:
@@ -570,8 +585,11 @@ class CityTycoonTaskMixin:
     def city_tycoon_run(self):
         self.info_set("已买卡牌", 0)
         unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+        idle = None
         while True:
             self.next_frame()
+            if idle is not None and not self.city_idle_board():
+                idle = None
             if self.city_in_shop():
                 self.info_set("状态", "卡牌商店")
                 self.city_shop_step()
@@ -588,6 +606,20 @@ class CityTycoonTaskMixin:
                 self.info_set("状态", "出牌")
                 self.city_board_step(play)
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            if self.city_idle_board():
+                if idle is None:
+                    idle = self.clock.timer(timeout=self.IDLE_BOARD_SETTLE_DELAY)
+                elif idle.expired():
+                    self.info_set("状态", "补点结算")
+                    self.log_info("铺满全城: 手牌已出完但一直没结算, 补点结算")
+                    self.city_settle()
+                    idle = None
+                    unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                    continue
+                self.info_set("状态", "等待结算")
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                self.sleep(self.POLL_INTERVAL * 2)
                 continue
             buttons = self.city_level_buttons()
             if buttons:

@@ -269,31 +269,39 @@ class TestPlayButton(unittest.TestCase):
 
 
 class _FakeBoard(_FakeShop):
-    def __init__(self, hand, played, ignored_settles=0):
+    def __init__(self, hand, played, ignored_settles=0, trickle=(), badge=True):
         super().__init__(8, {})
         self.in_shop = False
         self.hand = hand
         self.played = played  # hand size after 一键出牌
+        self.trickle = []  # hand sizes read while the played cards leave one by one
+        self.pending_trickle = list(trickle)
         self.ignored_settles = ignored_settles  # 结算 clicks made while the cards are still landing
         self.settles = 3
+        self.badge = badge
+        self.hand_at_settle = []
         self.clicked = []
 
     def ocr(self, box, match=None):
         if box == ct.HAND_ROI:
+            if self.trickle:
+                self.hand = self.trickle.pop(0)
             return [Box(900 + 230 * i, 1340, 100, 30, name="便利快餐") for i in range(self.hand)]
         if box == ct.SETTLE_ROI:
             return [Box(2260, 1140, 100, 60, name="结算")]
         if box == ct.SETTLE_BADGE_ROI:
-            return [Box(2440, 1100, 30, 30, name=str(self.settles))]
-        if box == ct.SCORE_ROI:
-            return [Box(1150, 150, 250, 50, name="总分：0/1500")]
+            return [Box(2440, 1100, 30, 30, name=str(self.settles))] if self.badge else []
         return super().ocr(box, match)
 
     def operate_click(self, x, y=-1, action_name=None, **_kwargs):
         self.clicked.append(action_name)
         if action_name == "city_play_all":
-            self.hand = self.played
+            if self.pending_trickle:
+                self.trickle, self.pending_trickle = self.pending_trickle, []
+            else:
+                self.hand = self.played
         elif action_name == "city_settle":
+            self.hand_at_settle.append(self.hand)
             if self.ignored_settles:
                 self.ignored_settles -= 1
             else:
@@ -326,10 +334,45 @@ class TestBoardStep(unittest.TestCase):
         self.assertEqual(board.settles, 2)
         self.assertEqual(board.info["结算次数"], 1)
 
+    def test_waits_for_the_last_card_to_leave(self):
+        board = _FakeBoard(hand=5, played=0, trickle=[4, 4, 2, 0])
+        self.assertTrue(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.hand_at_settle, [0])
+        self.assertEqual(board.settles, 2)
+
+    def test_unreadable_badge_is_clicked_only_once(self):
+        board = _FakeBoard(hand=5, played=0, ignored_settles=99, badge=False)
+        self.assertFalse(board.city_board_step(self.BUTTON))
+        self.assertEqual(board.clicked.count("city_settle"), 1)
+
     def test_settle_gives_up_after_attempts(self):
         board = _FakeBoard(hand=5, played=0, ignored_settles=99)
         self.assertFalse(board.city_board_step(self.BUTTON))
         self.assertEqual(board.clicked.count("city_settle"), CityTycoonTaskMixin.SETTLE_ATTEMPTS)
+
+
+class _FakeIdleBoard(_FakeBoard):
+    """Cards played, 结算 missed: 一键出牌 greyed, hand empty, 结算 still there."""
+
+    def __init__(self):
+        super().__init__(hand=0, played=0)
+        self.config = {}
+
+    def city_play_button(self):
+        return None
+
+    def ocr(self, box, match=None):
+        if box == ct.SETTLE_ROI and self.settles < 3:
+            return []  # settled: the board moves on
+        return super().ocr(box, match)
+
+
+class TestIdleBoard(unittest.TestCase):
+    def test_missed_settle_is_clicked_after_a_while(self):
+        board = _FakeIdleBoard()
+        board.city_tycoon_run()  # returns once the scene after settling stays unknown
+        self.assertEqual(board.clicked, ["city_settle"])
+        self.assertEqual(board.settles, 2)
 
 
 class _FakeEarlyClear(_FakeBoard):
