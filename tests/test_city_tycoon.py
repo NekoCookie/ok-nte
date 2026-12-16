@@ -203,7 +203,7 @@ class TestShopStep(unittest.TestCase):
         self.assertEqual(shop.next_clicks, 1)
 
     def test_money_misread_on_one_frame_is_not_trusted(self):
-        shop = _FakeShop(8, {0: 5, 2: 4}, glitches=["1", "1"])
+        shop = _FakeShop(8, {0: 5, 1: 4}, glitches=["1", "1"])
         self.assertTrue(shop.city_shop_step())
         self.assertEqual(shop.bought, [0])
         self.assertEqual(shop.next_clicks, 1)
@@ -537,15 +537,27 @@ class TestExtraText(unittest.TestCase):
         self.assertEqual(task.clicked, [])
 
 
-def _land_frame(land, preview):
-    """2560x1440 dialog: white tile tops for land cells, a grey yellow-outlined preview."""
-    frame = np.full((H, W, 3), 18, np.uint8)
-    dx, dy = ct.LAND_STEP
+GRID_5X5 = [(u, v) for u in range(5) for v in range(5)]
 
-    def diamond(cell):
+
+def _land_frame(land, preview, grid=GRID_5X5, step=None):
+    """2560x1440 dialog: wireframe boxes for the grid, white tile tops for land cells and a grey
+    yellow-outlined preview. step: half cell width, smaller once the view zooms out."""
+    frame = np.full((H, W, 3), 22, np.uint8)
+    dx = step or ct.LAND_STEP[0]
+    dy = dx * ct.LAND_STEP[1] / ct.LAND_STEP[0]
+
+    def diamond(cell, drop=0.0):
         a, b = cell
-        x, y = 1410 + dx * (a - b), 383 + dy * (a + b)
-        return np.array([(x, y), (x + dx, y + dy), (x, y + 2 * dy), (x - dx, y + dy)], np.int32)
+        x, y = 1410 + dx * (a - b), 383 + dy * (a + b) + drop
+        points = [(x, y), (x + dx, y + dy), (x, y + 2 * dy), (x - dx, y + dy)]
+        return np.array([(round(px), round(py)) for px, py in points], np.int32)
+
+    for cell in grid:
+        for drop in (0.0, dy):
+            cv2.polylines(frame, [diamond(cell, drop)], True, (62, 62, 62), 2)
+        for x, y in diamond(cell):
+            cv2.line(frame, (int(x), int(y)), (int(x), round(y + dy)), (62, 62, 62), 2)
 
     for cell in land:
         cv2.fillPoly(frame, [diamond(cell)], (244, 244, 244))
@@ -574,6 +586,23 @@ class TestLandGrid(unittest.TestCase):
             grid = ct.read_land_grid(cv2.resize(frame, size))
             self.assertEqual(len(grid.occupied - {grid.preview}), 9)
             self.assertIsNotNone(ct.choose_land_cell(grid))
+
+    def test_zoomed_out_land_without_grid_on_one_side(self):
+        # Seen in game: 3x5 land, the view zoomed out, no wireframe left of it; clicks went there.
+        land = [(u, v) for u in (1, 2, 3) for v in range(0, 5)]
+        grid = [(u, v) for u in range(0, 5) for v in range(0, 6)]  # nothing at v = -1
+        frame = _land_frame(land, None, grid=grid, step=104.7)
+        for size in (None, (1920, 1080), (3840, 2160)):
+            g = ct.read_land_grid(frame if size is None else cv2.resize(frame, size))
+            scale = (size or (W, H))[0] / W
+            self.assertAlmostEqual(g.step / scale, 104.7, delta=1.0)
+            self.assertEqual(len(g.occupied), 15)
+            empty = set(g.centers) - g.occupied
+            self.assertEqual(len(empty), 15)  # 30 grid cells - 15 tiles
+            target = ct.choose_land_cell(g)
+            self.assertIn(target, empty)
+            tried = [g.centers[target]]
+            self.assertNotEqual(ct.choose_land_cell(g, tried), target)
 
     def test_nothing_drawn(self):
         self.assertIsNone(ct.read_land_grid(_land_frame([], None)))
@@ -679,6 +708,18 @@ class TestLandShop(unittest.TestCase):
         shop.city_shop_step()
         self.assertEqual(shop.bought, [3])
         self.assertFalse(shop.state["strategy_full"])
+
+    def test_strategy_card_tried_before_land_and_dearer_cards(self):
+        # Asked for: try a strategy card first to see whether the slots are full, then the land.
+        shop = _FakeLandShop(20, {0: 9, 3: 5})
+        shop.state["strategy_full"] = True  # from an earlier shop
+        shop.slots_full = False
+        shop.city_shop_step()
+        self.assertEqual((shop.bought, shop.land_bought), ([3, 0], 0))
+        self.assertFalse(shop.state["strategy_full"])
+        shop = _FakeLandShop(20, {0: 9, 3: 5})
+        shop.city_shop_step()
+        self.assertEqual((shop.bought, shop.land_bought, shop.money), ([0], 1, 8))
 
     def test_no_land_before_strategy_full(self):
         shop = _FakeLandShop(20, {1: 5})

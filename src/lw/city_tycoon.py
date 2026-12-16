@@ -54,7 +54,8 @@ LAND_CONFIRM_ROI = (0.79, 0.88, 0.98, 0.97)
 LAND_CLOSE = (0.941, 0.192)
 LAND_AREA = (0.10, 0.25, 0.90, 0.76)  # where tiles are drawn (above the hint bar)
 LAND_STEP = (110, 60)
-LAND_BRIGHT = 100  # tile tops are 190+; empty cells and grid lines stay below 40
+LAND_BRIGHT = 100  # tile tops are 190+; empty cells and grid lines stay below 70
+LAND_LINE = 40  # wireframe lines are about 60 on a background of about 25
 # configs/lw_city_tycoon_state.json: whether the strategy slots were last found full.
 STATE_NAME = "lw_city_tycoon_state"
 STATE_STRATEGY_FULL = "strategy_full"
@@ -167,13 +168,72 @@ def read_digits(frame, roi, recognise) -> int | None:
 
 @dataclass(frozen=True)
 class LandGrid:
-    centers: dict  # cell (a, b) -> top-face center (x, y) px, cells inside LAND_AREA
+    centers: dict  # cell (a, b) -> top-face center (x, y) px: grid cells and tiles in LAND_AREA
     occupied: frozenset  # cells with a tile top (the preview included)
     preview: tuple | None  # cell under the yellow-outlined preview
+    step: float = LAND_STEP[0]  # half cell width in px; the view zooms out as the land grows
+
+
+def _land_step(gray, x0: float, scale: float) -> float | None:
+    """Half cell width from the vertical edges (wireframe and tile sides), on x0 + k * step."""
+    a = gray.astype(np.int16)
+    gap = max(2, round(3 * scale))
+    vertical = (a[:, gap:-gap] > a[:, :-2 * gap] + 12) & (a[:, gap:-gap] > a[:, 2 * gap:] + 12)
+    profile = vertical.sum(axis=0)
+    peaks = profile > max(3, 0.25 * profile.max())
+    lines = np.nonzero(peaks)[0] + gap
+    if len(lines) < 3:
+        return None
+    lo, hi = lines.min(), lines.max()
+    tolerance = max(2, round(3 * scale))
+    near = np.zeros(len(peaks) + 2 * gap, bool)
+    for x in lines:
+        near[max(0, x - tolerance):x + tolerance + 1] = True
+    best = None
+    for step in np.arange(40 * scale, 140 * scale, 0.25 * scale):
+        ks = np.arange(np.ceil((lo - x0) / step), np.floor((hi - x0) / step) + 1)
+        if len(ks) < 3:
+            continue
+        hits = near[np.clip(np.round(x0 + ks * step).astype(int), 0, len(near) - 1)].mean()
+        # Twice the step hits as well; keep the smallest step that hits (almost) all.
+        if hits >= 0.9:
+            best = step
+            break
+    if best is None:
+        return None
+    # Least-squares on the lines that sit on the lattice: the scan step is coarse.
+    offsets = lines - x0
+    ks = np.round(offsets / best)
+    keep = (ks != 0) & (np.abs(offsets - ks * best) <= tolerance)
+    if keep.sum() >= 2:
+        best = float((ks[keep] * offsets[keep]).sum() / (ks[keep] ** 2).sum())
+    return best
+
+
+def _land_edges_drawn(gray, cx, cy, dx, dy) -> bool:
+    """Wireframe or tile edges on all four sides of the cell's top diamond."""
+    corners = [(cx, cy - dy), (cx + dx, cy), (cx, cy + dy), (cx - dx, cy)]
+    height, width = gray.shape
+    r = max(1, round(dx / 40))
+    for i in range(4):
+        (ax, ay), (bx, by) = corners[i], corners[(i + 1) % 4]
+        lit = 0
+        for t in (0.25, 0.375, 0.5, 0.625, 0.75):
+            x, y = round(ax + (bx - ax) * t), round(ay + (by - ay) * t)
+            if not (r <= x < width - r and r <= y < height - r):
+                return False
+            lit += gray[y - r:y + r + 1, x - r:x + r + 1].max() > LAND_LINE
+        if lit < 3:
+            return False
+    return True
 
 
 def read_land_grid(frame) -> LandGrid | None:
-    """Cells on the lattice through the topmost tile vertex; None when no tile is visible."""
+    """Cells on the lattice through the topmost tile vertex; None when no tile is visible.
+
+    The cell size comes from the evenly spaced vertical edges, as the view zooms out when the
+    land grows. Only cells the wireframe draws (or tiles cover) can take a tile.
+    """
     height, width = frame.shape[:2]
     scale = width / 2560
     x1, y1, x2, y2 = (round(r * n) for r, n in zip(LAND_AREA, (width, height, width, height)))
@@ -184,20 +244,26 @@ def read_land_grid(frame) -> LandGrid | None:
         return None
     top = rows[0]
     xs = np.nonzero(bright[top:top + max(2, round(3 * scale))].any(axis=0))[0]
+    # Two cells can share the top row; take the first run so x0 stays on one vertex.
+    run_end = np.nonzero(np.diff(xs) > 1)[0]
+    xs = xs[:run_end[0] + 1] if len(run_end) else xs
     x0, y0 = x1 + xs.mean(), y1 + top
-    dx, dy = LAND_STEP[0] * scale, LAND_STEP[1] * scale
-    half_w, half_h = max(1, round(15 * scale)), max(1, round(8 * scale))
+    dx = _land_step(gray[y1:y2, x1:x2], x0 - x1, scale) or LAND_STEP[0] * scale
+    dy = dx * LAND_STEP[1] / LAND_STEP[0]
+    half_w, half_h = max(1, round(dx * 15 / 110)), max(1, round(dx * 8 / 110))
     centers, occupied = {}, set()
-    for a in range(-10, 11):
-        for b in range(-10, 11):
+    for a in range(-12, 13):
+        for b in range(-12, 13):
             cx, cy = x0 + dx * (a - b), y0 + dy * (a + b + 1)
             # Sample below the center: the side faces of the tiles behind reach down to it.
             sx, sy = round(cx), round(cy + dy / 2)
-            if not (x1 + dx <= cx <= x2 - dx and y1 <= cy and sy + half_h <= y2):
+            if not (x1 + dx <= cx <= x2 - dx and y1 + dy <= cy and sy + half_h <= y2):
                 continue
-            centers[(a, b)] = (cx, cy)
-            if gray[sy - half_h:sy + half_h, sx - half_w:sx + half_w].mean() > LAND_BRIGHT:
+            tile = gray[sy - half_h:sy + half_h, sx - half_w:sx + half_w].mean() > LAND_BRIGHT
+            if tile:
                 occupied.add((a, b))
+            if tile or _land_edges_drawn(gray, cx, cy, dx, dy):
+                centers[(a, b)] = (cx, cy)
     hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     yellow = (hsv[..., 0] >= 15) & (hsv[..., 0] <= 35) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)
     preview = None
@@ -206,18 +272,33 @@ def read_land_grid(frame) -> LandGrid | None:
         px, py = x1 + xs.mean(), y1 + ys.mean()
         preview = min(centers, key=lambda c: (centers[c][0] - px) ** 2 + (centers[c][1] - py) ** 2,
                       default=None)
-    return LandGrid(centers, frozenset(occupied), preview)
+    return LandGrid(centers, frozenset(occupied), preview, dx)
 
 
-def choose_land_cell(grid: LandGrid) -> tuple | None:
-    """An empty cell next to the land (the preview is not land), most land neighbours first."""
+def land_click_point(grid: LandGrid, cell) -> tuple[float, float]:
+    """Lower half of the cell's top: its upper half is under the side faces of the tiles behind."""
+    x, y = grid.centers[cell]
+    return x, y + grid.step * LAND_STEP[1] / LAND_STEP[0] / 2
+
+
+def choose_land_cell(grid: LandGrid, avoid=()) -> tuple | None:
+    """An empty grid cell next to the land (the preview is not land), most land neighbours first.
+
+    avoid: pixel positions already tried; cell indices shift when the preview moves.
+    """
     land = grid.occupied - {grid.preview}
+
+    def tried(cell):
+        x, y = grid.centers[cell]
+        return any(abs(x - ax) + abs(y - ay) < grid.step / 2 for ax, ay in avoid)
 
     def neighbours(cell):
         a, b = cell
         return sum((n in land) for n in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)))
 
-    candidates = [c for c in grid.centers if c not in grid.occupied and neighbours(c)]
+    candidates = [
+        c for c in grid.centers if c not in grid.occupied and neighbours(c) and not tried(c)
+    ]
     if not candidates:
         return None
     return min(candidates, key=lambda c: (-neighbours(c), c))
@@ -338,7 +419,7 @@ class CityTycoonTaskMixin:
     LAND_DIALOG_TIMEOUT = 3.0
     LAND_OPEN_ATTEMPTS = 3
     LAND_MOVE_TIMEOUT = 1.5
-    LAND_CELL_ATTEMPTS = 3
+    LAND_CELL_ATTEMPTS = 5
     LAND_CLOSE_TIMEOUT = 3.0
 
     def configure_city_tycoon(self):
@@ -484,8 +565,9 @@ class CityTycoonTaskMixin:
         """Buy the most expensive affordable card until none fits, then press 下一关.
 
         Card packs come last: only the money no card fits goes to them (opening one leads to a
-        card-pick screen). Strategy cards stop for this visit once their slots are full; from then
-        on one plain land tile is bought per visit, before any card.
+        card-pick screen). The dearest affordable strategy card is tried first: the 槽位不足 toast
+        means the slots are full (saved across restarts, cleared when one is bought), and then one
+        plain land tile is bought per visit before any other card.
         """
         self.next_frame()
         kinds = self.city_read_card_kinds()
@@ -493,6 +575,7 @@ class CityTycoonTaskMixin:
         packs = {s for s, kind in kinds.items() if kind == PACK}
         skipped: set[int] = set(packs)
         packs_open = False
+        probed = False
         bought = 0
         confirmed = False
         while True:
@@ -506,8 +589,13 @@ class CityTycoonTaskMixin:
                 break
             offers = self.city_read_offers()
             offer = None
-            if self.city_strategy_full() and LAND_SLOT not in skipped:
-                # The land tile goes before every card, whatever their prices.
+            if not probed:
+                # A strategy card first: it tells whether the slots are full (the toast).
+                strategy = [o for o in offers if kinds.get(o.slot) == STRATEGY]
+                offer = choose_offer(strategy, money, skipped)
+                probed = offer is not None
+            if offer is None and self.city_strategy_full() and LAND_SLOT not in skipped:
+                # Slots full: the land tile goes before every other card, whatever its price.
                 land_price = self.city_land_price()
                 if land_price and land_price <= money:
                     offer = Offer(LAND_SLOT, land_price)
@@ -589,15 +677,18 @@ class CityTycoonTaskMixin:
 
     def city_land_place(self) -> bool:
         """Move the preview to an empty cell next to the land, then 确认; close on failure."""
+        tried = []
         for _ in range(self.LAND_CELL_ATTEMPTS):
             self.next_frame()
             grid = self._city_land_grid()
-            cell = choose_land_cell(grid) if grid is not None else None
+            cell = choose_land_cell(grid, tried) if grid is not None else None
             if cell is None:
                 break
             width = self.screen_width
             x, y = grid.centers[cell]
-            self.operate_click(x / width, y / self.screen_height, action_name="city_land_cell")
+            tried.append((x, y))
+            cx, cy = land_click_point(grid, cell)
+            self.operate_click(cx / width, cy / self.screen_height, action_name="city_land_cell")
             # The preview moves to the clicked cell; its lattice index may shift with it, so
             # compare pixel positions.
             moved = False
@@ -608,7 +699,7 @@ class CityTycoonTaskMixin:
                 after = self._city_land_grid()
                 if after is not None and after.preview is not None:
                     px, py = after.centers[after.preview]
-                    moved = abs(px - x) + abs(py - y) < LAND_STEP[0] * width / 2560 / 2
+                    moved = abs(px - x) + abs(py - y) < grid.step / 2
             if moved:
                 return self.city_land_confirm()
             self.log_info(f"铺满全城: 点了地块格子{cell}但预览没有移过去")
