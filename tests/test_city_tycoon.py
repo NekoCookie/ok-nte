@@ -333,10 +333,18 @@ class TestBoardStep(unittest.TestCase):
 
 
 class _FakeEarlyClear(_FakeBoard):
-    def __init__(self, stuck=False):
+    def __init__(self, stuck=False, ignored=0):
         super().__init__(hand=5, played=0)
         self.shown = True
         self.stuck = stuck
+        self.ignored = ignored  # clicks made before the button accepts them
+        self.board_reads = 2  # 一键出牌 still looks ready for a moment after leaving
+
+    def city_play_button(self):
+        if self.shown:
+            return Box(2040, 915, 445, 87)
+        self.board_reads -= 1
+        return Box(2040, 915, 445, 87) if self.board_reads >= 0 else None
 
     def ocr(self, box, match=None):
         if box == ct.EARLY_CLEAR_ROI:
@@ -346,7 +354,10 @@ class _FakeEarlyClear(_FakeBoard):
     def operate_click(self, x, y=-1, action_name=None, **kwargs):
         super().operate_click(x, y, action_name=action_name, **kwargs)
         if action_name == "city_early_clear" and not self.stuck:
-            self.shown = False
+            if self.ignored:
+                self.ignored -= 1
+            else:
+                self.shown = False
 
 
 class TestEarlyClear(unittest.TestCase):
@@ -361,6 +372,13 @@ class TestEarlyClear(unittest.TestCase):
     def test_reports_when_the_button_stays(self):
         board = _FakeEarlyClear(stuck=True)
         self.assertFalse(board.city_early_clear_step(board.city_early_clear_button()))
+        self.assertEqual(board.clicked.count("city_early_clear"), CityTycoonTaskMixin.EARLY_CLEAR_ATTEMPTS)
+
+    def test_ignored_first_click_is_retried(self):
+        board = _FakeEarlyClear(ignored=1)
+        self.assertTrue(board.city_early_clear_step(board.city_early_clear_button()))
+        self.assertEqual(board.clicked, ["city_early_clear", "city_early_clear"])
+        self.assertLess(board.board_reads, 0)  # waited for the board to go before returning
 
     def test_hidden_on_a_normal_board(self):
         board = _FakeEarlyClear()

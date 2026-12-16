@@ -135,6 +135,11 @@ def read_money_digits(frame, recognise) -> int | None:
     return int(text)
 
 
+def _elapsed(timer) -> str:
+    elapsed = getattr(timer, "elapsed", None)
+    return f"{elapsed():.1f}秒" if callable(elapsed) else ""
+
+
 def card_slot(x_ratio: float, y_ratio: float) -> int | None:
     """Card slot under a text center on the card face, or None outside the columns."""
     column = min(range(len(CARD_COLUMN_X)), key=lambda i: abs(CARD_COLUMN_X[i] - x_ratio))
@@ -217,10 +222,15 @@ class CityTycoonTaskMixin:
     PLAY_TIMEOUT = 5.0
     SETTLE_TIMEOUT = 5.0
     HAND_STABLE_DELAY = 0.5
-    SETTLE_DELAY = 1.0
-    SETTLE_VERIFY_TIMEOUT = 4.0
-    SETTLE_ATTEMPTS = 3
-    EARLY_CLEAR_TIMEOUT = 5.0
+    # A 结算 click 0.1s after the hand emptied was ignored; ~2.5s was later than needed.
+    SETTLE_DELAY = 0.4
+    # Retry only once both badge and score stayed put this long, so one settle is never spent twice.
+    SETTLE_VERIFY_TIMEOUT = 1.5
+    SETTLE_ATTEMPTS = 5
+    # The first click right as 提前通关 appears is sometimes ignored: retry quickly, it is harmless.
+    EARLY_CLEAR_VERIFY_TIMEOUT = 1.0
+    EARLY_CLEAR_ATTEMPTS = 5
+    LEAVE_BOARD_TIMEOUT = 5.0
 
     def configure_city_tycoon(self):
         self.default_config.update({self.CONF_EXTRA_WORDS: ""})
@@ -465,7 +475,6 @@ class CityTycoonTaskMixin:
         if after >= before:
             self.log_info(f"铺满全城: 一键出牌后手牌未减少({before}张)")
             return False
-        after = self.city_stable_hand_count()
         self.log_info(f"铺满全城: 一键出牌, 手牌{before}->{after}, 结算")
         # The played cards are still landing on the board; 结算 ignores clicks until they are down.
         self.sleep(self.SETTLE_DELAY)
@@ -500,6 +509,7 @@ class CityTycoonTaskMixin:
                 self.next_frame()
                 if not self._city_ocr(SETTLE_ROI, SETTLE_RE) or self.city_settle_state() != before:
                     self.info_incr("结算次数")
+                    self.log_info(f"铺满全城: 第{attempt + 1}次点结算生效, {_elapsed(timer)}")
                     return True
             self.log_info(f"铺满全城: 点结算后剩余次数和总分都没变 {before}, 重试")
         self.log_info("铺满全城: 结算多次未生效", notify=True)
@@ -512,17 +522,28 @@ class CityTycoonTaskMixin:
 
     def city_early_clear_step(self, button: Box) -> bool:
         """The level score is reached: leave now instead of playing the remaining hands."""
-        self.operate_click(button, action_name="city_early_clear")
-        timer = self.clock.timer(timeout=self.EARLY_CLEAR_TIMEOUT)
-        while not timer.expired():
+        for attempt in range(self.EARLY_CLEAR_ATTEMPTS):
+            self.operate_click(button, action_name="city_early_clear")
+            timer = self.clock.timer(timeout=self.EARLY_CLEAR_VERIFY_TIMEOUT)
+            while not timer.expired():
+                self.sleep(self.POLL_INTERVAL)
+                self.next_frame()
+                latest = self.city_early_clear_button()
+                if latest is None:
+                    self.log_info(f"铺满全城: 第{attempt + 1}次点提前通关生效")
+                    self.info_incr("提前通关次数")
+                    self.city_wait_board_gone()
+                    return True
+                button = latest
+        self.log_info(f"铺满全城: 点了{self.EARLY_CLEAR_ATTEMPTS}次提前通关按钮仍在")
+        return False
+
+    def city_wait_board_gone(self):
+        """The board stays a moment after 提前通关; 一键出牌 there would only waste time."""
+        timer = self.clock.timer(timeout=self.LEAVE_BOARD_TIMEOUT)
+        while self.city_play_button() is not None and not timer.expired():
             self.sleep(self.POLL_INTERVAL)
             self.next_frame()
-            if self.city_early_clear_button() is None:
-                self.log_info("铺满全城: 已点提前通关")
-                self.info_incr("提前通关次数")
-                return True
-        self.log_info("铺满全城: 点提前通关后按钮仍在")
-        return False
 
     # ---------- other screens ----------
 
