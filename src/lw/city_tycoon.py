@@ -63,11 +63,16 @@ HAND_ROI = (0.31, 0.905, 0.81, 0.985)  # card names along the bottom of the hand
 SETTLE_ROI = (0.84, 0.76, 0.97, 0.86)
 # Remaining settles (badge on 结算): drops by one once a settle took.
 SETTLE_BADGE_ROI = (0.94, 0.75, 0.98, 0.81)
+# "N选M" card pick (e.g. 超级主题建筑箱 3选1): card names under the packs, "已选 a/b" button.
+PICK_COUNTER_ROI = (0.80, 0.79, 0.93, 0.88)
+PICK_NAME_ROI = (0.25, 0.53, 0.75, 0.61)
+PICK_CARD_Y = 0.46  # pack centre, above its name
 EARLY_CLEAR_ROI = (0.80, 0.02, 0.95, 0.10)  # 提前通关, top right once the level score is reached
 
 SHOP_TITLE_RE = re.compile(r"卡牌商店")
 SETTLE_RE = re.compile(r"^结算$")
 EARLY_CLEAR_RE = re.compile(r"提前通关")
+PICK_COUNTER_RE = re.compile(r"已选\s*(\d+)\s*/\s*(\d+)")
 CARD_NAME_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 LEVEL_SELECT_RE = re.compile(r"^选择$")
 NEXT_LEVEL_RE = re.compile(r"下一关")
@@ -246,6 +251,8 @@ class CityTycoonTaskMixin:
     EARLY_CLEAR_VERIFY_TIMEOUT = 1.0
     EARLY_CLEAR_ATTEMPTS = 5
     LEAVE_BOARD_TIMEOUT = 5.0
+    PICK_VERIFY_TIMEOUT = 1.5
+    PICK_CONFIRM_ATTEMPTS = 3
 
     def configure_city_tycoon(self):
         self.default_config.update({self.CONF_EXTRA_WORDS: ""})
@@ -568,6 +575,56 @@ class CityTycoonTaskMixin:
             self.sleep(self.POLL_INTERVAL)
             self.next_frame()
 
+    def city_pick_counter(self):
+        """("已选" button, picked, needed) on a card-pick screen, else None."""
+        for button in self._city_ocr(PICK_COUNTER_ROI, PICK_COUNTER_RE):
+            match = PICK_COUNTER_RE.search(button.name)
+            if match:
+                return button, int(match.group(1)), int(match.group(2))
+        return None
+
+    def city_pick_names(self) -> list[Box]:
+        """Card names, nearest the screen centre first: the middle card is the default pick."""
+        names = [b for b in self._city_ocr(PICK_NAME_ROI) if CARD_NAME_RE.search(b.name)]
+        centre = self.screen_width / 2
+        return sorted(names, key=lambda b: abs(b.x + b.width / 2 - centre))
+
+    def city_pick_step(self, counter) -> bool:
+        """Pick cards from the middle outwards until "已选 a/b" is full, then press it."""
+        button, picked, needed = counter
+        tried = 0
+        names = self.city_pick_names()
+        while picked < needed and tried < len(names):
+            name = names[tried]
+            tried += 1
+            self.operate_click((name.x + name.width / 2) / self.screen_width, PICK_CARD_Y,
+                               action_name="city_pick_card")
+            timer = self.clock.timer(timeout=self.PICK_VERIFY_TIMEOUT)
+            while not timer.expired():
+                self.sleep(self.POLL_INTERVAL)
+                self.next_frame()
+                latest = self.city_pick_counter()
+                if latest is not None and latest[1] > picked:
+                    button, picked, needed = latest
+                    self.log_info(f"铺满全城: 选了 {name.name} ({picked}/{needed})")
+                    break
+        if picked < needed:
+            self.log_info(f"铺满全城: 选牌未满 {picked}/{needed}, 卡牌 {[n.name for n in names]}")
+            return False
+        for _ in range(self.PICK_CONFIRM_ATTEMPTS):
+            self.operate_click(button, action_name="city_pick_confirm")
+            timer = self.clock.timer(timeout=self.PICK_VERIFY_TIMEOUT)
+            while not timer.expired():
+                self.sleep(self.POLL_INTERVAL)
+                self.next_frame()
+                latest = self.city_pick_counter()
+                if latest is None:
+                    self.info_incr("选牌次数")
+                    return True
+                button = latest[0]
+        self.log_info("铺满全城: 点已选后选牌界面仍在")
+        return False
+
     def city_idle_board(self) -> bool:
         """Board with 一键出牌 greyed, an empty hand and 结算 still offered."""
         return bool(self._city_ocr(SETTLE_ROI, SETTLE_RE)) and self.city_hand_count() == 0
@@ -611,6 +668,12 @@ class CityTycoonTaskMixin:
             if early is not None:
                 self.info_set("状态", "提前通关")
                 self.city_early_clear_step(early)
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            counter = self.city_pick_counter()
+            if counter is not None:
+                self.info_set("状态", "选牌")
+                self.city_pick_step(counter)
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
                 continue
             play = self.city_play_button()

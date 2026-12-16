@@ -356,6 +356,65 @@ class TestBoardStep(unittest.TestCase):
         self.assertEqual(board.clicked.count("city_settle"), CityTycoonTaskMixin.SETTLE_ATTEMPTS)
 
 
+class _FakePick(_FakeShop):
+    NAMES = {0.381: "超级建筑卡包-消费", 0.499: "超级建筑卡包-自然", 0.616: "超级建筑卡包-娱乐"}
+
+    def __init__(self, needed=1, ignored_confirms=0):
+        super().__init__(8, {})
+        self.in_shop = False
+        self.picked = []
+        self.needed = needed
+        self.ignored_confirms = ignored_confirms
+        self.shown = True
+        self.clicked = []
+
+    def ocr(self, box, match=None):
+        if box == ct.PICK_COUNTER_ROI:
+            text = f"已选{len(self.picked)}/{self.needed}"
+            return [Box(2160, 1190, 160, 60, name=text)] if self.shown else []
+        if box == ct.PICK_NAME_ROI:
+            return [Box(round(x * W) - 130, 805, 260, 30, name=n) for x, n in self.NAMES.items()]
+        return super().ocr(box, match)
+
+    def operate_click(self, x, y=-1, action_name=None, **_kwargs):
+        self.clicked.append(action_name)
+        if action_name == "city_pick_card":
+            self.assertion_y = y
+            name = min(self.NAMES.items(), key=lambda item: abs(item[0] - x))[1]
+            if name not in self.picked and len(self.picked) < self.needed:
+                self.picked.append(name)
+        elif action_name == "city_pick_confirm":
+            if self.ignored_confirms:
+                self.ignored_confirms -= 1
+            elif len(self.picked) == self.needed:
+                self.shown = False
+
+
+class TestPickStep(unittest.TestCase):
+    def test_middle_card_then_confirm(self):
+        pick = _FakePick()
+        self.assertTrue(pick.city_pick_step(pick.city_pick_counter()))
+        self.assertEqual(pick.picked, ["超级建筑卡包-自然"])
+        self.assertEqual(pick.clicked, ["city_pick_card", "city_pick_confirm"])
+        self.assertEqual(pick.assertion_y, ct.PICK_CARD_Y)
+        self.assertEqual(pick.info["选牌次数"], 1)
+
+    def test_picks_from_the_middle_outwards(self):
+        pick = _FakePick(needed=2)
+        self.assertTrue(pick.city_pick_step(pick.city_pick_counter()))
+        self.assertEqual(pick.picked, ["超级建筑卡包-自然", "超级建筑卡包-娱乐"])
+
+    def test_ignored_confirm_is_retried(self):
+        pick = _FakePick(ignored_confirms=1)
+        self.assertTrue(pick.city_pick_step(pick.city_pick_counter()))
+        self.assertEqual(pick.clicked.count("city_pick_confirm"), 2)
+
+    def test_not_shown_elsewhere(self):
+        pick = _FakePick()
+        pick.shown = False
+        self.assertIsNone(pick.city_pick_counter())
+
+
 class _FakeIdleBoard(_FakeBoard):
     """Cards played, 结算 missed: 一键出牌 greyed, hand empty, 结算 still there."""
 
