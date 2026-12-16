@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from src.lw.daily_routine_ext import CONF_ACCOUNT_CYCLE, CONF_SWITCH_BACK
 from src.tasks.SwitchAccountTask import (
     DROPDOWN_ARROW,
     LOGIN_BTN_RE,
@@ -115,40 +116,33 @@ class TestSelectAccountFlow(unittest.TestCase):
 
 
 class TestDailyAccountCycle(unittest.TestCase):
-    """lw_daily_account_cycle 的门控逻辑: 无任务/开关关闭不动作, 打开则换号+再跑一轮。"""
+    """lw_daily_account_cycle 的门控逻辑: 日常配置里开关没开不动作, 打开则换号+再跑一轮。"""
 
-    def _daily(self, switch_task):
+    def _daily(self, config):
         from src.lw.nte_task_ext import NTETaskExtMixin
 
         daily = object.__new__(NTETaskExtMixin)
-        daily.get_task_by_class = lambda cls: switch_task
+        daily.config = config
         daily.log_info = MagicMock()
         daily.do_run = MagicMock()
         return daily
 
-    def test_noop_without_switch_task(self):
-        daily = self._daily(None)
+    def test_noop_without_config(self):
+        daily = self._daily({})
         with patch("src.tasks.SwitchAccountTask.switch_account") as sw:
             daily.lw_daily_account_cycle()
         sw.assert_not_called()
         daily.do_run.assert_not_called()
 
     def test_noop_when_disabled(self):
-        switch = MagicMock()
-        switch.config = {SwitchAccountTask.CONF_CYCLE_WITH_DAILY: False}
-        daily = self._daily(switch)
+        daily = self._daily({CONF_ACCOUNT_CYCLE: False})
         with patch("src.tasks.SwitchAccountTask.switch_account") as sw:
             daily.lw_daily_account_cycle()
         sw.assert_not_called()
         daily.do_run.assert_not_called()
 
     def test_cycle_switches_then_reruns_daily(self):
-        switch = MagicMock()
-        switch.config = {
-            SwitchAccountTask.CONF_CYCLE_WITH_DAILY: True,
-            SwitchAccountTask.CONF_SWITCH_BACK: False,
-        }
-        daily = self._daily(switch)
+        daily = self._daily({CONF_ACCOUNT_CYCLE: True, CONF_SWITCH_BACK: False})
         with patch(
             "src.tasks.SwitchAccountTask.switch_account", return_value=("167250072", "167365281")
         ) as sw:
@@ -157,12 +151,7 @@ class TestDailyAccountCycle(unittest.TestCase):
         daily.do_run.assert_called_once()
 
     def test_cycle_records_account_ids_for_later_targeted_retry(self):
-        switch = MagicMock()
-        switch.config = {
-            SwitchAccountTask.CONF_CYCLE_WITH_DAILY: True,
-            SwitchAccountTask.CONF_SWITCH_BACK: False,
-        }
-        daily = self._daily(switch)
+        daily = self._daily({CONF_ACCOUNT_CYCLE: True, CONF_SWITCH_BACK: False})
         daily.lw_record_current_routine_result = MagicMock()
         daily.lw_set_current_daily_account = MagicMock()
         with patch(
@@ -177,12 +166,7 @@ class TestDailyAccountCycle(unittest.TestCase):
         daily.lw_set_current_daily_account.assert_called_once_with("167250072")
 
     def test_cycle_switches_back_to_original_when_enabled(self):
-        switch = MagicMock()
-        switch.config = {
-            SwitchAccountTask.CONF_CYCLE_WITH_DAILY: True,
-            SwitchAccountTask.CONF_SWITCH_BACK: True,
-        }
-        daily = self._daily(switch)
+        daily = self._daily({CONF_ACCOUNT_CYCLE: True, CONF_SWITCH_BACK: True})
         with patch(
             "src.tasks.SwitchAccountTask.switch_account", return_value=("167250072", "167365281")
         ) as sw:
@@ -193,12 +177,7 @@ class TestDailyAccountCycle(unittest.TestCase):
         daily.do_run.assert_called_once()
 
     def test_no_switch_back_when_second_round_fails(self):
-        switch = MagicMock()
-        switch.config = {
-            SwitchAccountTask.CONF_CYCLE_WITH_DAILY: True,
-            SwitchAccountTask.CONF_SWITCH_BACK: True,
-        }
-        daily = self._daily(switch)
+        daily = self._daily({CONF_ACCOUNT_CYCLE: True, CONF_SWITCH_BACK: True})
         daily.do_run.side_effect = RuntimeError("second round failed")
         with patch(
             "src.tasks.SwitchAccountTask.switch_account", return_value=("167250072", "167365281")

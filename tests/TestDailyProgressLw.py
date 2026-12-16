@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from ok import TaskDisabledException
 
 from src.lw import daily_progress as progress
-from src.tasks.SwitchAccountTask import SwitchAccountTask
+from src.lw.daily_routine_ext import CONF_ACCOUNT_CYCLE, CONF_SWITCH_BACK
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask
 
 BEIJING = timezone(timedelta(hours=8))
@@ -30,7 +30,7 @@ def make_routine(store, outcomes, cycle=False, switch_back=False):
     task.is_chinese = Mock(return_value=True)
     task._active_routine_task = None
     task.sleep_check_interval = 1
-    task.config = {}
+    task.config = {CONF_ACCOUNT_CYCLE: cycle, CONF_SWITCH_BACK: switch_back}
     task.routine_task_configs = {}
     task._retry_plan = ()
     task._retry_return_account = None
@@ -42,12 +42,6 @@ def make_routine(store, outcomes, cycle=False, switch_back=False):
     task.task_failure_details = {}
     task._lw_progress_store = store
     task._lw_clear_round()
-    switch = Mock()
-    switch.config = {
-        SwitchAccountTask.CONF_CYCLE_WITH_DAILY: cycle,
-        SwitchAccountTask.CONF_SWITCH_BACK: switch_back,
-    }
-    task.get_task_by_class = Mock(return_value=switch)
     task.ran = []
 
     def child_for(task_id):

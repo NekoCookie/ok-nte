@@ -1,10 +1,8 @@
-"""[lw] Daily-routine page additions: retry failed items, failure details, account switching."""
+"""[lw] Daily-routine page additions: retry failed items and failure details."""
 
-from ok.ui.qt.kit import Button, Label
-from ok.ui.qt.tasks.config_form import ConfigForm
+from ok.ui.qt.kit import Button
 from ok.ui.qt.tasks.tasks_page import start_task
 
-from src.tasks.SwitchAccountTask import SwitchAccountTask
 from src.ui.foundation.dialogs import show_dialog_and_wait
 
 
@@ -12,7 +10,8 @@ class DailyRoutineTabExtMixin:
     """Attach LW controls to the RU daily-routine tab through explicit hooks.
 
     The RU page already shows the running routine's info and keeps the action bar at the
-    bottom, so only the LW-specific buttons and the account-switch settings are added.
+    bottom, so only the LW-specific buttons are added. The account-switch settings are
+    the routine's own config and show in its form.
     """
 
     retry_button = None
@@ -28,28 +27,6 @@ class DailyRoutineTabExtMixin:
         self.failure_details_button.setEnabled(False)
         self.failure_details_button.clicked.connect(self.lw_show_failure_details)
         action_layout.addWidget(self.failure_details_button)
-
-    def lw_append_switch_account_form(self, routine_form):
-        """Show the account-switch settings (cycle with daily, switch back) under the routine's."""
-
-        switch_task = self.get_task(SwitchAccountTask) if self.executor is not None else None
-        if switch_task is None:
-            return
-        form = ConfigForm(
-            switch_task,
-            switch_task.config,
-            switch_task.default_config,
-            switch_task.config_description,
-            switch_task.config_type,
-        )
-        for editor in form.config_widgets:
-            editor.installEventFilter(self)
-        layout = routine_form.layout()
-        # Before the form's trailing stretch.
-        layout.insertSpacing(layout.count() - 1, 16)
-        layout.insertWidget(layout.count() - 1, Label(self.tr(switch_task.name), "subtitle"))
-        layout.insertSpacing(layout.count() - 1, 8)
-        layout.insertWidget(layout.count() - 1, form)
 
     def lw_retry_failed_items(self):
         routine_task = self.task

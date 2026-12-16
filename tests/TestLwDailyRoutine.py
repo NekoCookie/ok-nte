@@ -9,10 +9,9 @@ from unittest.mock import Mock, patch
 from ok import TaskDisabledException, WaitFailedException
 from ok.task.exceptions import CannotFindException
 
-from src.lw.daily_routine_ext import DailyRoutineAccountResult, status_lists
+from src.lw.daily_routine_ext import CONF_ACCOUNT_CYCLE, DailyRoutineAccountResult, status_lists
 from src.lw.daily_routine_ui_ext import DailyRoutineTabExtMixin
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask, _RoutineStatus
-from src.tasks.SwitchAccountTask import SwitchAccountTask
 
 
 class LwTestDailyRoutineStart(unittest.TestCase):
@@ -338,9 +337,7 @@ class LwTestDailyRoutineStart(unittest.TestCase):
 
     def test_account_cycle_records_second_account_when_run_raises(self):
         task = object.__new__(DailyRoutineTask)
-        switch = Mock()
-        switch.config = {SwitchAccountTask.CONF_CYCLE_WITH_DAILY: True}
-        task.get_task_by_class = Mock(return_value=switch)
+        task.config = {CONF_ACCOUNT_CYCLE: True}
         task.log_info = Mock()
         task.account_results = []
         task.task_failure_details = {}

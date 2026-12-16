@@ -160,7 +160,7 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
         return unknown[0]
 
     def lw_daily_account_cycle(self):
-        """DailyRoutineTask 收尾钩子: "切换账号"任务开了随日常轮换开关时, 自动换号再跑一轮日常。
+        """DailyRoutineTask 收尾钩子: 日常配置开了"跑完自动换号再跑一轮"时, 自动换号再跑一轮日常。
 
         只在 DailyTask.run 的 do_run 正常结束后调用一次; 第二轮直接调 do_run,
         不再经过钩子, 天然不会无限循环。换号目标固定"另一个账号"(不读目标UID配置)。
@@ -168,7 +168,8 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
         第二轮异常则不切回(异常态下盲切可能更糟, 交给用户处理)。
         """
         # 局部 import: SwitchAccountTask → BaseNTETask → 本模块, 顶部引会循环
-        from src.tasks.SwitchAccountTask import SwitchAccountTask, switch_account
+        from src.lw.daily_routine_ext import CONF_ACCOUNT_CYCLE, CONF_SWITCH_BACK
+        from src.tasks.SwitchAccountTask import switch_account
 
         record_result = getattr(self, "lw_record_current_routine_result", None)
 
@@ -182,8 +183,7 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
             if callable(set_current_account):
                 set_current_account(account_uid)
 
-        switch = self.get_task_by_class(SwitchAccountTask)
-        if not switch or not switch.config.get(SwitchAccountTask.CONF_CYCLE_WITH_DAILY):
+        if not self.config.get(CONF_ACCOUNT_CYCLE):
             record_account_result("当前账号")
             return
         self.log_info("日常任务完成, 自动切换账号再跑一轮", notify=True)
@@ -195,7 +195,7 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
         finally:
             # Preserve the known account identity even when the second run aborts.
             record_account_result("账号 2", second_account_uid)
-        if switch.config.get(SwitchAccountTask.CONF_SWITCH_BACK):
+        if self.config.get(CONF_SWITCH_BACK):
             # original 为 None(面板打开时已展开, 没读到折叠态原UID)时退化为"切到另一个"
             self.log_info(
                 f"第二轮日常完成, 切回原账号 {first_account_uid or '<另一个账号>'}",

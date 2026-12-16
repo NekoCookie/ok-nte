@@ -1,9 +1,57 @@
 import copy
+import json
+import os
 from dataclasses import dataclass
 
 from ok import TaskDisabledException, WaitFailedException
+from ok.util.config import Config
+from ok.util.file import get_relative_path
 
 from src.lw import daily_progress as progress
+
+# 换号重跑只有日常用, 存在日常任务自己的配置里。12-17 前这两项放在切换账号任务里
+# (键名为 _LEGACY_ACCOUNT_KEYS 左边的名字), 单独运行切换账号时用不上, 两处界面还各显示一份。
+CONF_ACCOUNT_CYCLE = "跑完自动换号再跑一轮"
+CONF_SWITCH_BACK = "第二轮跑完切回原账号"
+_LEGACY_ACCOUNT_KEYS = {
+    "日常跑完自动换号再跑一轮": CONF_ACCOUNT_CYCLE,
+    "第二轮跑完切回原账号": CONF_SWITCH_BACK,
+}
+_DAILY_CONFIG_NAME = "DailyRoutineTask"
+_SWITCH_CONFIG_NAME = "SwitchAccountTask"
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def migrate_account_cycle_config(folder=None) -> bool:
+    """把切换账号配置里的换号重跑两项搬进日常配置, 日常已有的不覆盖。
+
+    日常和切换账号都在加载配置前调用: 切换账号的配置一加载就会丢掉不再声明的旧键,
+    不管哪个先加载, 先调用的这次都还能读到旧值。
+    """
+    folder = folder or Config.config_folder
+    old = _read_json(get_relative_path(folder, f"{_SWITCH_CONFIG_NAME}.json")) or {}
+    values = {new: old[legacy] for legacy, new in _LEGACY_ACCOUNT_KEYS.items() if legacy in old}
+    target = get_relative_path(folder, f"{_DAILY_CONFIG_NAME}.json")
+    daily = _read_json(target) or {}
+    missing = {key: value for key, value in values.items() if key not in daily}
+    if not missing:
+        return False
+    daily.update(missing)
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(daily, f, ensure_ascii=False, indent=4)
+    except OSError:
+        return False
+    return True
 
 # What a timed-out wait_until condition was looking for, in words a player understands.
 _WAIT_TARGET_NAMES = {
@@ -75,6 +123,19 @@ class DailyRoutineExtMixin:
         self._lw_progress_store = progress.DailyProgressStore()
         self._lw_clear_round()
         self.account_results = self._lw_results_from_state(self._lw_progress_store.load())
+
+    def load_config(self):
+        migrate_account_cycle_config()
+        # 在这里声明而不是 __init__: 排在 RU 的日常配置项后面, 显示在日常设置最下面。
+        self.default_config.update({CONF_ACCOUNT_CYCLE: False, CONF_SWITCH_BACK: False})
+        self.config_description.update(
+            {
+                CONF_ACCOUNT_CYCLE: "日常跑完自动切到登录器记住的另一个账号, 再跑一轮日常",
+                CONF_SWITCH_BACK: "第二轮日常跑完后, 自动切回第一轮所在的账号",
+            }
+        )
+        self.config_type[CONF_ACCOUNT_CYCLE] = {"sub_configs": {True: [CONF_SWITCH_BACK]}}
+        super().load_config()
 
     def lw_begin_daily_run(self):
         self.account_results = []
@@ -492,10 +553,9 @@ class DailyRoutineExtMixin:
             self.do_run()
         finally:
             self.lw_record_current_routine_result(second.get("name") or "账号 2", second["uid"])
-        from src.tasks.SwitchAccountTask import SwitchAccountTask, switch_account
+        from src.tasks.SwitchAccountTask import switch_account
 
-        switch = self.get_task_by_class(SwitchAccountTask)
-        if switch and switch.config.get(SwitchAccountTask.CONF_SWITCH_BACK):
+        if self.config.get(CONF_SWITCH_BACK):
             self.log_info(f"第二个账号跑完, 切回原账号 {first.get('uid') or '<另一个账号>'}", notify=True)
             if first.get("uid"):
                 self.lw_switch_to_daily_account(first["uid"])
@@ -526,11 +586,7 @@ class DailyRoutineExtMixin:
         return progress.day_success_at(state, uid, task_id)
 
     def _lw_cycle_enabled(self):
-        from src.tasks.SwitchAccountTask import SwitchAccountTask
-
-        get_task = getattr(self, "get_task_by_class", None)
-        switch = get_task(SwitchAccountTask) if callable(get_task) else None
-        return bool(switch and switch.config.get(SwitchAccountTask.CONF_CYCLE_WITH_DAILY))
+        return bool(self.config.get(CONF_ACCOUNT_CYCLE))
 
     def _lw_enabled_ids(self):
         return [item["id"] for item in self.normalize_items() if item["enabled"]]

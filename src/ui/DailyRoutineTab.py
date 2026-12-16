@@ -471,7 +471,6 @@ class DailyRoutineTab(DailyRoutineTabExtMixin, CustomTab):  # [lw]
                 routine.config_type,
             )
             self._replace_form(self.routine_scroll, self.routine_form)
-            self.lw_append_switch_account_form(self.routine_form)  # [lw]
 
     def select_task(self, task_id):
         self.selected_task_id = task_id if task_id in self.rows else None

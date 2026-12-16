@@ -9,8 +9,9 @@
 # 因此面板阶段的识别与点击由 HottaPanel 单独完成: 桌面抓屏该窗口区域 → task.ocr(frame=)
 # → PostMessage 直发 SDK 窗口 hwnd(不动真实鼠标, 仍是后台操作)。
 #
-# 切号流程写成模块级函数(接收task参数): DailyTask 的"跑完自动换号再跑一轮"钩子
-# (src/lw/nte_task_ext.py 的 lw_daily_account_cycle)在 DailyTask 自身实例上执行,
+# 本任务是手动换号工具, 只有"目标账号UID"一项配置。日常的换号重跑开关在日常任务自己的配置里
+# (src/lw/daily_routine_ext.py), 切号流程写成模块级函数(接收task参数): 日常的换号钩子
+# (src/lw/nte_task_ext.py 的 lw_daily_account_cycle)在日常任务自身实例上执行,
 # 避免跨任务实例调用 sleep/operate 的运行态问题。
 import re
 
@@ -44,37 +45,25 @@ SDK_CLASS_HINT = "QWindowToolSaveBitsOwnDC"
 
 class SwitchAccountTask(NTEOneTimeTask, BaseNTETask):
     CONF_TARGET_UID = "目标账号UID"
-    CONF_CYCLE_WITH_DAILY = "日常跑完自动换号再跑一轮"
-    CONF_SWITCH_BACK = "第二轮跑完切回原账号"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "切换账号"
         self.description = "退出当前账号, 从HOTTA已记住的账号列表免密切换到另一个账号并进入游戏"
         self.icon = task_icon("login")
-        self.show_in_task_tab = False
-        self.default_config.update(
-            {
-                self.CONF_TARGET_UID: "",
-                self.CONF_CYCLE_WITH_DAILY: False,
-                self.CONF_SWITCH_BACK: False,
-            }
-        )
+        self.default_config.update({self.CONF_TARGET_UID: ""})
         self.config_description.update(
             {
-                self.CONF_TARGET_UID: "登录面板账号条目下方的数字ID; 留空=自动切到列表中另一个账号",
-                self.CONF_CYCLE_WITH_DAILY: "运行日常任务时, 跑完自动切到另一个账号再跑一轮日常(无需手动运行本任务)",
-                self.CONF_SWITCH_BACK: "第二轮日常跑完后, 自动切回第一轮所在的账号",
+                self.CONF_TARGET_UID: "登录面板账号条目下方的数字ID; 留空=自动切到列表中另一个账号。"
+                "日常跑完换号再跑一轮的开关在日常任务的设置里",
             }
         )
-        # 切回开关仅在轮换开关打开时展示
-        self.config_type.update(
-            {
-                self.CONF_CYCLE_WITH_DAILY: {
-                    "sub_configs": {True: [self.CONF_SWITCH_BACK]},
-                },
-            }
-        )
+
+    def load_config(self):
+        from src.lw.daily_routine_ext import migrate_account_cycle_config
+
+        migrate_account_cycle_config()  # 旧版换号重跑开关在本任务配置里, 加载前先搬给日常
+        super().load_config()
 
     def run(self):
         super().run()
