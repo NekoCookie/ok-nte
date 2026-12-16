@@ -43,6 +43,21 @@ CARD_AREA_ROI = (0.32, 0.29, 0.72, 0.75)
 CARD_AREA_ROW_SPLIT = 0.52  # y ratio between the two card rows
 SLOT_FULL_ROI = (0.25, 0.45, 0.75, 0.55)
 
+# Land expansion (地块扩张): the shop's right panel sells tiles; its top-left one is plain land.
+LAND_TILE_CENTER = (0.807, 0.542)
+LAND_PRICE_DIGITS_ROI = (0.805, 0.600, 0.832, 0.642)  # recognition only, like the money
+LAND_SLOT = 8  # after the 8 card slots, so a building at the same price goes first
+# The tile dialog: an isometric grid, one step is (110, 60) px at 2560 wide. A yellow-outlined
+# preview tile sits where the next tile goes; clicking a cell moves it there.
+LAND_HINT_ROI = (0.35, 0.78, 0.72, 0.84)
+LAND_CONFIRM_ROI = (0.79, 0.88, 0.98, 0.97)
+LAND_CLOSE = (0.941, 0.192)
+LAND_AREA = (0.10, 0.25, 0.90, 0.76)  # where tiles are drawn (above the hint bar)
+LAND_STEP = (110, 60)
+LAND_BRIGHT = 100  # tile tops are 190+; empty cells and grid lines stay below 40
+LAND_HINT_RE = re.compile(r"选择地块位置")
+CONFIRM_RE = re.compile(r"^确认$")
+
 # Level choice (小关/大关/底关): 选择/跳过 sit under whichever level is current.
 LEVEL_BUTTON_ROI = (0.10, 0.75, 0.97, 0.85)
 
@@ -127,10 +142,16 @@ def choose_offer(offers, money: int, skipped=()) -> Offer | None:
 
 def read_money_digits(frame, recognise) -> int | None:
     """Money from the fixed digits crop; recognise(image) -> (text, confidence)."""
+    return read_digits(frame, MONEY_DIGITS_ROI, recognise)
+
+
+def read_digits(frame, roi, recognise) -> int | None:
+    """Number in a fixed crop; recognise(image) -> (text, confidence). A lone digit is often
+    missed by text detection, so recognise the crop directly."""
     if frame is None:
         return None
     height, width = frame.shape[:2]
-    x1, y1, x2, y2 = MONEY_DIGITS_ROI
+    x1, y1, x2, y2 = roi
     crop = frame[round(y1 * height):round(y2 * height), round(x1 * width):round(x2 * width)]
     if crop.size == 0:
         return None
@@ -139,6 +160,64 @@ def read_money_digits(frame, recognise) -> int | None:
     if confidence < MONEY_DIGITS_MIN_CONFIDENCE or not NUMBER_RE.match(text):
         return None
     return int(text)
+
+
+@dataclass(frozen=True)
+class LandGrid:
+    centers: dict  # cell (a, b) -> top-face center (x, y) px, cells inside LAND_AREA
+    occupied: frozenset  # cells with a tile top (the preview included)
+    preview: tuple | None  # cell under the yellow-outlined preview
+
+
+def read_land_grid(frame) -> LandGrid | None:
+    """Cells on the lattice through the topmost tile vertex; None when no tile is visible."""
+    height, width = frame.shape[:2]
+    scale = width / 2560
+    x1, y1, x2, y2 = (round(r * n) for r, n in zip(LAND_AREA, (width, height, width, height)))
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    bright = gray[y1:y2, x1:x2] > LAND_BRIGHT
+    rows = np.nonzero(bright.any(axis=1))[0]
+    if not len(rows):
+        return None
+    top = rows[0]
+    xs = np.nonzero(bright[top:top + max(2, round(3 * scale))].any(axis=0))[0]
+    x0, y0 = x1 + xs.mean(), y1 + top
+    dx, dy = LAND_STEP[0] * scale, LAND_STEP[1] * scale
+    half_w, half_h = max(1, round(15 * scale)), max(1, round(8 * scale))
+    centers, occupied = {}, set()
+    for a in range(-10, 11):
+        for b in range(-10, 11):
+            cx, cy = x0 + dx * (a - b), y0 + dy * (a + b + 1)
+            # Sample below the center: the side faces of the tiles behind reach down to it.
+            sx, sy = round(cx), round(cy + dy / 2)
+            if not (x1 + dx <= cx <= x2 - dx and y1 <= cy and sy + half_h <= y2):
+                continue
+            centers[(a, b)] = (cx, cy)
+            if gray[sy - half_h:sy + half_h, sx - half_w:sx + half_w].mean() > LAND_BRIGHT:
+                occupied.add((a, b))
+    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    yellow = (hsv[..., 0] >= 15) & (hsv[..., 0] <= 35) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)
+    preview = None
+    ys, xs = np.nonzero(yellow)
+    if len(xs) > 100 * scale:
+        px, py = x1 + xs.mean(), y1 + ys.mean()
+        preview = min(centers, key=lambda c: (centers[c][0] - px) ** 2 + (centers[c][1] - py) ** 2,
+                      default=None)
+    return LandGrid(centers, frozenset(occupied), preview)
+
+
+def choose_land_cell(grid: LandGrid) -> tuple | None:
+    """An empty cell next to the land (the preview is not land), most land neighbours first."""
+    land = grid.occupied - {grid.preview}
+
+    def neighbours(cell):
+        a, b = cell
+        return sum((n in land) for n in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)))
+
+    candidates = [c for c in grid.centers if c not in grid.occupied and neighbours(c)]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda c: (-neighbours(c), c))
 
 
 def _elapsed(timer) -> str:
@@ -253,6 +332,10 @@ class CityTycoonTaskMixin:
     LEAVE_BOARD_TIMEOUT = 5.0
     PICK_VERIFY_TIMEOUT = 1.5
     PICK_CONFIRM_ATTEMPTS = 3
+    LAND_DIALOG_TIMEOUT = 2.0
+    LAND_MOVE_TIMEOUT = 1.5
+    LAND_CELL_ATTEMPTS = 3
+    LAND_CLOSE_TIMEOUT = 3.0
 
     def configure_city_tycoon(self):
         self.default_config.update({self.CONF_EXTRA_WORDS: ""})
@@ -322,6 +405,12 @@ class CityTycoonTaskMixin:
     def city_slot_full_shown(self) -> bool:
         return bool(self._city_ocr(SLOT_FULL_ROI, SLOT_FULL_RE))
 
+    def city_land_price(self) -> int | None:
+        try:
+            return read_digits(self.frame, LAND_PRICE_DIGITS_ROI, self._city_recognise)
+        except Exception:
+            return None
+
     def city_read_offers(self) -> list[Offer]:
         width = self.screen_width
         rows = [
@@ -375,7 +464,8 @@ class CityTycoonTaskMixin:
         """Buy the most expensive affordable card until none fits, then press 下一关.
 
         Card packs come last: only the money no card fits goes to them (opening one leads to a
-        card-pick screen). Strategy cards stop for this visit once their slots are full.
+        card-pick screen). Strategy cards stop for this visit once their slots are full; from then
+        on one plain land tile is bought per visit, ranked by its price like a card.
         """
         self.next_frame()
         kinds = self.city_read_card_kinds()
@@ -395,6 +485,10 @@ class CityTycoonTaskMixin:
                 self.screenshot("city_tycoon_money_unreadable")
                 break
             offers = self.city_read_offers()
+            if getattr(self, "_city_strategy_full", False) and LAND_SLOT not in skipped:
+                land_price = self.city_land_price()
+                if land_price:
+                    offers.append(Offer(LAND_SLOT, land_price))
             offer = choose_offer(offers, money, skipped)
             self.info_set("金币", money)
             if offer is None:
@@ -415,16 +509,100 @@ class CityTycoonTaskMixin:
                 self.screenshot("city_tycoon_shop_done")
                 break
             confirmed = False
+            if offer.slot == LAND_SLOT:
+                skipped.add(LAND_SLOT)  # One tile a visit, bought or not.
+                if self.city_buy_land(money):
+                    self.info_incr("已买地块")
+                continue
             result = self.city_buy(offer, money)
             if result == "bought":
                 bought += 1
                 self.info_incr("已买卡牌")
             elif result == "full" or kinds.get(offer.slot) == STRATEGY:
                 # No money drop on a strategy card means the same thing as the toast.
+                # Kept for the whole run: from then on one land tile is bought per shop visit.
+                self._city_strategy_full = True
                 skipped |= {s for s, kind in kinds.items() if kind == STRATEGY}
             else:
                 skipped.add(offer.slot)
         return self.city_next_level()
+
+    # ---------- land ----------
+
+    def city_land_dialog(self) -> bool:
+        return bool(self._city_ocr(LAND_HINT_ROI, LAND_HINT_RE))
+
+    def city_buy_land(self, money: int) -> bool:
+        """Open the plain land tile from the shop and place it next to the land."""
+        self.operate_click(*LAND_TILE_CENTER, action_name="city_land_tile")
+        timer = self.clock.timer(timeout=self.LAND_DIALOG_TIMEOUT)
+        while not timer.expired():
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
+            if self.city_land_dialog():
+                break
+        else:
+            self.log_info("铺满全城: 点地块后未出现地块扩张界面, 跳过")
+            return False
+        if not self.city_land_place():
+            return False
+        now = self.city_read_money_patiently()
+        self.log_info(f"铺满全城: 买下地块, 金币{money}->{now}")
+        return True
+
+    def _city_land_grid(self) -> LandGrid | None:
+        return read_land_grid(self.frame) if self.frame is not None else None
+
+    def city_land_place(self) -> bool:
+        """Move the preview to an empty cell next to the land, then 确认; close on failure."""
+        for _ in range(self.LAND_CELL_ATTEMPTS):
+            self.next_frame()
+            grid = self._city_land_grid()
+            cell = choose_land_cell(grid) if grid is not None else None
+            if cell is None:
+                break
+            width = self.screen_width
+            x, y = grid.centers[cell]
+            self.operate_click(x / width, y / self.screen_height, action_name="city_land_cell")
+            # The preview moves to the clicked cell; its lattice index may shift with it, so
+            # compare pixel positions.
+            moved = False
+            timer = self.clock.timer(timeout=self.LAND_MOVE_TIMEOUT)
+            while not moved and not timer.expired():
+                self.sleep(self.POLL_INTERVAL)
+                self.next_frame()
+                after = self._city_land_grid()
+                if after is not None and after.preview is not None:
+                    px, py = after.centers[after.preview]
+                    moved = abs(px - x) + abs(py - y) < LAND_STEP[0] * width / 2560 / 2
+            if moved:
+                return self.city_land_confirm()
+            self.log_info(f"铺满全城: 点了地块格子{cell}但预览没有移过去")
+        self.log_info("铺满全城: 找不到可以扩张的地块位置, 关闭地块扩张", notify=True)
+        self.screenshot("city_tycoon_land_failed")
+        self.operate_click(*LAND_CLOSE, action_name="city_land_close")
+        self.city_wait_land_closed()
+        return False
+
+    def city_land_confirm(self) -> bool:
+        buttons = self._city_ocr(LAND_CONFIRM_ROI, CONFIRM_RE)
+        if not buttons:
+            self.log_info("铺满全城: 地块扩张界面没找到确认", notify=True)
+            self.screenshot("city_tycoon_land_failed")
+            self.operate_click(*LAND_CLOSE, action_name="city_land_close")
+            self.city_wait_land_closed()
+            return False
+        self.operate_click(buttons[0], action_name="city_land_confirm")
+        return self.city_wait_land_closed()
+
+    def city_wait_land_closed(self) -> bool:
+        timer = self.clock.timer(timeout=self.LAND_CLOSE_TIMEOUT)
+        while not timer.expired():
+            self.sleep(self.POLL_INTERVAL)
+            self.next_frame()
+            if not self.city_land_dialog():
+                return True
+        return False
 
     def city_next_level(self) -> bool:
         for _ in range(self.NEXT_LEVEL_ATTEMPTS):
@@ -661,6 +839,7 @@ class CityTycoonTaskMixin:
 
     def city_tycoon_run(self):
         self.info_set("已买卡牌", 0)
+        self._city_strategy_full = False
         unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
         idle = None
         while True:
@@ -670,6 +849,11 @@ class CityTycoonTaskMixin:
             if self.city_in_shop():
                 self.info_set("状态", "卡牌商店")
                 self.city_shop_step()
+                unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
+                continue
+            if self.city_land_dialog():
+                self.info_set("状态", "地块扩张")
+                self.city_land_place()
                 unknown = self.clock.timer(timeout=self.UNKNOWN_SCENE_TIMEOUT)
                 continue
             early = self.city_early_clear_button()

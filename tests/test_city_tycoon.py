@@ -533,3 +533,120 @@ class TestExtraText(unittest.TestCase):
         task = _FakeOther("继续", ["确认"])
         self.assertFalse(task.city_click_extra_text())
         self.assertEqual(task.clicked, [])
+
+
+def _land_frame(land, preview):
+    """2560x1440 dialog: white tile tops for land cells, a grey yellow-outlined preview."""
+    frame = np.full((H, W, 3), 18, np.uint8)
+    dx, dy = ct.LAND_STEP
+
+    def diamond(cell):
+        a, b = cell
+        x, y = 1410 + dx * (a - b), 383 + dy * (a + b)
+        return np.array([(x, y), (x + dx, y + dy), (x, y + 2 * dy), (x - dx, y + dy)], np.int32)
+
+    for cell in land:
+        cv2.fillPoly(frame, [diamond(cell)], (244, 244, 244))
+    if preview is not None:
+        cv2.fillPoly(frame, [diamond(preview)], (194, 192, 190))
+        cv2.polylines(frame, [diamond(preview)], True, (40, 200, 250), 3)
+    return frame
+
+
+class TestLandGrid(unittest.TestCase):
+    BLOCK = [(u, v) for u in (1, 2, 3) for v in (1, 2, 3)]
+
+    def test_preview_is_not_land_and_target_touches_land(self):
+        grid = ct.read_land_grid(_land_frame(self.BLOCK, (0, 1)))
+        land = grid.occupied - {grid.preview}
+        self.assertEqual(len(land), 9)
+        self.assertIsNotNone(grid.preview)
+        target = ct.choose_land_cell(grid)
+        self.assertNotIn(target, grid.occupied)
+        a, b = target
+        self.assertTrue({(a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)} & land)
+
+    def test_scaled_frames(self):
+        frame = _land_frame(self.BLOCK, (0, 3))
+        for size in ((1920, 1080), (3840, 2160)):
+            grid = ct.read_land_grid(cv2.resize(frame, size))
+            self.assertEqual(len(grid.occupied - {grid.preview}), 9)
+            self.assertIsNotNone(ct.choose_land_cell(grid))
+
+    def test_nothing_drawn(self):
+        self.assertIsNone(ct.read_land_grid(_land_frame([], None)))
+
+
+class _FakeLandShop(_FakeShop):
+    """Shop plus the land panel; the tile dialog closes on 确认 and charges the tile."""
+
+    def __init__(self, money, prices, land_price=3, moves=True, **kwargs):
+        super().__init__(money, prices, slots_full=True, **kwargs)
+        self.land_price = land_price
+        self.moves = moves
+        self.dialog = False
+        self.preview = (0, 1)
+        self.land_bought = 0
+        self.frame = None
+
+    def city_land_price(self):
+        return self.land_price
+
+    def _city_land_grid(self):
+        return ct.read_land_grid(_land_frame(TestLandGrid.BLOCK, self.preview))
+
+    def ocr(self, box, match=None):
+        if box == ct.LAND_HINT_ROI:
+            return [Box(0, 0, 1, 1, name="请选择地块位置并购买")] if self.dialog else []
+        if box == ct.LAND_CONFIRM_ROI:
+            return [Box(2100, 1300, 300, 60, name="确认")] if self.dialog else []
+        if box == ct.SHOP_TITLE_ROI and self.dialog:
+            return []
+        return super().ocr(box, match)
+
+    def operate_click(self, x, y=-1, action_name=None, **_kwargs):
+        if action_name == "city_land_tile":
+            self.dialog = True
+        elif action_name == "city_land_cell" and self.moves:
+            self.preview = self._drawing_cell(x * W, y * H)
+        elif action_name == "city_land_confirm":
+            self.dialog = False
+            self.money -= self.land_price
+            self.land_bought += 1
+        elif action_name == "city_land_close":
+            self.dialog = False
+        else:
+            super().operate_click(x, y, action_name=action_name)
+
+    @staticmethod
+    def _drawing_cell(px, py):
+        dx, dy = ct.LAND_STEP
+        # Center of drawing cell (a, b): (1410 + dx (a - b), 383 + dy (a + b + 1)).
+        s, d = (py - 383) / dy - 1, (px - 1410) / dx
+        return round((s + d) / 2), round((s - d) / 2)
+
+
+class TestLandShop(unittest.TestCase):
+    def test_land_bought_once_after_strategy_full(self):
+        shop = _FakeLandShop(20, {3: 7, 1: 5})
+        self.assertTrue(shop.city_shop_step())
+        # 3 toasts "full"; building 5, then land 3 once; 12 left but nothing else to buy.
+        self.assertEqual(shop.bought, [1])
+        self.assertEqual(shop.land_bought, 1)
+        self.assertEqual(shop.money, 12)
+        # Placed on an empty cell touching the 3x3 block.
+        a, b = shop.preview
+        self.assertNotIn(shop.preview, TestLandGrid.BLOCK)
+        self.assertTrue({(a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)} & set(TestLandGrid.BLOCK))
+
+    def test_no_land_before_strategy_full(self):
+        shop = _FakeLandShop(20, {1: 5})
+        shop.slots_full = False
+        self.assertTrue(shop.city_shop_step())
+        self.assertEqual(shop.land_bought, 0)
+
+    def test_preview_that_does_not_move_closes_dialog(self):
+        shop = _FakeLandShop(20, {3: 7}, moves=False)
+        shop.city_shop_step()
+        self.assertEqual(shop.land_bought, 0)
+        self.assertFalse(shop.dialog)
