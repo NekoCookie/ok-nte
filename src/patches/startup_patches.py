@@ -31,6 +31,9 @@ def install_startup_patches():
         from src.lw.window_screen_patch import install_window_screen_patch  # [lw] 回到关闭时的屏幕
 
         install_window_screen_patch()  # [lw]
+        from src.lw.task_selection_patch import install_task_selection_patch  # [lw] 重启后选中上次的任务
+
+        install_task_selection_patch()  # [lw]
         from src.lw.touch_scroll_patch import install_touch_scroll_patch  # [lw] 主窗口创建慢一倍
 
         install_touch_scroll_patch()  # [lw]
