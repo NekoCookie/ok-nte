@@ -464,7 +464,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
 
     def abyss_open_route(self) -> AbyssRoute | None:
         self.ensure_main()
-        self.open_f1_domain_page()
+        self.open_f1_domain()
         tabs = self._abyss_ocr(self.TAB_ROI, TAB_RE)
         if tabs:
             self.operate_click(tabs[0])

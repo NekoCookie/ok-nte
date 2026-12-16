@@ -6,7 +6,7 @@
 # - lw_click_phone_menu: ESC 手机菜单按图标下方文字定位入口, 游戏调整图标排列后仍能点准
 #   (接线: GiftTask._enter_gift_page_from_main 一行调用)
 # - lw_click_f1_sidebar: F1 探索指南侧栏按图标识别点击, 以目标页面特征确认, 游戏调整侧栏后仍能点准
-#   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain_page 各一行)
+#   (接线: DailyClaimTask/DailyTask 打开活跃度, BaseNTETask.open_f1_domain 各一行)
 # - lw_click_f1_travel: F1 条目点"前往"后没打开地图就重点, 等到地图传送按钮再传送;
 #   点了"传送"地图还停着(传送按钮又出现 3 秒)就再点, 最多 3 次
 #   (接线: AnomalyHunter/AnomalyTask/CinemaDateTask/FountainTask 点"前往"处各一行)

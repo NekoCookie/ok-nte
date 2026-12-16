@@ -548,6 +548,21 @@ class TestAbyssRetargetInterrupt(unittest.TestCase):
         task.reset_to_false.assert_called_once()
 
 
+class TestAbyssOpenRoute(unittest.TestCase):
+    def test_open_route_uses_current_ru_f1_domain_entry(self):
+        # patch.object fails when the RU method is renamed, unlike a Mock on the mixin.
+        task = object.__new__(AbyssTask)
+        task.ensure_main = Mock()
+        task._abyss_ocr = Mock(return_value=[])
+        task.operate_click = Mock()
+        task.wait_until = Mock(return_value=None)
+        with patch.object(AbyssTask, "open_f1_domain") as open_domain:
+            with self.assertRaises(ax.AbyssAbort):
+                task.abyss_open_route()
+        open_domain.assert_called_once_with()
+        task.operate_click.assert_called_once_with(*task.TAB_FALLBACK)
+
+
 class TravelTask(ax.AbyssTaskMixin):
     def __init__(self, travel_visible, in_team=False, interac=False):
         self.travel = [text("传送", 0.858, 0.893)] if travel_visible else []
