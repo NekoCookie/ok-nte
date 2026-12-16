@@ -155,7 +155,7 @@ class ProcessLoopbackTests(unittest.TestCase):
 
 
 class SoundListenerTests(unittest.TestCase):
-    def test_counter_sample_fits_listener_matching_window(self):
+    def test_counter_sample_fits_listener_matching_window(self):  # [lw]
         from src.sound_trigger.SoundListener import SoundListener
 
         sample_path = Path(__file__).resolve().parents[1] / "assets" / "sounds" / "counter.wav"

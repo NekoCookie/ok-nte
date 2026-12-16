@@ -653,7 +653,7 @@ class CombatPlanner(CombatPlannerExtMixin, _PlannerRuntime):  # [lw]
             self._log_switch_decision(current_char, reaction_decision)
             return reaction_decision
 
-        switch_request_decision = finalize(
+        switch_request_decision = finalize(  # [lw]
             self._switch_request_decision(current_char, context, has_intro)
         )
         if switch_request_decision is not None:

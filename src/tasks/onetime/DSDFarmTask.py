@@ -217,7 +217,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] æ’å
         elif location == self.locations[2]:
             self.map_zoom(zoom="mid")
 
-    def deside_action(self) -> bool:
+    def deside_action(self) -> bool:  # [lw] returns whether a fight happened
         self.do_teleport_on_spot = False
         location = self.config.get(self.CONF_LOCATION, None)
 
@@ -229,7 +229,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] æ’å
             return self.location_2()
         return False
 
-    def location_0(self) -> bool:
+    def location_0(self) -> bool:  # [lw]
         fought = self.walk_until_combat(run=True, delay=1)
         if fought:
             self.deside_combat_action()
@@ -239,7 +239,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] æ’å
         )
         return fought
 
-    def location_1(self) -> bool:
+    def location_1(self) -> bool:  # [lw]
         self.send_key_down("w")
         self.sleep(0.37)
         self.send_key_down("lshift")
@@ -263,7 +263,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] æ’å
             self.sleep(0.8)
         self.sleep(2)
         self.send_key_up("w")
-        fought = bool(self.wait_until(self.in_combat, time_out=10))
+        fought = bool(self.wait_until(self.in_combat, time_out=10))  # [lw]
         if fought:
             self.deside_combat_action()
         self.sleep(0.5)
@@ -273,7 +273,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] æ’å
         )
         return fought
 
-    def location_2(self) -> bool:
+    def location_2(self) -> bool:  # [lw]
         self.send_key_down("w")
         self.sleep(0.20)
         self.send_key("lshift")
@@ -283,7 +283,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] æ’å
         self.send_key_up("w")
         self.sleep(2.10)
         self.send_key_up("a")
-        fought = bool(self.wait_until(self.in_combat, time_out=10))
+        fought = bool(self.wait_until(self.in_combat, time_out=10))  # [lw]
         if fought:
             self.deside_combat_action()
         self.sleep(0.5)

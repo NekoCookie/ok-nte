@@ -77,7 +77,7 @@ class TestCombatSession(unittest.TestCase):
         task.start_char = object()
         task.switch_calls = 0
 
-        def switch_to_start(**_kwargs):
+        def switch_to_start(**_kwargs):  # [lw] LW passes opening options
             task.switch_calls += 1
             task.current_char = task.start_char
 

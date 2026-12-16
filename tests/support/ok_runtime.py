@@ -49,7 +49,7 @@ _TEST_CUSTOM_CHARS_ROOT = tempfile.TemporaryDirectory(
     prefix="ok_nte_test_custom_chars_",
     ignore_cleanup_errors=True,
 )
-_TEST_SCREENSHOTS_ROOT = tempfile.TemporaryDirectory(
+_TEST_SCREENSHOTS_ROOT = tempfile.TemporaryDirectory(  # [lw]
     prefix="ok_nte_test_screenshots_",
     ignore_cleanup_errors=True,
 )
@@ -134,7 +134,7 @@ def install_ok_test_runtime_isolation() -> None:
             # setup, which is unnecessary for these tests and can be locked
             # by another local ok-script process on Windows.
             test_config["disable_file_log"] = True
-            # Screenshot startup clears its output folders in debug mode.
+            # [lw] Screenshot startup clears its output folders in debug mode.
             # Never pass the live application's screenshot directories to tests.
             test_config["screenshots_folder"] = os.path.join(_TEST_SCREENSHOTS_ROOT.name, "frames")
             test_config["click_screenshots_folder"] = os.path.join(

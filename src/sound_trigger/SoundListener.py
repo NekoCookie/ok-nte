@@ -322,7 +322,7 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
             if self.is_computation_required and not self.is_computation_required():
                 continue
 
-            norm_window = self._prepare_stream_waveform(audio_window)
+            norm_window = self._prepare_stream_waveform(audio_window)  # [lw]
             dodge_score = self._match_normalized(norm_window, self._sample_waveform)
             counter_score = 0.0
             if self._counter_sample_waveform is not None:

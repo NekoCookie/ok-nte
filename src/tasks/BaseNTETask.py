@@ -52,7 +52,7 @@ MOUSE_CONTROL_WARNING = (
 
 
 class BaseNTETask(
-    NTETaskExtMixin,
+    NTETaskExtMixin,  # [lw]
     CharUIMixin,
     MovementMixin,
     VisionMixin,
@@ -224,6 +224,7 @@ class BaseNTETask(
             self.log_warning(f"OCR number parse error: {result}")
             return 0
 
+    # fmt: off
     def click(self, x: int | Box | List[Box] = -1, y=-1, move_back=None, name=None,
               interval=-1, move=None, down_time=0.02, after_sleep=0, key='left',
               hcenter=False, vcenter=False, action_name=None) -> Any:
@@ -1208,7 +1209,8 @@ def confirm_mask(image):
 
 def exit_mask(image):
     mask = iu.create_color_mask(image, exit_white_color, to_bgr=False)
-    return iu.morphology_mask(mask, kernel_size=5, to_bgr=False)
+    dilated_mask = iu.morphology_mask(mask, kernel_size=5, to_bgr=False)
+    return dilated_mask
 
 
 interac_pink_color = {

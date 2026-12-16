@@ -129,7 +129,7 @@ class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
                     dodge_all_attacks,
                     threshold,
                     counter_attack_threshold,
-                    ordinary_dodge_wait,
+                    ordinary_dodge_wait,  # [lw]
                 ) = self._pending_config
 
             self._enable_sound_trigger = enable_sound_trigger

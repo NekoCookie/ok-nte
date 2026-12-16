@@ -152,6 +152,7 @@ class TestGiftTask(unittest.TestCase):
         task.ocr = lambda *_args, **_kwargs: False
         task._read_character_gift_remaining = lambda: 3
         task._find_gift_box = lambda _profile: object()
+        # [lw] Fixtures for the LW resend-on-missed-click retry.
         task.find_one = lambda *_args, **_kwargs: None
         task.get_unlimit_gift_box = lambda box: box
         task.log_info = lambda _message: None
