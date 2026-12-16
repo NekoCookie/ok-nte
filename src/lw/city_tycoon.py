@@ -49,6 +49,8 @@ LEVEL_BUTTON_ROI = (0.10, 0.75, 0.97, 0.85)
 # Board: 一键出牌 is only clickable while its ALL icon is pink; it greys out once played.
 # Text OCR cannot tell the two states apart, so match the icon+button in colour.
 PLAY_TEMPLATE = os.path.join("assets", "lw_city_tycoon", "play_all.png")
+# Under the mouse the pill turns pink and the ALL icon dark red: still clickable.
+PLAY_HOVER_TEMPLATE = os.path.join("assets", "lw_city_tycoon", "play_all_hover.png")
 PLAY_TEMPLATE_WIDTH = 2560  # screenshot width the template was cut from
 PLAY_SEARCH_ROI = (0.77, 0.61, 0.99, 0.72)
 # 2026-12-16 shots: clickable 1.00, greyed 0.78 (TM_CCOEFF_NORMED).
@@ -175,13 +177,23 @@ def buy_button_roi(slot: int) -> tuple[float, float, float, float]:
 
 
 @cache
-def _play_template() -> np.ndarray | None:
-    return cv2.imread(PLAY_TEMPLATE, cv2.IMREAD_COLOR)
+def _play_template(path: str = PLAY_TEMPLATE) -> np.ndarray | None:
+    return cv2.imread(path, cv2.IMREAD_COLOR)
 
 
 def find_play_button(frame, roi) -> tuple[Box | None, float, float]:
-    """Clickable 一键出牌 inside roi=(x1, y1, x2, y2) pixels: (box, match, icon colour share)."""
-    template = _play_template()
+    """Clickable 一键出牌, normal or under the mouse: (box, best match, icon colour share)."""
+    best = (None, 0.0, 0.0)
+    for path in (PLAY_TEMPLATE, PLAY_HOVER_TEMPLATE):
+        found = _find_play_template(frame, roi, _play_template(path))
+        if found[0] is not None:
+            return found
+        if found[1] > best[1]:
+            best = found
+    return best
+
+
+def _find_play_template(frame, roi, template) -> tuple[Box | None, float, float]:
     if frame is None or template is None:
         return None, 0.0, 0.0
     scale = frame.shape[1] / PLAY_TEMPLATE_WIDTH

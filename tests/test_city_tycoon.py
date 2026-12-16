@@ -263,6 +263,11 @@ class TestPlayButton(unittest.TestCase):
         self.assertIsNotNone(box)
         self.assertEqual((box.x, box.y), (2040, 915))
 
+    def test_button_under_the_mouse_is_found(self):
+        box = self.find(self.frame_with(cv2.imread(ct.PLAY_HOVER_TEMPLATE)))
+        self.assertIsNotNone(box)
+        self.assertEqual((box.x, box.y), (2040, 915))
+
     def test_greyed_button_is_not_clickable(self):
         grey = cv2.cvtColor(cv2.cvtColor(cv2.imread(ct.PLAY_TEMPLATE), cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
         self.assertIsNone(self.find(self.frame_with(grey)))
