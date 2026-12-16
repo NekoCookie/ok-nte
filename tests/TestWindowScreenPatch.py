@@ -9,6 +9,7 @@ from src.lw import window_screen_patch
 from src.lw.window_screen_patch import (
     STORE_KEY,
     find_saved_screen,
+    keep_maximized,
     record_window_screen,
     restore_on_saved_screen,
 )
@@ -127,14 +128,52 @@ class TestWindowScreenPatch(unittest.TestCase):
             self.assertIsNone(find_saved_screen([9000, 0, 100, 100]))  # screen unplugged
             self.assertIsNone(find_saved_screen([]))
 
+    def test_bring_to_front_keeps_a_maximized_window_maximized(self):
+        # 2026-12-17: the framework's bring_to_front calls SW_RESTORE right after showing.
+        window = mock.MagicMock()
+        window.isMaximized.return_value = True
+        maximize = mock.Mock()
+
+        keep_maximized(window, mock.Mock(), lambda: False, maximize)
+        maximize.assert_called_once_with()
+
+        maximize.reset_mock()
+        keep_maximized(window, mock.Mock(), lambda: True, maximize)
+        maximize.assert_not_called()
+
+        window.isMaximized.return_value = False
+        keep_maximized(window, mock.Mock(), lambda: False, maximize)
+        maximize.assert_not_called()
+
+    def test_close_saves_geometry_before_the_framework_closes(self):
+        from ok.ui.qt import MainWindow as main_window_module
+
+        window_class = main_window_module.MainWindow
+        for name in ("set_window_size", "update_ok_config", "bring_to_front", "closeEvent"):
+            self.addCleanup(setattr, window_class, name, getattr(window_class, name))
+        calls = []
+        window_class.closeEvent = lambda self, event: calls.append("close")
+        window_screen_patch.install_window_screen_patch(store_of=mock.MagicMock)
+        window = mock.MagicMock(shown=True)
+        window.isMinimized.return_value = False
+        window.update_ok_config.side_effect = lambda: calls.append("save")
+
+        window_class.closeEvent(window, object())
+        self.assertEqual(calls, ["save", "close"])
+
+        calls.clear()
+        window.update_ok_config.side_effect = RuntimeError("disk full")
+        window_class.closeEvent(window, object())
+        self.assertEqual(calls, ["close"])
+
     def test_install_wraps_framework_sizing_once(self):
         from ok.ui.qt import MainWindow as main_window_module
 
         window_class = main_window_module.MainWindow
         original = window_class.set_window_size
         original_update = window_class.update_ok_config
-        self.addCleanup(setattr, window_class, "set_window_size", original)
-        self.addCleanup(setattr, window_class, "update_ok_config", original_update)
+        for name in ("set_window_size", "update_ok_config", "bring_to_front", "closeEvent"):
+            self.addCleanup(setattr, window_class, name, getattr(window_class, name))
         window_screen_patch.install_window_screen_patch()
         patched = window_class.set_window_size
         patched_update = window_class.update_ok_config

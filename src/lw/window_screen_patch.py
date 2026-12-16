@@ -13,12 +13,25 @@ recorded with every geometry save in ``lw_window_screen.json`` (Config drops key
 from its defaults, so it cannot live in ``_ok.json``), and a maximized window reopens on
 that screen. The framework also restores maximized only when ``window_y > 0``; a window
 maximized at the top edge saved y=0, so maximized state is always applied here.
+
+Two more framework gaps undid it on 2026-12-17:
+- ``bring_to_front`` calls native ``ShowWindow(SW_RESTORE)``, and the framework calls it right
+  after showing the window, so a window restored maximized was always shown normal. Qt still
+  reports maximized at that point, so ``showMaximized()`` does nothing; it is re-maximized
+  natively.
+- The geometry is saved only by a handler task 1s after a move. Right after start the handler
+  is busy, so a window moved and closed within seconds kept the old position; it is now also
+  saved when the window closes.
 """
 
+import os
 from functools import wraps
 
+from ok import Logger
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QGuiApplication
+
+logger = Logger.get_logger(__name__)
 
 STORE_NAME = "lw_window_screen"
 STORE_KEY = "screen"  # availableGeometry of the window's screen: [x, y, width, height]
@@ -91,6 +104,23 @@ def restore_on_saved_screen(window, min_width, min_height, fit_window_size, save
     return True
 
 
+def keep_maximized(window, bring_to_front, is_zoomed, maximize):
+    """Run the framework's bring_to_front without letting its SW_RESTORE un-maximize the window."""
+    was_maximized = window.isMaximized()
+    bring_to_front()
+    if was_maximized and not is_zoomed():
+        maximize()
+
+
+def _native_window_calls(window):
+    import ctypes
+
+    hwnd = int(window.winId())
+    sw_maximize = 3
+    return (lambda: bool(ctypes.windll.user32.IsZoomed(hwnd)),
+            lambda: ctypes.windll.user32.ShowWindow(hwnd, sw_maximize))
+
+
 def install_window_screen_patch(store_of=screen_store):
     from ok.ui.qt import MainWindow as main_window_module
 
@@ -99,6 +129,8 @@ def install_window_screen_patch(store_of=screen_store):
     if getattr(original, "_lw_window_screen", False):
         return
     original_update = window_class.update_ok_config
+    original_bring_to_front = window_class.bring_to_front
+    original_close = window_class.closeEvent
 
     @wraps(original)
     def set_window_size(self, width, height, min_width, min_height):
@@ -113,6 +145,24 @@ def install_window_screen_patch(store_of=screen_store):
         record_window_screen(self, store_of())
         return result
 
+    @wraps(original_bring_to_front)
+    def bring_to_front(self, *args, **kwargs):
+        if os.name != "nt":
+            return original_bring_to_front(self, *args, **kwargs)
+        is_zoomed, maximize = _native_window_calls(self)
+        keep_maximized(self, lambda: original_bring_to_front(self, *args, **kwargs), is_zoomed, maximize)
+
+    @wraps(original_close)
+    def closeEvent(self, event):
+        if getattr(self, "shown", False) and not self.isMinimized():
+            try:
+                self.update_ok_config()
+            except Exception as error:  # Saving the position must never block closing.
+                logger.warning(f"[lw] save window geometry on close failed: {error}")
+        return original_close(self, event)
+
     set_window_size._lw_window_screen = True
     window_class.set_window_size = set_window_size
     window_class.update_ok_config = update_ok_config
+    window_class.bring_to_front = bring_to_front
+    window_class.closeEvent = closeEvent
