@@ -722,9 +722,9 @@ class TestVolleyballWeekly(unittest.TestCase):
 
     def test_entry_requires_start_text_next_to_interaction_icon(self):
         self.task.width_of_screen = lambda ratio: ratio * 1920
-        self.task.find_interac = Mock(return_value=None)
+        self.task.find_interac = Mock(return_value=[])
         self.assertFalse(self.task.lw_find_weekly_entry())
-        self.task.find_interac.return_value = Box(1150, 565, 47, 49)
+        self.task.find_interac.return_value = [Box(1150, 565, 47, 49)]  # RU returns a list
         self.task.ocr = Mock(return_value=[Box(1210, 570, 100, 30, name="对话")])
         self.assertFalse(self.task.lw_find_weekly_entry())
         self.task.ocr.return_value = [Box(1210, 570, 100, 30, name="开始比赛")]

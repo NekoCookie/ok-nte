@@ -214,6 +214,7 @@ class TestDeterministicTeleportSelection(unittest.TestCase):
         self.assertTrue(task.lw_teleport_to_top_bonfire(Box(0, 0, 100, 100)))
 
         task.operate_click.assert_called_once_with(upper, action_name="click_map_teleport")
+        task.open_map.assert_called_once_with(zoom=None)  # same unzoomed map as RU 999
 
 
 class _LocationStub(DSDFarmExtMixin, _BaseClick):

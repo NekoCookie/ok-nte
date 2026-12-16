@@ -21,6 +21,7 @@ class _EntryTask(DSDWorldEntryMixin):
         self.start_visible = start_screen
         self.in_team = True
         self.calls = []
+        self.zooms = []
         self.hunter = mock.Mock()
         self.hunter.normalize_target = lambda target: target
 
@@ -28,8 +29,9 @@ class _EntryTask(DSDWorldEntryMixin):
     def ensure_main(self):
         self.calls.append("ensure_main")
 
-    def open_map(self):
+    def open_map(self, zoom="mid"):
         self.calls.append("open_map")
+        self.zooms.append(zoom)
 
     def info_set(self, *_args):
         pass
@@ -93,6 +95,7 @@ class TestEnterDsdFromWorld(unittest.TestCase):
         self.assertFalse(task.lw_enter_dsd_from_world())
         task.hunter.open_hunter_page.assert_not_called()
         self.assertNotIn("teleport_back", task.calls)
+        self.assertEqual(task.zooms, [None])  # the 999 banner is read on the unzoomed map
 
     def test_open_world_runs_the_whole_prefix_then_returns_to_the_bonfire(self):
         task = _EntryTask(banner=["摇曳镇"])

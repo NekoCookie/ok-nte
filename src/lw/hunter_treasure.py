@@ -215,7 +215,7 @@ def walk_to_boss_treasure(task, walk_timeout: float) -> bool:
         if not task.in_combat():
             if find_active_interac(task):
                 return True
-            if prompt := task.find_interac():
+            if prompt := interac_prompt(task):
                 task.log_info(
                     f"走完交互提示仍是灰色(粉色占比 {_fmt(prompt_pink_ratio(task.frame, prompt))}), 接着走"
                 )
@@ -258,9 +258,15 @@ def prompt_active(frame, box) -> bool:
     return ratio is None or ratio >= PROMPT_PINK_MIN_RATIO
 
 
+def interac_prompt(task):
+    """F 提示框; RU find_interac 返回列表 (2026-10-14 e7cb9484), 取第一个, 同 RU AnomalyHunter。"""
+    interacs = task.find_interac()
+    return interacs[0] if interacs else None
+
+
 def find_active_interac(task):
     """认到 F 提示且提示条是粉色才返回提示框。"""
-    box = task.find_interac()
+    box = interac_prompt(task)
     return box if box and prompt_active(task.frame, box) else None
 
 
@@ -323,7 +329,8 @@ def search_and_walk_to_treasure(task, walk_timeout: float) -> bool:
     """打完后找宝箱并走过去; 每一步看到什么都写日志, 失败时存现场图。"""
     start_frame = task.frame
     # 打完就站在宝箱旁时标记变成金圈认不到, F 提示已出现就直接去领(提示会闪, 多看几帧)
-    if prompt := task.wait_until(task.find_interac, time_out=1, raise_if_not_found=False):
+    prompt = task.wait_until(lambda: interac_prompt(task), time_out=1, raise_if_not_found=False)
+    if prompt:
         if prompt_active(task.frame, prompt):
             task.log_info("打完已在宝箱旁(交互提示是粉色), 直接领取")
             return True
@@ -382,7 +389,7 @@ def log_claim_page_missing(task) -> None:
         frame = task.frame
         task.log_info(
             f"现场图: {save_diag_frame(frame, 'claim_page_missing')}"
-            f", 交互提示粉色占比: {prompt_pink_ratio(frame, task.find_interac())}"
+            f", 交互提示粉色占比: {prompt_pink_ratio(frame, interac_prompt(task))}"
         )
     except Exception as error:  # noqa: BLE001 - diagnostics must not break the claim flow
         task.log_info(f"领奖诊断未记录: {error}")

@@ -191,7 +191,7 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
     def lw_teleport_to_nearest_bonfire(self, threshold=0.7, time_out=10):
         """Teleport to the configured volcano target using deterministic map selection."""
         self.ensure_main()
-        self.open_map()
+        self.open_map(zoom=None)  # RU defaults to zoom="mid" now
 
         def find_volcano_bonfire():
             teleports = self.find_feature(
@@ -216,7 +216,7 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
     def lw_teleport_to_top_bonfire(self, box, threshold=0.7):
         """Teleport to a top bonfire using the location-specific deterministic box."""
         self.ensure_main()
-        self.open_map()
+        self.open_map(zoom=None)  # RU defaults to zoom="mid" now
         teleports = self.find_feature(Labels.bonfire_teleport, box=box, threshold=threshold)
         if not teleports:
             return False

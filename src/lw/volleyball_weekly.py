@@ -200,8 +200,9 @@ class VolleyballWeeklyMixin:
         return Box(x, y, size[0], size[1], confidence=confidence, name="map_volleyball")
 
     def lw_find_weekly_entry(self) -> bool:
-        if not (interac := self.find_interac()):
+        if not (interacs := self.find_interac()):
             return False
+        interac = interacs[0]  # RU find_interac returns a list (2026-10-14 e7cb9484)
         # The prompt text sits on the F icon's row, to its right.
         box = interac.copy(
             x_offset=interac.width,

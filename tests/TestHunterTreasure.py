@@ -80,7 +80,7 @@ class _Task:
         self.send_key = mock.Mock()
         self.middle_click = mock.Mock()
         self.log_info = mock.Mock()
-        self.find_interac = mock.Mock(return_value=None)
+        self.find_interac = mock.Mock(return_value=[])
         self.in_combat = mock.Mock(return_value=False)
         self.combat_once = mock.Mock()
         self.next_frame = mock.Mock()
@@ -89,7 +89,7 @@ class _Task:
         self.is_boss = mock.Mock(return_value=False)
 
     def _arrive(self, *args, **kwargs):
-        self.find_interac.return_value = "interact"
+        self.find_interac.return_value = ["interact"]
         return True
 
     def find_boss_treasure(self):
@@ -128,7 +128,7 @@ class TestFaceAndWalk(unittest.TestCase):
 
         self.assertEqual(task.walk_to_box.call_count, 2)
         _, kwargs = task.walk_to_box.call_args
-        task.find_interac.return_value = None
+        task.find_interac.return_value = []
         task.in_combat.return_value = True
         self.assertTrue(kwargs["end_condition"]())  # stops for a fight as well as for the chest
 
@@ -203,9 +203,9 @@ class TestFaceAndWalk(unittest.TestCase):
         task = _Task([_marker_frame()])
 
         def walk(_find, end_condition, **_kwargs):
-            task.find_interac.return_value = "interact"
+            task.find_interac.return_value = ["interact"]
             ended = end_condition()
-            task.find_interac.return_value = None
+            task.find_interac.return_value = []
             return ended
 
         task.walk_to_box = mock.Mock(side_effect=walk)
@@ -232,6 +232,15 @@ class TestPromptColour(unittest.TestCase):
         self.assertTrue(hunter_treasure.prompt_active(_prompt_frame(self.PINK), _Prompt()))
         self.assertFalse(hunter_treasure.prompt_active(_prompt_frame(self.GREY), _Prompt()))
 
+    def test_grey_prompt_from_ru_interac_list_is_not_active(self):
+        # RU find_interac returns a list of boxes; the grey check must still see the prompt.
+        task = _Task([_prompt_frame(self.GREY)])
+        task.frame = _prompt_frame(self.GREY)
+        task.find_interac.return_value = [_Prompt()]
+        self.assertIsNone(hunter_treasure.find_active_interac(task))
+        task.frame = _prompt_frame(self.PINK)
+        self.assertIsNotNone(hunter_treasure.find_active_interac(task))
+
     def test_unmeasurable_prompt_does_not_block(self):
         self.assertTrue(hunter_treasure.prompt_active(None, _Prompt()))
         self.assertTrue(hunter_treasure.prompt_active(_prompt_frame(self.GREY), "interact"))
@@ -241,7 +250,7 @@ class TestPromptColour(unittest.TestCase):
         colours = iter([False] * 4 + [True])  # grey for the whole first walk, then pink
 
         def walk(_find, end_condition, **_kwargs):
-            task.find_interac.return_value = "interact"
+            task.find_interac.return_value = ["interact"]
             return end_condition()
 
         task.walk_to_box = mock.Mock(side_effect=walk)
@@ -254,7 +263,7 @@ class TestPromptColour(unittest.TestCase):
 
     def test_prompt_still_grey_when_time_runs_out_still_tries_to_claim(self):
         task = _Task([_marker_frame()])
-        task.find_interac.return_value = "interact"
+        task.find_interac.return_value = ["interact"]
         task.walk_to_box = mock.Mock(side_effect=lambda *_a, **_k: time.sleep(0.01))
 
         with mock.patch.object(hunter_treasure, "prompt_active", return_value=False), mock.patch.object(
@@ -267,7 +276,7 @@ class TestPromptColour(unittest.TestCase):
         # Marker turned into the gold ring right on the chest, prompt grey: nudge it pink.
         task = _Task([_marker_frame()])
         task.find_boss_treasure = mock.Mock(return_value=None)
-        task.find_interac.return_value = "interact"
+        task.find_interac.return_value = ["interact"]
         colours = iter([False, False, True])
 
         with mock.patch.object(hunter_treasure, "_find_far_marker", return_value=None), mock.patch.object(

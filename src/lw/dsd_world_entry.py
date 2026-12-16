@@ -43,7 +43,7 @@ class DSDWorldEntryMixin:
     def lw_in_dsd_map(self) -> bool:
         """打开地图看左上角标题是不是配置位置所在的 999 地图。"""
         self.ensure_main()
-        self.open_map()
+        self.open_map(zoom=None)  # RU defaults to zoom="mid" now
         name = self.lw_dsd_map_name()
         texts = [_text(b) for b in self.ocr(box=self.box_of_screen(*self.LW_DSD_MAP_BANNER_ROI))]
         self.ensure_main()
