@@ -100,6 +100,15 @@ class TestWindowScreenPatch(unittest.TestCase):
         self.assertEqual(window.setWindowState.call_args_list[-1],
                          mock.call(Qt.WindowState.WindowMaximized))
 
+    def test_top_edge_window_is_restored_on_the_screen_it_was_built_on(self):
+        # 2026-12-18: saved y=0 on the second screen; the framework skips y=0 and centered a
+        # 1200-wide window; built on the second screen, the patch returned early and kept it.
+        window = self.window(window_x=2638, window_y=0, window_width=1628, window_height=929)
+        window.screen.return_value = SECOND
+
+        self.assertTrue(restore_on_saved_screen(window, 800, 600, _fit))
+        window.setGeometry.assert_called_once_with(2638, 0, 1628, 929)
+
     def test_saved_screen_is_ignored_for_a_normal_window(self):
         window = self.window()
 

@@ -6,6 +6,9 @@ the first. The old ok-script placed it at the saved position. After the framewor
 window, this moves it onto the screen under the saved geometry, clamped to that screen.
 When that screen is gone or is the one the framework used, the framework result stays.
 
+A window at the top edge (``window_y`` 0) is not restored by the framework at all (it needs
+x > 0 and y > 0), so it is restored here also on the screen the window was built on.
+
 A maximized window: the framework saves only ``window_maximized`` and keeps the position
 from before it was maximized, so a window maximized on the second screen and moved to the
 first kept reopening on the second (2026-12-17). The screen the window is on is therefore
@@ -84,7 +87,11 @@ def restore_on_saved_screen(window, min_width, min_height, fit_window_size, save
     if position_screen is None:
         position_screen = QGuiApplication.screenAt(QPoint(x, y))
     screen = saved_screen if maximized and saved_screen is not None else position_screen
-    if screen is None or (screen == window.screen() and not maximized):
+    # The framework restores the saved geometry only when x > 0 and y > 0; a window at the
+    # top edge (y=0) got its default size centered, and on the screen it was built on this
+    # returned early, so the position was lost whenever the window was built there (12-18).
+    framework_restored = x > 0 and y > 0
+    if screen is None or (screen == window.screen() and not maximized and framework_restored):
         return False
     area = screen.availableGeometry()
     if position_screen is not None and position_screen != screen:
