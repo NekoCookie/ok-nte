@@ -81,25 +81,20 @@ class TestCombatExtensionHooks(unittest.TestCase):
 
         task._commit_loaded_chars.assert_not_called()
 
-    def test_weak_single_unknown_at_combat_start_reuses_same_size_team(self):
-        # 2026-12-17: the only portrait went unrecognized in a boss fight; combat start
-        # returned False every 4s and no skill was ever cast.
-        task = self._weak_single_task(in_combat=False)
-        previous = list(task.chars)
+    def test_weak_single_unknown_at_combat_start_plays_the_default_char(self):
+        # 2026-12-17: a character with no config went unrecognized in a boss fight; combat
+        # start returned False every 4s and no skill was cast. The previous fight's team was
+        # someone else, so it must not be reused.
+        for previous_size in (1, 3):
+            with self.subTest(previous_size=previous_size):
+                task = self._weak_single_task(in_combat=False, previous_size=previous_size)
+                previous = list(task.chars)
 
-        self.assertTrue(task.lw_load_chars())
+                self.assertTrue(task.lw_load_chars())
 
-        task._commit_loaded_chars.assert_called_once_with(previous, 0)
-
-    def test_weak_single_unknown_at_combat_start_with_other_size_uses_new_team(self):
-        task = self._weak_single_task(in_combat=False, previous_size=3)
-        previous = list(task.chars)
-
-        self.assertTrue(task.lw_load_chars())
-
-        committed = task._commit_loaded_chars.call_args[0][0]
-        self.assertEqual(len(committed), 1)
-        self.assertNotIn(committed[0], previous)
+                committed = task._commit_loaded_chars.call_args[0][0]
+                self.assertEqual(len(committed), 1)
+                self.assertNotIn(committed[0], previous)
 
     def test_current_ru_get_cd_delegates_the_snapshot_to_the_lw_policy(self):
         task = object.__new__(BaseCombatTask)

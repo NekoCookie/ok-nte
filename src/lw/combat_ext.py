@@ -1850,15 +1850,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                         ret = False
                         break
                     # A fresh combat start must never refuse to fight: returning False here
-                    # retried forever while the portrait stayed unrecognized (2026-12-17, a
-                    # boss fight and a larger team both stood idle). self.chars is left over
-                    # from an earlier fight, so reuse it only when the team size matches.
-                    if len(self.chars) == len(new_chars):
-                        self.log_info(
-                            f"load_chars weak {kind} at combat start, reuse previous team"
-                        )
-                        ret = self._commit_loaded_chars(list(self.chars), current_index)
-                        break
+                    # retried forever (2026-12-17). An unrecognized portrait at a combat start
+                    # is usually a character with no config, which plays as the default char;
+                    # self.chars belongs to an earlier fight and may be someone else.
                     self.log_info(f"load_chars weak {kind} at combat start, use new team")
 
                 ret = self._commit_loaded_chars(new_chars, current_index)
