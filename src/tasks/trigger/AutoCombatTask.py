@@ -24,6 +24,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
     CONF_COMBAT_START_PRIORITY = "启用开战优先级"
     CONF_RETARGET_TURN = "脱战旋转索敌"
     CONF_INTRO_MOTION_DURATION = "通用环合普攻时长(s)"  # [lw]
+    CONF_OFFSCREEN_TURN = "画面外有怪时转向"  # [lw]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -40,11 +41,15 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                 self.CONF_COMBAT_START_PRIORITY: True,
                 self.CONF_RETARGET_TURN: False,
                 self.CONF_INTRO_MOTION_DURATION: 1.5,  # [lw]
+                self.CONF_OFFSCREEN_TURN: True,  # [lw]
             }
         )
         self.config_description = {
             self.CONF_AUTO_TARGET: "关闭时仅在中键选中敌人且画面识别到关键特征时开启战斗",
             self.CONF_COMBAT_START_PRIORITY: "关闭时不按角色执行开战首切",
+            self.CONF_OFFSCREEN_TURN: (  # [lw]
+                "打死面前的怪后丢了目标, 画面里有粉色骷髅(画面外还有怪)时, 按骷髅旁箭头转向找怪"
+            ),
             self.CONF_INTRO_MOTION_DURATION: (  # [lw]
                 "环合切人后的通用普攻时长, 默认1.5s且每0.1s普攻一次; "
                 "开启实战合轴的残虹主C改用自身静默等待"

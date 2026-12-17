@@ -1173,6 +1173,40 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
         """
         return bool(self.is_boss() or self.find_lv() or self.has_health_bar())
 
+    OFFSCREEN_TURN_LIMIT = 4
+
+    def lw_face_offscreen_enemy(self) -> bool:
+        """Target lost while skull markers show enemies out of view: turn toward them.
+
+        The front enemies died and the rest stand behind; middle click alone cannot lock
+        on to them. An end banner always wins: no turning once the fight is shown as over.
+        """
+        from src.lw.hunter_treasure import turn_key
+        from src.lw.offscreen_enemy import find_offscreen_markers, nearest_direction
+
+        conf = getattr(self, "CONF_OFFSCREEN_TURN", None)
+        if conf and not self.config.get(conf, True):
+            return False
+        turned = False
+        for _ in range(self.OFFSCREEN_TURN_LIMIT):
+            markers = find_offscreen_markers(self.frame)
+            if not markers or self.lw_enemy_in_sight():
+                return turned
+            if self.lw_retarget_interrupt():
+                return False
+            direction = nearest_direction(markers)
+            key = turn_key(direction) if direction is not None else "s"
+            arrow = "无箭头" if direction is None else f"箭头 {direction:.0f}°"
+            self.log_info(f"目标丢失, 画面外还有 {len(markers)} 个敌人({arrow}), 按 {key} 转向")
+            if key != "w":
+                self.send_key(key, down_time=0.1)
+                self.sleep(0.3)
+            self.middle_click()
+            self.sleep(0.3)
+            self.next_frame()
+            turned = True
+        return turned
+
     def lw_retarget_interrupt(self) -> bool:
         """Stop the end-of-combat retarget early when a task can prove the fight is over."""
         return self.lw_restart_dialog_seen() or self.lw_challenge_success_seen()

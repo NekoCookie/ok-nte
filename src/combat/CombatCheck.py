@@ -305,6 +305,9 @@ class CombatCheck(BaseNTETask):
         return self._recover_or_end_combat()
 
     def _recover_or_end_combat(self):
+        face_offscreen = getattr(self, "lw_face_offscreen_enemy", None)  # [lw] skull markers
+        if face_offscreen is not None:  # [lw]
+            face_offscreen()  # [lw] turn toward enemies out of view before locking on
         interrupt = getattr(self, "lw_retarget_interrupt", None)  # [lw]
         if self.target_enemy(wait=True, turn=self._turn_on_retarget, interrupt=interrupt):
             self.combat_detect_state.reset()
