@@ -1813,7 +1813,15 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                     ret = False
                     break
 
-                if weak_unknown_expansion and preserve_on_weak and self.chars:
+                # Only an ongoing combat has a team worth keeping. At a fresh combat start
+                # self.chars is left over from an earlier fight; keeping it would refuse a
+                # larger team with unrecognized members forever and combat never starts.
+                if (
+                    weak_unknown_expansion
+                    and preserve_on_weak
+                    and self.chars
+                    and getattr(self, "_in_combat", False)
+                ):
                     self.log_info("load_chars weak unknown expansion ignored, keep previous team")
                     ret = False
                     break

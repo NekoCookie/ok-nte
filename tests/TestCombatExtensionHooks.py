@@ -31,6 +31,40 @@ class TestCombatExtensionHooks(unittest.TestCase):
             ],
         )
 
+    def _weak_expansion_task(self, in_combat):
+        task = object.__new__(BaseCombatTask)
+        task.load_hotkey = mock.Mock()
+        task._get_valid_team_snapshot = mock.Mock(return_value=(0, 3))
+        task._get_fixed_slots = mock.Mock(return_value=[])
+        task._expand_initial_snapshot_from_portraits = mock.Mock(return_value=3)
+        task.log_info = mock.Mock()
+        task.info_set = mock.Mock()
+        task._lw_sound_dodge_status = "等待触发"
+        task.chars = [mock.Mock()]
+        task._in_combat = in_combat
+        task.LOAD_CHARS_WEAK_RETRY = 0
+        task._do_load_char = mock.Mock(side_effect=lambda i, *a, **k: mock.Mock(element=None))
+        task._is_weak_single_unknown_team = mock.Mock(return_value=False)
+        task._is_weak_unknown_expansion = mock.Mock(return_value=True)
+        task._commit_loaded_chars = mock.Mock(return_value=True)
+        return task
+
+    def test_weak_expansion_keeps_team_during_combat(self):
+        task = self._weak_expansion_task(in_combat=True)
+
+        self.assertFalse(task.lw_load_chars())
+
+        task._commit_loaded_chars.assert_not_called()
+
+    def test_weak_expansion_does_not_block_a_fresh_combat(self):
+        # 2026-12-17: a 1-char team left over from an earlier fight refused a 3-char team
+        # with two unrecognized members, so combat never started.
+        task = self._weak_expansion_task(in_combat=False)
+
+        self.assertTrue(task.lw_load_chars())
+
+        task._commit_loaded_chars.assert_called_once()
+
     def test_current_ru_get_cd_delegates_the_snapshot_to_the_lw_policy(self):
         task = object.__new__(BaseCombatTask)
         task.refresh_cd = mock.Mock()
