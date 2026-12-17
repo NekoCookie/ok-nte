@@ -38,11 +38,14 @@ class Zankou(BaseChar):
                 )
         if self.find_ult_purple():
             self.click_ultimate()
-            self.task.wait_until(
-                self.ultimate_available, post_action=self.click_with_interval, time_out=3
-            )
+            self.wait_second_ultimate()  # [lw] extracted below, logic unchanged
             self.sync_check_combat()
             self.click_ultimate()
+
+    def wait_second_ultimate(self):  # [lw] RU's wait for the second Q, reused by LW coaxis
+        return self.task.wait_until(
+            self.ultimate_available, post_action=self.click_with_interval, time_out=3
+        )
 
     def perform_skill_combo(self):
         timer = self.clock.timer(timeout=10)

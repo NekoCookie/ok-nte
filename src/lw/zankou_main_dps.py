@@ -31,8 +31,6 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
 
     en_name = "Zankou Main DPS"
     cn_name = "残虹主C"
-    AWAKENED_SECOND_ULTIMATE_WAIT = 0.8
-    AWAKENED_SECOND_ULTIMATE_POLL_INTERVAL = 0.1
     # Program guard: after an entry where the round let his ultimate go but it did not
     # (portrait ready, HUD not), the claim below rests instead of pulling him back at once.
     ULTIMATE_CLAIM_PAUSE = 5.0
@@ -163,16 +161,13 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         return super()._finish_ultimate_action(result, send_click)
 
     def _wait_for_awakened_second_ultimate(self) -> bool:
-        deadline = self.now() + self.AWAKENED_SECOND_ULTIMATE_WAIT
-        while True:
-            if self.ultimate_available():
-                self.logger.info("zankou awakened second ultimate available")
-                return True
-            remaining = deadline - self.now()
-            if remaining <= 0:
-                self.logger.info("zankou awakened second ultimate unavailable; continuing axis")
-                return False
-            self.sleep(min(self.AWAKENED_SECOND_ULTIMATE_POLL_INTERVAL, remaining))
+        """RU Zankou's own second-Q wait (normal attacks meanwhile), so the two stay in step."""
+
+        if self.wait_second_ultimate():
+            self.logger.info("zankou awakened second ultimate available")
+            return True
+        self.logger.info("zankou awakened second ultimate unavailable; continuing axis")
+        return False
 
     def combat_plan(self):
         # [lw] RU binds it for each planner cycle; None only in offline plan checks.

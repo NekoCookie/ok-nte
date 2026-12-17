@@ -517,25 +517,21 @@ class TestRequiemZankouAxis(unittest.TestCase):
                 zankou._finish_ultimate_action(result, True)
             self.assertIs(finish.call_args.args[0], result)
 
-    def test_zankou_second_ultimate_poll_uses_bounded_point_one_second_cadence(self):
+    def test_zankou_second_ultimate_wait_is_ru_zankous_own(self):
+        # RU Zankou waits up to 3s with normal attacks; LW reuses it instead of its own copy.
         _requiem, zankou, _context = make_combat_pair(combat_enabled=True)
         zankou.logger = mock.MagicMock()
-        clock = [0.0]
-        sleeps = []
-        zankou.now = lambda: clock[0]
+        zankou.task.wait_until = mock.MagicMock(return_value=True)
 
-        def sleep(duration):
-            sleeps.append(duration)
-            clock[0] += duration
+        self.assertTrue(zankou._wait_for_awakened_second_ultimate())
 
-        zankou.sleep = sleep
-        zankou.ultimate_available = mock.MagicMock(return_value=False)
+        kwargs = zankou.task.wait_until.call_args.kwargs
+        self.assertEqual(zankou.task.wait_until.call_args.args[0], zankou.ultimate_available)
+        self.assertEqual(kwargs["post_action"], zankou.click_with_interval)
+        self.assertEqual(kwargs["time_out"], 3)
 
+        zankou.task.wait_until.return_value = None
         self.assertFalse(zankou._wait_for_awakened_second_ultimate())
-
-        self.assertAlmostEqual(sum(sleeps), 0.8)
-        self.assertTrue(all(duration <= 0.1 for duration in sleeps))
-        self.assertEqual(zankou.ultimate_available.call_count, len(sleeps) + 1)
 
     def test_test_switch_skips_ultimate_actions_in_axis_plan(self):
         _requiem, zankou, context = make_combat_pair(combat_enabled=True)
