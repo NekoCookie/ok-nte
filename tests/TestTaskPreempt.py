@@ -69,6 +69,19 @@ class TestTaskPreempt(unittest.TestCase):
         daily.enabled = True
         self.assertIn("日常", trigger_yield_reason(trigger))
 
+    def test_trigger_combat_does_not_yield_to_the_start_game_helper(self):
+        # Resuming a pause with the start hotkey queues "Start Game"; the fight goes on.
+        launcher = _onetime("Start Game", enabled=True)
+        launcher.enable_after_start = True
+        trigger = Mock(spec=TriggerTask)
+        trigger.executor = _executor([launcher])
+
+        self.assertIsNone(trigger_yield_reason(trigger))
+
+        daily = _onetime("日常", enabled=True)
+        trigger.executor = _executor([launcher, daily])
+        self.assertIn("日常", trigger_yield_reason(trigger))
+
     def test_onetime_combat_never_yields(self):
         task = _onetime("999", enabled=True, running=True)
         task.executor = _executor([_onetime("日常", enabled=True)])

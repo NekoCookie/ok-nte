@@ -36,10 +36,18 @@ def preempt_other_onetime_tasks(executor, task) -> list:
 
 
 def trigger_yield_reason(task) -> str | None:
-    """A trigger task's reason to leave its loop because a onetime task waits to run."""
+    """A trigger task's reason to leave its loop because a onetime task waits to run.
+
+    Tasks marked ``enable_after_start`` (RU's "Start Game") are queued by every start,
+    including the hotkey that resumes a pause; with the game up they do nothing, so a
+    fight does not end for them: it would restart as a new fight (opening, Dark Star
+    round and cooldown estimates reset). They run once the combat loop returns.
+    """
     if not isinstance(task, TriggerTask):
         return None
     for onetime in task.executor.onetime_tasks:
+        if getattr(onetime, "enable_after_start", False) is True:  # a Mock attribute is not
+            continue
         if onetime.enabled and not onetime.running:
             return f"让位给一次性任务 {onetime.name}"
     return None
