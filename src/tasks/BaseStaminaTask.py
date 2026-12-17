@@ -27,7 +27,7 @@ class BaseStaminaTask(NTEOneTimeTask, BaseNTETask):
     DAILY_ACTIVITY_REQUIREMENT = 100
     DESC_STAMINA_TARGET_FMT = (
         "按今日累计消耗计算, 扣除已消耗体力; 每份奖励{cost}体力, 剩余目标向上取整。\n"
-        "今日已消耗180体力或活跃度达100时跳过; 体力不足时仅刷可领取的次数。"
+        "目标不超过180时, 今日已消耗180体力或活跃度达100即跳过; 体力不足时仅刷可领取的次数。"  # [lw]
     )
 
     def open_f1_activity(self):
@@ -168,8 +168,11 @@ class BaseStaminaTask(NTEOneTimeTask, BaseNTETask):
     def calculate_remaining_stamina(cls, activity: DailyActivity, target: int) -> int:
         if target <= 0 or (activity.used_stamina is not None and activity.used_stamina >= target):
             return 0
-        if cls.daily_activity_complete(activity):
-            return 0
+        if target <= cls.DAILY_STAMINA_REQUIREMENT:  # [lw] above it the target is today's total
+            if cls.daily_activity_complete(activity):
+                return 0
+        elif activity.used_stamina is None:  # [lw] the remainder needs today's consumption
+            raise ValueError("无法识别每日体力消耗")  # [lw]
         assert activity.used_stamina is not None
         return max(0, target - activity.used_stamina)
 

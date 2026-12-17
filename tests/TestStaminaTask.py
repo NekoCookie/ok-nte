@@ -19,7 +19,8 @@ class TestStaminaTask(unittest.TestCase):
         for activity in (DailyActivity(180, None), DailyActivity(None, 100)):
             with self.subTest(activity=activity):
                 self.assertTrue(BaseStaminaTask.daily_activity_complete(activity))
-                self.assertEqual(BaseStaminaTask.calculate_remaining_stamina(activity, 240), 0)
+                # [lw] was 240: a target above 180 counts past it (TestLwStaminaTarget)
+                self.assertEqual(BaseStaminaTask.calculate_remaining_stamina(activity, 180), 0)
 
     def test_satisfied_user_target_needs_no_additional_observations(self):
         self.assertEqual(
