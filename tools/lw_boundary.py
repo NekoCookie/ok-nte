@@ -75,6 +75,14 @@ class Hunk:
     def is_marked(self) -> bool:
         return any(LW_MARK.search(line) for line in self.lines)
 
+    def matches_upstream(self, upstream_lines: set[str]) -> bool:
+        """Every added line is in RU's current file and every removed one is gone from it:
+        an RU commit taken ahead of the next merge (cherry-pick), not an LW edit."""
+        changed = self.changed()
+        return bool(changed) and all(
+            (line[1:].strip() in upstream_lines) == (line[0] == "+") for line in changed
+        )
+
     def describe(self, limit: int = 6) -> str:
         shown = "\n".join(f"    {line}" for line in self.changed()[:limit])
         return f"{self.path} {self.header}\n{shown}"
@@ -113,7 +121,7 @@ def import_lines(source: str | None) -> set[int]:
     return lines
 
 
-def unmarked_hunks(diff_text: str, read_old=None, read_new=None) -> list[Hunk]:
+def unmarked_hunks(diff_text: str, read_old=None, read_new=None, read_upstream=None) -> list[Hunk]:
     """Hunks of LW edits to RU files that name no LW marker.
 
     ``read_old(path)`` / ``read_new(path)`` return the file text on each side; with them,
@@ -129,12 +137,23 @@ def unmarked_hunks(diff_text: str, read_old=None, read_new=None) -> list[Hunk]:
             imports[side, path] = import_lines(reader(path))
         return imports[side, path]
 
+    upstream: dict[str, set[str]] = {}
+
+    def upstream_lines(path):
+        if read_upstream is None:
+            return set()
+        if path not in upstream:
+            text = read_upstream(path) or ""
+            upstream[path] = {line.strip() for line in text.splitlines()}
+        return upstream[path]
+
     return [
         hunk
         for hunk in parse_hunks(diff_text)
         if hunk.changed()
         and not hunk.is_marked()
         and not hunk.is_import_only(lines_of("old", hunk.path), lines_of("new", hunk.path))
+        and not (read_upstream and hunk.matches_upstream(upstream_lines(hunk.path)))
     ]
 
 
@@ -163,7 +182,9 @@ def unmarked_ru_changes(base: str, target: str | None = None) -> list[Hunk]:
         return []
     revs = [base] if target is None else [base, target]
     diff = git("diff", "-U1", "--no-color", "--no-renames", *revs, "--", *files).stdout
-    return unmarked_hunks(diff, read_revision(base), read_revision(target))
+    return unmarked_hunks(
+        diff, read_revision(base), read_revision(target), read_revision(UPSTREAM_REF)
+    )
 
 
 def is_lw_mixin(cls: type) -> bool:

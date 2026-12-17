@@ -94,6 +94,7 @@ class TestDailyRoutineConfig(unittest.TestCase):
         self.assertIs(task.routine_task_configs, config_class.return_value)
 
     def test_saved_plugin_choices_survive_creation_before_plugin_registration(self):
+        self.enterContext(patch("src.tasks.daily.DailyRoutineTask.DAILY_ROUTINE_ENTRIES", DAILY_ROUTINE_ENTRIES))  # [lw] a local plugin registers globally in other tests
         task = self._routine_task([])
         defaults = task.default_items()
         saved = defaults.copy()

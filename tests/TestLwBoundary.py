@@ -33,6 +33,11 @@ class TestUnmarkedRuChanges(unittest.TestCase):
         self.assertEqual([h.header for h in hunks], ["@@ -10,3 +10,3 @@"])
         self.assertEqual(hunks[0].path, "src/tasks/A.py")
 
+    def test_ru_commit_taken_before_the_next_merge_is_not_an_lw_edit(self):
+        upstream = "import os\nfrom ok import Box, Logger\nimport re\n    def run(self):\n        return 2\n"
+        hunks = lb.unmarked_hunks(_DIFF, read_upstream=lambda _p: upstream)
+        self.assertNotIn("@@ -10,3 +10,3 @@", [h.header for h in hunks])
+
     def test_ru_files_edited_by_lw_carry_marker(self):
         base = lb.ru_base()
         if base is None:
