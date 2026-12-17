@@ -93,12 +93,19 @@ class TestDailyFarmsAndRebuys(unittest.TestCase):
         self.assertEqual(farm.config["循环次数"], 0)  # 999 自己保存的轮数不变
         self.assertEqual(store.lw_items_left, [])
 
-    def test_bought_out_or_zero_rounds_does_nothing(self):
+    def test_zero_rounds_farms_without_a_limit(self):
+        routine, _farm, store, calls = self._routine([UNIT], rounds=0)
+
+        DailyRoutineExtMixin.lw_after_routine_items(routine, {"store_purchase": store})
+
+        self.assertEqual(calls[0], ("farm", {"循环次数": 0, "位置": "x"}))
+
+    def test_bought_out_or_minus_one_does_nothing(self):
         routine, _farm, store, calls = self._routine([])
         DailyRoutineExtMixin.lw_after_routine_items(routine, {"store_purchase": store})
         self.assertEqual(calls, [])
 
-        routine, _farm, store, calls = self._routine([UNIT], rounds=0)
+        routine, _farm, store, calls = self._routine([UNIT], rounds=-1)
         DailyRoutineExtMixin.lw_after_routine_items(routine, {"store_purchase": store})
         self.assertEqual(calls, [])
 

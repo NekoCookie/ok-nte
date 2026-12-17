@@ -201,9 +201,9 @@ class DailyRoutineExtMixin:
         try:
             rounds = int(self.daily_task_config("store_purchase", store).get(CONF_FARM_ROUNDS, 0))
         except (TypeError, ValueError):
-            rounds = 0
-        if rounds <= 0:
-            self.log_info(f"纽扣不够买完 {left}, 刷 999 轮数为 0, 不刷")
+            rounds = -1
+        if rounds < 0:  # -1: 不刷; 0: 同 999 的循环次数, 一直刷
+            self.log_info(f"纽扣不够买完 {left}, 刷 999 轮数设为不刷")
             return
         from src.tasks.onetime.DSDFarmTask import DSDFarmTask
 
@@ -211,7 +211,8 @@ class DailyRoutineExtMixin:
         if farm is None:
             self.log_warning("找不到九百九十九夜任务, 不刷纽扣")
             return
-        self.log_info(f"纽扣不够买完 {left}: 日常最后刷九百九十九夜 {rounds} 轮, 再回大世界补买")
+        count = f"{rounds} 轮" if rounds else "不限轮数"
+        self.log_info(f"纽扣不够买完 {left}: 日常最后刷九百九十九夜 {count}, 再回大世界补买")
         self.info_set("当前任务", farm.name)
         farm_config = {**farm.config, farm.CONF_ROUNDS: rounds}  # 不改 999 自己保存的轮数
         try:

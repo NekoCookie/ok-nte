@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 CONF_FARM_ROUNDS = "纽扣不够时刷999轮数"
-DEFAULT_FARM_ROUNDS = 10
+DEFAULT_FARM_ROUNDS = 120  # 用户 2026-12-18
 
 
 class StoreTaskExtMixin:
@@ -22,7 +22,7 @@ class StoreTaskExtMixin:
         self.default_config[CONF_FARM_ROUNDS] = DEFAULT_FARM_ROUNDS
         self.config_description[CONF_FARM_ROUNDS] = (
             "在日常里拉满购买后商品还没售罄(纽扣不够)时, 日常其余项目跑完后去九百九十九夜刷这么多轮, "
-            "再返回登录回到大世界补买; 0 为不刷"
+            "再返回登录回到大世界补买; -1 为不刷, 0 为一直刷(手动停止后不会补买)"
         )
 
     def lw_note_items_left(self, box, result) -> list[str]:
