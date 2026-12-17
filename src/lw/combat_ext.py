@@ -96,6 +96,9 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
     LOAD_CHARS_WEAK_RETRY_INTERVAL = 0.25
     # 需覆盖开战入场动画(~1.5s), 期间队伍栏头像识别不全会得到无效快照
     LOAD_CHARS_SNAPSHOT_RETRY_WINDOW = 2.5
+    # A lone unrecognized portrait may be a team bar still filling in, so look again
+    # briefly; a real one-person team with no config waited the full 2.5s every fight.
+    WEAK_SINGLE_RESNAP_WINDOW = 0.5
     LOAD_CHARS_SNAPSHOT_RETRY_INTERVAL = 0.08
     INITIAL_ROSTER_PORTRAIT_THRESHOLD = 0.8
     TEAM_SHRINK_RETAINED_SLOT_THRESHOLD = 0.7
@@ -1241,8 +1244,12 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
 
         return current_index, count
 
-    def _get_valid_team_snapshot(self, source="team", retry=False, reject_snapshot=None):
-        end_time = time.perf_counter() + self.LOAD_CHARS_SNAPSHOT_RETRY_WINDOW
+    def _get_valid_team_snapshot(
+        self, source="team", retry=False, reject_snapshot=None, window=None
+    ):
+        if window is None:
+            window = self.LOAD_CHARS_SNAPSHOT_RETRY_WINDOW
+        end_time = time.perf_counter() + window
         attempt = 0
         while True:
             in_team, current_index, count = self.in_team()
@@ -1820,6 +1827,7 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                         source="load_chars weak single unknown",
                         retry=True,
                         reject_snapshot=lambda team_snapshot: team_snapshot[1] == 1,
+                        window=self.WEAK_SINGLE_RESNAP_WINDOW,
                     )
                     if recovered_snapshot is not None:
                         current_index, count = recovered_snapshot

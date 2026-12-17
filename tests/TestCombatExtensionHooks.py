@@ -96,6 +96,31 @@ class TestCombatExtensionHooks(unittest.TestCase):
                 self.assertEqual(len(committed), 1)
                 self.assertNotIn(committed[0], previous)
 
+    def test_lone_unknown_portrait_resnaps_briefly(self):
+        task = self._weak_single_task(in_combat=False)
+
+        task.lw_load_chars()
+
+        resnap = task._get_valid_team_snapshot.call_args_list[1]
+        self.assertEqual(resnap.kwargs["window"], BaseCombatTask.WEAK_SINGLE_RESNAP_WINDOW)
+        self.assertLessEqual(BaseCombatTask.WEAK_SINGLE_RESNAP_WINDOW, 0.5)
+
+    def test_snapshot_retry_stops_at_the_given_window(self):
+        task = object.__new__(BaseCombatTask)
+        task.in_team = mock.Mock(return_value=(True, 0, 1))
+        task._normalize_team_snapshot = mock.Mock(return_value=(0, 1))
+        task.click = mock.Mock()
+        task.log_info = mock.Mock()
+        clock = iter([0.0, 0.1, 0.2, 0.3, 0.4, 0.6, 0.7])
+        with mock.patch("src.lw.combat_ext.time") as fake_time:
+            fake_time.perf_counter.side_effect = lambda: next(clock)
+            result = task._get_valid_team_snapshot(
+                retry=True, reject_snapshot=lambda snap: snap[1] == 1, window=0.5
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(task.in_team.call_count, 5)
+
     def test_current_ru_get_cd_delegates_the_snapshot_to_the_lw_policy(self):
         task = object.__new__(BaseCombatTask)
         task.refresh_cd = mock.Mock()
