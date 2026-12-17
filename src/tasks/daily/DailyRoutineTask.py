@@ -517,6 +517,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
             self.log_info("开始执行日常任务")
             for task_id, task in tasks.items():
                 self._execute_routine_item(task_id, task)
+            self.lw_after_routine_items(tasks)  # [lw] 纽扣不够时刷 999 再补买
             self.lw_finish_routine_main()  # [lw] 收尾回主界面失败也保留各项结果
             self._print_result()
             self.log_info("结束执行日常任务")

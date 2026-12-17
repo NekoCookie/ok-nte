@@ -85,6 +85,8 @@ class StoreFlow(_StoreFlowTaskProxy):
                 result.bought.append(label)
             else:
                 result.failed.append(label)
+        if note := getattr(self.task, "lw_note_items_left", None):  # [lw] 纽扣不够买完
+            note(box, result)  # [lw] 日常最后刷 999 再补买
         return result
 
     def buy_item(self, item) -> bool:

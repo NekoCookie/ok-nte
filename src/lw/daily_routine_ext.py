@@ -185,6 +185,47 @@ class DailyRoutineExtMixin:
     def lw_is_retrying_task(self, task_id):
         return task_id in getattr(self, "_active_retry_task_ids", frozenset())
 
+    def lw_after_routine_items(self, tasks):
+        """Store left items unbought (not enough buttons): farm 999, relog to the world, buy again.
+
+        User 2026-12-18: 999 has no shop access; returning to login and logging in again puts
+        the character back in the open world (RU WhirlwindTask relogs the same way).
+        """
+        from src.lw.store_ext import CONF_FARM_ROUNDS
+
+        store = tasks.get("store_purchase")
+        left = list(getattr(store, "lw_items_left", None) or [])
+        if store is None or not left:
+            return
+        store.lw_items_left = []
+        try:
+            rounds = int(self.daily_task_config("store_purchase", store).get(CONF_FARM_ROUNDS, 0))
+        except (TypeError, ValueError):
+            rounds = 0
+        if rounds <= 0:
+            self.log_info(f"纽扣不够买完 {left}, 刷 999 轮数为 0, 不刷")
+            return
+        from src.tasks.onetime.DSDFarmTask import DSDFarmTask
+
+        farm = self.get_task_by_class(DSDFarmTask)
+        if farm is None:
+            self.log_warning("找不到九百九十九夜任务, 不刷纽扣")
+            return
+        self.log_info(f"纽扣不够买完 {left}: 日常最后刷九百九十九夜 {rounds} 轮, 再回大世界补买")
+        self.info_set("当前任务", farm.name)
+        farm_config = {**farm.config, farm.CONF_ROUNDS: rounds}  # 不改 999 自己保存的轮数
+        try:
+            with self._active_task_context("dsd_farm", farm, task_config=farm_config):
+                farm.do_run()
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_error("刷九百九十九夜失败, 仍回大世界补买", error)
+        self.log_info("刷完九百九十九夜, 返回登录重新上线回到大世界")
+        self.back_to_login()
+        self.ensure_main()
+        self._execute_routine_item("store_purchase", store)
+
     def lw_filter_retry_ids(self, task_ids):
         """Narrow RU's queued batch to the failed items (retry) or the unfinished ones (resume).
 
