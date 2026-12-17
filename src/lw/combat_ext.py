@@ -1842,23 +1842,24 @@ class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
                     time.sleep(self.LOAD_CHARS_WEAK_RETRY_INTERVAL)
                     continue
 
-                if weak_single_unknown and preserve_on_weak and self.chars:
-                    self.log_info("load_chars weak single unknown ignored, keep previous team")
-                    ret = False
-                    break
-
-                # Only an ongoing combat has a team worth keeping. At a fresh combat start
-                # self.chars is left over from an earlier fight; keeping it would refuse a
-                # larger team with unrecognized members forever and combat never starts.
-                if (
-                    weak_unknown_expansion
-                    and preserve_on_weak
-                    and self.chars
-                    and getattr(self, "_in_combat", False)
-                ):
-                    self.log_info("load_chars weak unknown expansion ignored, keep previous team")
-                    ret = False
-                    break
+                weak = weak_single_unknown or weak_unknown_expansion
+                if weak and preserve_on_weak and self.chars:
+                    kind = "single unknown" if weak_single_unknown else "unknown expansion"
+                    if getattr(self, "_in_combat", False):
+                        self.log_info(f"load_chars weak {kind} ignored, keep previous team")
+                        ret = False
+                        break
+                    # A fresh combat start must never refuse to fight: returning False here
+                    # retried forever while the portrait stayed unrecognized (2026-12-17, a
+                    # boss fight and a larger team both stood idle). self.chars is left over
+                    # from an earlier fight, so reuse it only when the team size matches.
+                    if len(self.chars) == len(new_chars):
+                        self.log_info(
+                            f"load_chars weak {kind} at combat start, reuse previous team"
+                        )
+                        ret = self._commit_loaded_chars(list(self.chars), current_index)
+                        break
+                    self.log_info(f"load_chars weak {kind} at combat start, use new team")
 
                 ret = self._commit_loaded_chars(new_chars, current_index)
                 break

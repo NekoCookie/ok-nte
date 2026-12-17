@@ -65,6 +65,42 @@ class TestCombatExtensionHooks(unittest.TestCase):
 
         task._commit_loaded_chars.assert_called_once()
 
+    def _weak_single_task(self, in_combat, previous_size=1):
+        task = self._weak_expansion_task(in_combat)
+        task._get_valid_team_snapshot = mock.Mock(return_value=(0, 1))
+        task._expand_initial_snapshot_from_portraits = mock.Mock(return_value=1)
+        task._is_weak_single_unknown_team = mock.Mock(return_value=True)
+        task._is_weak_unknown_expansion = mock.Mock(return_value=False)
+        task.chars = [mock.Mock(name=f"previous{i}") for i in range(previous_size)]
+        return task
+
+    def test_weak_single_unknown_keeps_team_during_combat(self):
+        task = self._weak_single_task(in_combat=True)
+
+        self.assertFalse(task.lw_load_chars())
+
+        task._commit_loaded_chars.assert_not_called()
+
+    def test_weak_single_unknown_at_combat_start_reuses_same_size_team(self):
+        # 2026-12-17: the only portrait went unrecognized in a boss fight; combat start
+        # returned False every 4s and no skill was ever cast.
+        task = self._weak_single_task(in_combat=False)
+        previous = list(task.chars)
+
+        self.assertTrue(task.lw_load_chars())
+
+        task._commit_loaded_chars.assert_called_once_with(previous, 0)
+
+    def test_weak_single_unknown_at_combat_start_with_other_size_uses_new_team(self):
+        task = self._weak_single_task(in_combat=False, previous_size=3)
+        previous = list(task.chars)
+
+        self.assertTrue(task.lw_load_chars())
+
+        committed = task._commit_loaded_chars.call_args[0][0]
+        self.assertEqual(len(committed), 1)
+        self.assertNotIn(committed[0], previous)
+
     def test_current_ru_get_cd_delegates_the_snapshot_to_the_lw_policy(self):
         task = object.__new__(BaseCombatTask)
         task.refresh_cd = mock.Mock()
