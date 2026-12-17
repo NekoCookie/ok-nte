@@ -4,8 +4,11 @@ Usage: python tools/check_merge_result.py <merge commit>
 
 1. RU fixes overwritten: files LW never changed (same in B and L) must equal U in M.
 2. Unmarked edits: every difference from U to M in an RU Python file names LW.
-3. Lost hooks: an ``lw_*`` name RU source used in L that is still defined in M but
-   called nowhere in src any more means the merge dropped the call.
+3. Lost hooks: a name LW owns (``lw_*``, or a def / UPPER_CASE constant in src/lw) that
+   RU source used in L, still defined in M but used nowhere means the merge dropped the
+   use. One gone with its definition must be named in the ledger
+   (docs/lw/upstream-sync/<U>.md); a LW constant read by an RU line went this way
+   unnoticed (4550755: ULTIMATE_UNFREEZE_TIMEOUT, Zankou's second ultimate).
 
 4. Reverted RU edits: in files both sides changed, a B-to-U hunk whose old lines are
    all still in M while none of its new lines are means M kept the old code. A marked
@@ -31,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.lw_boundary import git, parse_hunks, unmarked_ru_changes  # noqa: E402
 
 _LW_NAME = re.compile(r"\blw_\w+")
+_LW_DEF = re.compile(r"^\s*(?:def\s+(\w+)|([A-Z][A-Z0-9_]{3,})\s*(?::[^=]*)?=)")
 
 
 def rev(name: str) -> str:
@@ -197,19 +201,39 @@ def replaced_methods_changed(b: str, u: str, m: str, tb, tu, tm, moves) -> list[
     return found
 
 
-def lw_uses(revision: str) -> dict[str, list[tuple[str, str]]]:
-    """Every lw_* name in src at ``revision``: [(path, line text)]."""
-    out = git("grep", "-n", "-E", r"\blw_\w+", revision, "--", "src/*.py").stdout
+def lw_defined(revision: str) -> set[str]:
+    """Functions and UPPER_CASE constants defined in src/lw at ``revision``."""
+    out = git(
+        "grep",
+        "-h",
+        "-E",
+        r"^\s*(def |[A-Z][A-Z0-9_]{3,}\s*(:[^=]*)?=)",
+        revision,
+        "--",
+        "src/lw/*.py",
+    ).stdout
+    names = set()
+    for line in out.splitlines():
+        if match := _LW_DEF.match(line):
+            names.add(match.group(1) or match.group(2))
+    return {name for name in names if not name.startswith("__")}
+
+
+def lw_uses(revision: str, owned: set[str]) -> dict[str, list[tuple[str, str]]]:
+    """Every lw_* or ``owned`` name in src at ``revision``: [(path, line text)]."""
+    words = "|".join(sorted(owned | {r"lw_\w+"}))
+    pattern = re.compile(rf"\b({words})\b")  # ERE for git grep: no (?:
+    out = git("grep", "-n", "-E", pattern.pattern, revision, "--", "src/*.py").stdout
     uses: dict[str, list[tuple[str, str]]] = {}
     for line in out.splitlines():
         _, path, _, text = line.split(":", 3)
-        for name in set(_LW_NAME.findall(text)):
+        for name in set(pattern.findall(text)):
             uses.setdefault(name, []).append((path, text))
     return uses
 
 
 def is_definition(name: str, text: str) -> bool:
-    return re.search(rf"\bdef {name}\b", text) is not None
+    return re.search(rf"\bdef {name}\b|^\s*{name}\s*(:[^=]*)?=", text) is not None
 
 
 def main() -> int:
@@ -238,7 +262,8 @@ def main() -> int:
     problems += len(hunks)
 
     ru_paths = set(tb) | set(tu)
-    before, after = lw_uses(local), lw_uses(m)
+    owned = lw_defined(local)
+    before, after = lw_uses(local, owned), lw_uses(m, owned)
     ru_called = {
         name: path
         for name, sites in before.items()
@@ -251,18 +276,25 @@ def main() -> int:
         if any(not is_definition(name, text) for _, text in sites):
             continue  # still called somewhere in src
         (orphaned if sites else gone)[name] = path
-    print(f"\n3. 合并前 RU 代码调用、合并后定义还在却没人调用的 lw_ 钩子: {len(orphaned)}")
+    print(f"\n3. 合并前 RU 代码使用、合并后定义还在却没人用的 LW 钩子/常量: {len(orphaned)}")
     for name, path in sorted(orphaned.items()):
         print(f"   {name}  (L 中由 {path} 调用)")
     problems += len(orphaned)
     removed = sorted(gone)
+    ledger = Path(__file__).resolve().parents[1] / "docs/lw/upstream-sync" / f"{u[:7]}.md"
+    ledger_text = ledger.read_text(encoding="utf-8") if ledger.exists() else ""
+    unexplained = [name for name in removed if name not in ledger_text]
     if removed:
-        print(f"   另有 {len(removed)} 个钩子连同定义一起删除或改名, 请确认是有意的:")
+        print(
+            f"   另有 {len(removed)} 个连同定义一起删除或改名; 账本 {ledger.name} "
+            f"没写明去向的 {len(unexplained)} 个算问题:"
+        )
         print(
             textwrap.fill(
-                ", ".join(removed), width=96, initial_indent="   ", subsequent_indent="   "
+                ", ".join(unexplained), width=96, initial_indent="   ", subsequent_indent="   "
             )
         )
+    problems += len(unexplained)
 
     moves = renamed_from(b, u)
     reverted = reverted_ru_edits(b, u, m, tb, tl, tu, tm, moves)
@@ -286,7 +318,8 @@ def main() -> int:
     print(f"| 合并结果 `M` | `{m}` |")
     print(
         f"- `tools/check_merge_result.py {m[:10]}`: 被覆盖的上游修复 {len(overwritten)}, "
-        f"无标记改动 {len(hunks)}, 丢失的钩子 {len(orphaned)}, 连同定义删除的钩子 {len(removed)}, "
+        f"无标记改动 {len(hunks)}, 丢失的钩子 {len(orphaned)}, 连同定义删除的钩子 {len(removed)}"
+        f"(账本未说明 {len(unexplained)}), "
         f"被顶回的上游改动 {len(reverted)}, 原版被上游改过的 LW 替换方法 {len(replaced)}."
     )
     print(
