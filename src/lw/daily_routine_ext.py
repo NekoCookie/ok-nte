@@ -185,21 +185,6 @@ class DailyRoutineExtMixin:
     def lw_is_retrying_task(self, task_id):
         return task_id in getattr(self, "_active_retry_task_ids", frozenset())
 
-    def lw_remember_unregistered_item(self, item):
-        """Keep the saved tick of an item whose entry is not registered yet.
-
-        A plugin item (运通全城) registers its entry when the plugin loads, after this task
-        has normalized its items; RU drops the unknown id and the late insert falls back to
-        "not ticked", so the user's tick was lost on every start.
-        """
-        if isinstance(item, dict) and item.get("id"):
-            remembered = self.__dict__.setdefault("_lw_unregistered_items", {})
-            remembered[item["id"]] = bool(item.get("enabled", False))
-
-    def lw_unregistered_item_enabled(self, task_id, default):
-        """The remembered tick for a late-registered item, else the entry default."""
-        return self.__dict__.get("_lw_unregistered_items", {}).pop(task_id, default)
-
     def lw_filter_retry_ids(self, task_ids):
         """Narrow RU's queued batch to the failed items (retry) or the unfinished ones (resume).
 

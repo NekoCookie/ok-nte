@@ -322,8 +322,6 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
             if not isinstance(item, dict):
                 continue
             task_id = item.get("id")
-            if task_id not in entries:
-                self.lw_remember_unregistered_item(item)  # [lw] plugin entries register later
             if task_id not in entries or task_id in seen:
                 continue
             group = entries[task_id].exclusive_group
@@ -342,8 +340,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
                 )
                 continue
             group = entry.exclusive_group
-            default = self.lw_unregistered_item_enabled(task_id, entry.enabled_by_default)  # [lw]
-            enabled = default and group not in enabled_groups  # [lw]
+            enabled = entry.enabled_by_default and group not in enabled_groups
             if enabled and group:
                 enabled_groups.add(group)
             normalized.insert(insert_at, {"id": task_id, "enabled": enabled})
