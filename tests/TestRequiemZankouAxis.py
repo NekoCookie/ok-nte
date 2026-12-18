@@ -1005,7 +1005,10 @@ class TestRequiemZankouAxis(unittest.TestCase):
     def test_zankou_axis_fills_normal_attacks_until_real_skill_handoff_ends(self):
         config_task = make_config_task()
         zankou = FakeCombatChar(config_task)
-        partner = SimpleNamespace(lw_can_switch_in=lambda: zankou.now() >= 2.4)
+        partner = SimpleNamespace(
+            lw_can_switch_in=lambda: zankou.now() >= 2.4,
+            _coaxis_real_skill_handoff_until=2.4,
+        )
         context = SimpleNamespace()
 
         self.assertTrue(perform_zankou_combat_axis(zankou, context, partner))
@@ -1019,6 +1022,21 @@ class TestRequiemZankouAxis(unittest.TestCase):
         self.assertGreaterEqual(len(tap_times), 7)
         self.assertGreaterEqual(tap_times[-1], 2.35)
         self.assertAxisHandoff(zankou, partner, "zankou coordinated axis complete")
+
+    def test_zankou_axis_leaves_at_once_when_the_partner_is_blocked_otherwise(self):
+        # User 2026-12-19: no lone normal attacks after the axis; the planner picks another.
+        config_task = make_config_task()
+        zankou = FakeCombatChar(config_task)
+        partner = SimpleNamespace(lw_can_switch_in=lambda: False)
+        context = SimpleNamespace()
+
+        self.assertTrue(perform_zankou_combat_axis(zankou, context, partner))
+
+        taps = [event[1] for event in zankou.events if event[0] == "tap"]
+        # Only the turn itself (heavy 1.8s + its normals): no waiting after it.
+        self.assertLess(zankou.clock, 2.4)
+        self.assertLess(taps[-1], 2.3)
+        self.assertFalse(coaxis_handoff_pending(zankou))
 
     def test_zankou_axis_yields_to_planner_when_support_resource_appears_during_handoff(self):
         config_task = make_config_task()

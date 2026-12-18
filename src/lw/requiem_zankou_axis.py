@@ -1271,32 +1271,55 @@ def _finish_zankou_axis(
     *,
     reason: str,
 ) -> None:
-    """Yield to enabled partners, with a bounded wait while their entry is blocked."""
+    """End Zankou's axis turn: he leaves instead of standing on field alone.
 
-    logger = getattr(char, "logger", None)
-    log_info = getattr(logger, "info", None)
-    waited = False
-    deadline = char.now() + 3.0
-    while not partner_switch_in_ready(partner) and not _zankou_should_yield_to_planner(char):
-        alternative = coordinated_axis_partner(char)
-        if alternative is not None and partner_switch_in_ready(alternative):
-            partner = alternative
-            break
-        if char.now() >= deadline:
-            return
-        if not waited and callable(log_info):
-            log_info("zankou axis holds normal attacks while overlap partners are unavailable")
-        waited = True
+    User 2026-12-19: Zankou's lone normal attacks hit less than the overlap and fill his
+    ring more slowly, so a blocked partner no longer keeps him attacking (it used to, up to
+    3s). An overlap partner able to come in takes the next turn; otherwise the planner
+    picks from the others (a full ring rings into purple, then ready skills and ultimates).
+
+    Only Requiem's real-skill handoff still waits: her skill plays off field until a known
+    end, and Zankou's normals are the overlap that covers it (bounded, as before).
+    """
+
+    log_info = getattr(getattr(char, "logger", None), "info", None)
+    deadline = char.now() + REAL_SKILL_HANDOFF_WAIT
+    logged = False
+    while (
+        not partner_switch_in_ready(partner)
+        and _real_skill_handoff_running(char, partner)
+        and not _zankou_should_yield_to_planner(char)
+        and char.now() < deadline
+    ):
+        if not logged and callable(log_info):
+            log_info("zankou axis covers requiem's real skill handoff with normal attacks")
+            logged = True
         tick = char.now()
         char.normal_attack()
         sleep_to_beat(char, tick)
-
     if not partner_switch_in_ready(partner):
-        if callable(log_info):
-            log_info("zankou axis yields to planner while overlap partners are unavailable")
+        alternative = coordinated_axis_partner(char)
+        if alternative is not None and partner_switch_in_ready(alternative):
+            partner = alternative
+    if partner_switch_in_ready(partner):
+        finish_axis_turn(char, reason=reason)
         return
+    if callable(log_info):
+        ring = "full" if _zankou_should_yield_to_planner(char) else "not full"
+        log_info(
+            f"{reason}; overlap partner {partner} cannot come in (ring {ring}), "
+            "planner picks another teammate"
+        )
 
-    finish_axis_turn(char, reason=reason)
+
+REAL_SKILL_HANDOFF_WAIT = 3.0  # program cap on covering Requiem's real-skill handoff
+
+
+def _real_skill_handoff_running(char: "BaseChar", partner: "BaseChar") -> bool:
+    """Requiem's real skill handed the field to Zankou and still plays off field."""
+
+    until = getattr(partner, "_coaxis_real_skill_handoff_until", 0.0)
+    return isinstance(until, (int, float)) and char.now() < until
 
 
 @overlap_stint_scope
