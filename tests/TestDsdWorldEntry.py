@@ -20,6 +20,7 @@ class _EntryTask(DSDWorldEntryMixin):
         self.banner = list(banner)
         self.start_visible = start_screen
         self.in_team = True
+        self.world = True
         self.calls = []
         self.zooms = []
         self.hunter = mock.Mock()
@@ -67,6 +68,10 @@ class _EntryTask(DSDWorldEntryMixin):
     def is_in_team(self):
         return self.in_team
 
+    def in_world(self):
+        self.calls.append("in_world")
+        return self.world
+
     def box_of_screen(self, *args):
         return args
 
@@ -113,7 +118,7 @@ class TestEnterDsdFromWorld(unittest.TestCase):
                 "walk",
                 ("key", "f"),
                 ("click", "进入沃伦大陆"),
-                "wait_in_team",
+                "in_world",
                 "zoom",
                 "teleport_back",
             ],
@@ -127,8 +132,18 @@ class TestEnterDsdFromWorld(unittest.TestCase):
         task.hunter.open_hunter_page.assert_not_called()
         self.assertEqual(
             task.calls,
-            [("click", "进入沃伦大陆"), "wait_in_team", "zoom", "teleport_back"],
+            [("click", "进入沃伦大陆"), "in_world", "zoom", "teleport_back"],
         )
+
+    def test_entering_999_waits_for_the_team_bar_or_the_minimap_arrow(self):
+        # 2026-12-19: the camera hugged the character, the hp slash sat on bright armour.
+        task = _EntryTask(start_screen=True)
+        task.in_team = False
+        task.world = False
+
+        with self.assertRaises(AssertionError):
+            task.lw_enter_dsd_from_world()
+        self.assertNotIn("teleport_back", task.calls)
 
 
 class _WalkTask(DSDWorldEntryMixin):

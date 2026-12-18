@@ -114,6 +114,19 @@ class DSDWorldEntryMixin:
             raise_if_not_found=True,
         )
 
+    def lw_wait_entered_dsd(self, time_out=300):
+        """进入沃伦大陆后等回到操控界面。
+
+        2026-12-19 实测: 镜头贴着角色时血条数字压在亮色衣服上, 血条斜杠认不出, 只等队伍界面
+        会一直等到超时; 小地图玩家箭头还在, 也算进入。
+        """
+        return self.wait_until(
+            lambda: self.is_in_team() or self.in_world(),
+            time_out=time_out,
+            settle_time=1,
+            raise_if_not_found=True,
+        )
+
     def lw_enter_dsd_from_world(self) -> bool:
         """大世界启动时走完进入 999 的前缀并回到配置篝火; 已在 999 内返回 False。"""
         if not self.lw_find_dsd_start_button():
@@ -139,7 +152,7 @@ class DSDWorldEntryMixin:
             )
         self.info_set("999 前缀", "进入沃伦大陆")
         self.lw_press_dsd_start()
-        self.wait_in_team(time_out=300, settle_time=1)
+        self.lw_wait_entered_dsd()
         self.info_set("999 前缀", "传送回配置篝火")
         self.deside_map_zoom()
         self.lw_teleport_back_to_location()
