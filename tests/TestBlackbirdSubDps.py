@@ -1236,17 +1236,27 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertGreaterEqual(taps, 5)
         self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "hold", "gold_skill"])
 
-    def test_gold_opening_without_a_ring_into_daffodill_casts_gold_e_at_once(self):
-        task, _sakiri, zankou, daffodill, _blackbird = self.daffodill_opening(
+    def test_gold_opening_without_zankou_ring_still_prepares_the_gold_e(self):
+        # User 2026-12-19: the opening prepares the gold E; without Zankou's ring the switch
+        # to Daffodill is an ordinary one, her Q, E and R and the Dark Star still come first.
+        task, sakiri, zankou, daffodill, blackbird = self.daffodill_opening(
             zankou_ring_full=False
         )
 
-        daffodill.perform_opening_turn.assert_not_called()
-        self.assertEqual(len(task.switches), 1)
+        self.assertEqual(
+            self.switch_path(task),
+            [
+                (sakiri, zankou, False, "lw opening zankou gold skill"),
+                (zankou, daffodill, False, "lw opening zankou switch to daffodill"),
+                (daffodill, blackbird, True, "lw opening daffodill to blackbird"),
+                (blackbird, zankou, False, "lw opening blackbird back to zankou"),
+            ],
+        )
+        daffodill.perform_opening_turn.assert_called_once_with()
+        self.assertNotIn("intro_freeze", [event[0] for event in daffodill.events])
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
-        taps = kinds.count("tap")  # the switched-in overlap turn
-        self.assertGreaterEqual(taps, 5)
-        self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "gold_skill"])
+        self.assertEqual(kinds[-2:], ["hold", "gold_skill"])
+        self.assertIs(task.get_current_char(), zankou)
 
     def test_axis_keeps_the_first_gold_skill(self):
         config_task = make_config_task(

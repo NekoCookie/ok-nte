@@ -591,13 +591,13 @@ def run_zankou_opening_gold_skill(task) -> bool:
             # bare normals while the game's switch gap runs out; on field he rings at once.
             _run_opening_heavy_axis(zankou, settings)
             _attack_until(zankou, zankou_switched_at + OPENING_SWITCH_GAP)
-        if _opening_ring_target(task, planner, zankou) is daffodill:
-            return _opening_daffodill_turn(
-                task, planner, zankou, daffodill, switch_to_char, get_current_char
-            )
-        if callable(log_info):
-            log_info("combat opening: no ring into daffodill; heavy -> gold skill right away")
-        _opening_heavy_then_gold_skill(zankou, settings)
+        # User 2026-12-19: the opening prepares the gold E, so Daffodill's Q, E and R and
+        # Blackbird's Dark Star come first with or without Zankou's ring; without it the
+        # switch to her is an ordinary one (no Scorch, no stored flame).
+        ring = _opening_ring_target(task, planner, zankou) is daffodill
+        return _opening_daffodill_turn(
+            task, planner, zankou, daffodill, switch_to_char, get_current_char, ring=ring
+        )
     elif settings.opening_zankou_heavy_only:
         _run_opening_heavy_axis(zankou, settings)
         if callable(log_info):
@@ -727,19 +727,30 @@ def _opening_heavy_then_gold_skill(
 
 
 def _opening_daffodill_turn(
-    task, planner, zankou: "BaseChar", daffodill: "BaseChar", switch_to_char, get_current_char
+    task,
+    planner,
+    zankou: "BaseChar",
+    daffodill: "BaseChar",
+    switch_to_char,
+    get_current_char,
+    *,
+    ring: bool = True,
 ) -> bool:
-    """Ring into Daffodill (Scorch, stored flame) for Q, E and R, Blackbird's Dark Star,
-    then Zankou's gold E."""
+    """Daffodill's Q, E and R, Blackbird's Dark Star, then Zankou's gold E.
+
+    With ``ring`` Zankou rings into her (Scorch, stored flame); otherwise the switch to her
+    is an ordinary one.
+    """
 
     log_info = getattr(getattr(task, "logger", None), "info", None)
     if callable(log_info):
-        log_info(f"combat opening zankou ring into {daffodill} for her Q, E and R")
+        how = "ring" if ring else "ordinary switch (no ring)"
+        log_info(f"combat opening zankou {how} into {daffodill} for her Q, E and R")
     switch_to_char(
         daffodill,
         current_char=zankou,
-        has_intro=True,
-        log_prefix="lw opening zankou ring to daffodill",
+        has_intro=ring,
+        log_prefix=f"lw opening zankou {'ring' if ring else 'switch'} to daffodill",
         send_switch_attack=False,
     )
     if get_current_char(raise_exception=False) is not daffodill:
