@@ -191,8 +191,9 @@ def requiem_ultimate_held(char) -> bool:
 def dark_star_relay(char) -> bool:
     """A main DPS on field during round setup passes the round on without field time.
 
-    While Zankou still needs stored flame, Zankou and Requiem keep their normal axis to
-    fill a cycle and only leave once theirs is full, so the swap is the Scorch.
+    While Zankou still needs stored flame only Zankou relays, once his ring is full, so
+    the swap is the Scorch; the others keep their own turns (user 2026-12-19: the flame
+    holds only Zankou's ultimate).
     """
 
     if not getattr(char, "is_current_char", False):
@@ -205,7 +206,9 @@ def dark_star_relay(char) -> bool:
     step = round_step(char)
     if step not in ROUTED_STEPS:
         return False
-    return step is not Step.FLAME or bool(char.is_cycle_full())
+    if step is Step.FLAME:
+        return char is blackbird.team_zankou() and bool(char.is_cycle_full())
+    return True
 
 
 def step_is_open_by_requiem_ring(blackbird) -> bool:
@@ -301,14 +304,15 @@ def round_allows_switch_in(char) -> bool:
     if char is blackbird.team_sakiri():
         # A full Requiem swaps into Blackbird first; switching to Sakiri would spend it.
         return step is Step.SAKIRI and not blackbird.requiem_cycle_full_on_field()
+    if step is Step.FLAME:
+        # User 2026-12-19: the stored flame only holds Zankou's ultimate, not the others'
+        # skills, ultimates and overlap; Zankou rings into purple once his ring is full.
+        return True
     if char is blackbird.team_zankou():
-        return step is Step.FLAME
+        return False
     if char is blackbird.team_purple():
-        # Requiem only takes the round from its own partner: Zankou while he gathers
-        # stored flame (Sakiri keeps her cycle), Blackbird when Dark Star opens.
+        # Requiem only takes the round from Blackbird when Dark Star opens.
         current = blackbird.team_current()
-        if step is Step.FLAME:
-            return current is not None and current is blackbird.team_zankou()
         return step is Step.OPEN and current is blackbird
     return True
 
@@ -364,10 +368,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 # more than Q1 catching Sakiri's buff).
                 return True
             step = self.dark_star_step()
-            return (
-                step not in (Step.FLAME, Step.SAKIRI)
-                and not (coaxis_enabled and step is Step.WINDOW)
-            )
+            # User 2026-12-19: Zankou's stored flame does not hold her Q and E.
+            return step is not Step.SAKIRI and not (coaxis_enabled and step is Step.WINDOW)
 
         ultimate = self.click_ultimate_action(
             can_execute=lambda ctx: resource_turn_allowed(ctx)
@@ -526,6 +528,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 )
                 yield close_witch
                 self.end_witch_axis()
+                # Out of the Witch form her plain E can open Dark Star right away now.
+                opens_dark_star = opens_dark_star or self.dark_star_step() is Step.OPEN
                 if not opens_dark_star and not self.ultimate_available():
                     # Q1 still charging after Q2; leave instead of trying it.
                     yield coaxis
@@ -657,7 +661,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             and step in (Step.IDLE, Step.WINDOW, Step.OPEN_WAIT, Step.OPEN, Step.LATE)
         ):
             return True
-        return step in (Step.IDLE, Step.OPEN, Step.LATE) and bool(self.skill_available())
+        return step in (Step.IDLE, Step.FLAME, Step.OPEN, Step.LATE) and bool(
+            self.skill_available()
+        )
 
     def _wait_ultimate_unfreeze(self, start, click=True):
         """Q1 opening an overlap Witch form: the Q1 stint inputs replace RU's attacks."""
@@ -791,11 +797,11 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             # A strict route to a refused switch target expires at once (planner: dead target).
             self.logger.info("dark star waits: the game refuses Requiem after her real skill")
             return False
-        if self.opening_round_done and self.dark_star_step() in (Step.FLAME, Step.SAKIRI):
-            # User 2026-11-07: flame > Sakiri's buff > Dark Star. Live 09:27/09:41: the Dark
-            # Star after her heavy cut into the flame step, which then took 9-10s. Her full
-            # ring is kept for after the flame and Sakiri's Q.
-            self.logger.info("dark star waits for zankou's stored flame and sakiri's buff")
+        if self.opening_round_done and self.dark_star_step() is Step.SAKIRI:
+            # User 2026-11-07: Sakiri's buff before Dark Star; her full ring is kept for
+            # after Sakiri's Q. Zankou's stored flame no longer keeps it (user 2026-12-19:
+            # Dark Star is not tied to his ultimate, and the flame holds only his ultimate).
+            self.logger.info("dark star waits for sakiri's buff")
             self.stint_opens_dark_star = False
             if self.witch_axis_stage is not None:
                 self.dark_star_after_heavy = True
@@ -1009,8 +1015,20 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             clear_coaxis_handoff(self)
 
     def dark_star_step(self) -> Step:
-        """Current step of the team's Dark Star round, derived from what is observable."""
+        """Current step of the team's Dark Star round, derived from what is observable.
 
+        Each change is logged once, so a round's path is in the log (user 2026-12-19).
+        """
+
+        step = self._derive_dark_star_step()
+        if step is not getattr(self, "_logged_step", None):
+            previous = getattr(self, "_logged_step", None)
+            self._logged_step = step
+            if previous is not None:
+                self.logger.info(f"dark star round step {previous.value} -> {step.value}")
+        return step
+
+    def _derive_dark_star_step(self) -> Step:
         if (
             getattr(self, "is_dead", False)
             or self.lw_skills_disabled_for_test()
@@ -1079,10 +1097,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return Step.LATE
         # Dark Star last, and only when it can open right away: Blackbird's E fills her
         # ring, or a ring already known full (on field, or hers kept for after the heavy).
-        if not self.opening_round_done:
-            # The combat's opening round keeps its tuned order (user 2026-11-07): the
-            # ultimates wait for Blackbird's E and the Dark Star after her first heavy.
-            return Step.OPEN if self.skill_available() else Step.OPEN_WAIT
+        # The opening round too (user 2026-12-19: Dark Star never holds Zankou's ultimate;
+        # it opens first only when it can open now).
         # In the Witch form her entries play its stints, not the plain E (live 23:55: Zankou's
         # ultimate waited the full 12s for a Dark Star nobody opened, Sakiri's buff ran out
         # and the round started over).
@@ -1423,6 +1439,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.sakiri_ult_seen = None
         self._main_ult_frame = None
         self._main_ult_ready = (False, False)
+        self._logged_step = None
 
     def _lw_config(self):
         get_task_by_class = getattr(getattr(self, "task", None), "get_task_by_class", None)

@@ -389,8 +389,11 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_burst_setup_still_controls_entry(self):
         team = blackbird_team()
+        # User 2026-12-19: Zankou's stored flame holds only his ultimate, not her E.
         self.assertIs(team.blackbird.dark_star_step(), Step.FLAME)
-        self.assertFalse(team.blackbird.lw_can_switch_in())
+        self.assertTrue(team.blackbird.lw_can_switch_in())
+        with mock.patch.object(team.blackbird, "dark_star_step", return_value=Step.SAKIRI):
+            self.assertFalse(team.blackbird.lw_can_switch_in())
 
     def test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening(self):
         for enabled, main_ult, mode in itertools.product(
@@ -1392,16 +1395,18 @@ class TestBlackbirdOverlap(unittest.TestCase):
             ):
                 self.assertTrue(blackbird.lw_can_switch_in())
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
-        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.FLAME):
+        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
             self.assertFalse(blackbird.lw_can_switch_in())
 
     def first_dark_star_opening(
-        self, ring_full, e_ready=True, q1_ready=True, dark_star_opened=False
+        self, ring_full, e_ready=True, q1_ready=True, dark_star_opened=False, zankou_ult=True
     ):
         """Requiem-field opening: Q1 ready, no Dark Star yet; run it through the planner."""
 
         team, casts = self.witch_team(stage=None)
         blackbird, requiem, sakiri = team.blackbird, team.requiem, team.sakiri
+        if not zankou_ult:
+            team.zankou.ultimate_available = lambda *_args, **_kwargs: False
         if not q1_ready:
             blackbird.ultimate_available = lambda check_color=True: False
         blackbird.dark_star_opened = dark_star_opened
@@ -1515,8 +1520,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_back_from_the_first_dark_star_with_e_cooling_q1_goes_at_once(self):
         # Live 2026-11-04: back from Requiem her E was cooling; the refused E ended the
         # entry while the return request was still active and she left without Q1.
+        # Zankou's ultimate not ready: with a cooling E Dark Star cannot open at once, so a
+        # ready one would go first (user 2026-12-19).
         entry_casts, _requiem_turn, casts, blackbird = self.first_dark_star_opening(
-            True, e_ready=False
+            True, e_ready=False, zankou_ult=False
         )
         self.assertEqual(entry_casts, [])
         self.assertEqual(casts, ["Q1"])
@@ -1606,10 +1613,11 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_a_dark_star_round_waits_for_the_witch_form(self):
         # Live 2026-10-18: a Dark Star round still to open fired Q2 on the A5 return.
         team, casts = self.witch_team()
-        self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
         with mock.patch.object(
             blackbird_coaxis, "perform_blackbird_axis", return_value=True
-        ) as axis:
+        ) as axis, mock.patch.object(
+            team.blackbird, "dark_star_step", return_value=Step.OPEN
+        ):
             _run_entry(team.blackbird)
         axis.assert_called_once()
         self.assertEqual(casts, [])

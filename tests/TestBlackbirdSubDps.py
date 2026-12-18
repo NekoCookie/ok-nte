@@ -307,24 +307,33 @@ class TestDarkStarRoundSteps(unittest.TestCase):
         self.team.zankou.lw_stored_flame = True
         self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
 
-    def test_a_later_dark_star_waits_for_the_flame(self):
-        # Live 09:27/09:41: the Dark Star after her heavy cut into the flame step (9-10s).
+    def test_a_later_dark_star_waits_for_sakiri_but_not_for_the_flame(self):
+        # User 2026-12-19: Dark Star is not tied to Zankou's ultimate, and the flame holds
+        # only his ultimate; Sakiri's buff still comes before it (user 2026-11-07).
         self.blackbird.opening_round_done = True
         self.blackbird.witch_axis_stage = 2
+        self.team.requiem.index = 1
         self.assertIs(self.blackbird.dark_star_step(), Step.FLAME)
         context = mock.Mock()
-        self.assertFalse(self.blackbird.open_dark_star_with_requiem(context))
+        self.assertTrue(self.blackbird.open_dark_star_with_requiem(context))
+        context.request_route.assert_called_once()
+
+        self.blackbird.stint_opens_dark_star = False
+        context = mock.Mock()
+        with mock.patch.object(self.blackbird, "dark_star_step", return_value=Step.SAKIRI):
+            self.assertFalse(self.blackbird.open_dark_star_with_requiem(context))
         context.request_route.assert_not_called()
         self.assertTrue(self.blackbird.dark_star_after_heavy)
         self.assertFalse(self.blackbird.stint_opens_dark_star)
 
-    def test_the_opening_round_keeps_its_tuned_order(self):
-        # User 2026-11-07: the opening's release order stays as it was.
+    def test_the_opening_round_does_not_wait_for_a_dark_star_that_cannot_open(self):
+        # User 2026-12-19: Dark Star never holds Zankou's ultimate, the opening round too;
+        # it opens first only when it can open now.
         self.team.zankou.lw_stored_flame = True
+        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN)
         self.team.state["skill"] = False
-        self.assertIs(self.blackbird.dark_star_step(), Step.OPEN_WAIT)
-        self.assertTrue(dark_star_setup_pending(self.team.requiem))
-        self.assertTrue(requiem_ultimate_held(self.team.requiem))
+        self.assertIs(self.blackbird.dark_star_step(), Step.LATE)
+        self.assertFalse(dark_star_setup_pending(self.team.zankou))
 
     def test_a_cooling_blackbird_skill_does_not_hold_the_ultimates(self):
         # User 2026-11-07: Dark Star is extra; it is not waited for when it cannot open now.
@@ -618,18 +627,19 @@ class TestDarkStarRoundRouting(unittest.TestCase):
 
         self.assertFalse(self.team.blackbird.lw_can_switch_in())
 
-    def test_flame_step_keeps_sakiri_cycle_and_lets_zankou_requiem_axis(self):
-        # Sakiri keeps her cycle: from her only Zankou may come in.
+    def test_flame_step_holds_only_sakiri(self):
+        # User 2026-12-19: the stored flame holds only Zankou's ultimate; the others come in
+        # for their skills, ultimates and overlap. Sakiri's Q still waits for after it.
         self.assertEqual(
-            self.allowed(), {"blackbird": False, "requiem": False, "zankou": True}
+            self.allowed(), {"blackbird": True, "requiem": True, "zankou": True}
         )
         self.team.put_on_field(self.team.zankou)
         self.assertEqual(
-            self.allowed(), {"sakiri": False, "blackbird": False, "requiem": True}
+            self.allowed(), {"sakiri": False, "blackbird": True, "requiem": True}
         )
         self.team.put_on_field(self.team.requiem)
         self.assertEqual(
-            self.allowed(), {"sakiri": False, "blackbird": False, "zankou": True}
+            self.allowed(), {"sakiri": False, "blackbird": True, "zankou": True}
         )
 
     def test_sakiri_step_only_lets_sakiri_in(self):
@@ -1326,13 +1336,15 @@ class TestMainDpsRelayTheRoundSetup(unittest.TestCase):
     def test_flame_step_relays_only_with_a_full_cycle(self):
         _Clock.now = 100.0
         team = _team()
-        for char in (team.zankou, team.requiem):
-            team.put_on_field(char)
-            with self.subTest(char=char):
-                char.is_cycle_full = lambda: False
-                self.assertFalse(dark_star_relay(char))
-                char.is_cycle_full = lambda: True
-                self.assertTrue(dark_star_relay(char))
+        team.put_on_field(team.zankou)
+        team.zankou.is_cycle_full = lambda: False
+        self.assertFalse(dark_star_relay(team.zankou))
+        team.zankou.is_cycle_full = lambda: True
+        self.assertTrue(dark_star_relay(team.zankou))
+        # User 2026-12-19: Requiem keeps her turn while Zankou gathers the flame.
+        team.put_on_field(team.requiem)
+        team.requiem.is_cycle_full = lambda: True
+        self.assertFalse(dark_star_relay(team.requiem))
         team.zankou.lw_stored_flame = True
         team.put_on_field(team.requiem)
         team.requiem.is_cycle_full = lambda: False
