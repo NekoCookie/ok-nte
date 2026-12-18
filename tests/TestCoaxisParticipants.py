@@ -21,10 +21,10 @@ from src.lw.blackbird_sub_dps import (
     MODE,
     MODE_ZANKOU_OPENING,
     MODE_ZANKOU_OPENING_WITCH,
-    Step,
-    dark_star_relay,
-    perform_dark_star_relay,
-    round_allows_switch_in,
+    SetupStep,
+    setup_relay,
+    perform_setup_relay,
+    setup_allows_switch_in,
 )
 from src.lw.coaxis import (
     BLACKBIRD_SUB_DPS_IMPL_ID,
@@ -364,7 +364,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.blackbird.opening_turn_complete = True
         team.blackbird.left_field_time = _Clock.now - 2
         team.state["main_ult"] = False
-        self.assertIs(team.blackbird.dark_star_step(), Step.WINDOW)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.WINDOW)
         self.assertFalse(team.blackbird.lw_can_switch_in())  # no Witch form: no idle stint
         team.blackbird.in_ult = True
         team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
@@ -390,9 +390,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_burst_setup_still_controls_entry(self):
         team = blackbird_team()
         # User 2026-12-19: Zankou's stored flame holds only his ultimate, not her E.
-        self.assertIs(team.blackbird.dark_star_step(), Step.FLAME)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.FLAME)
         self.assertTrue(team.blackbird.lw_can_switch_in())
-        with mock.patch.object(team.blackbird, "dark_star_step", return_value=Step.SAKIRI):
+        with mock.patch.object(team.blackbird, "setup_step", return_value=SetupStep.SAKIRI):
             self.assertFalse(team.blackbird.lw_can_switch_in())
 
     def test_ring_relay_waits_for_sakiri_q_then_blackbird_finishes_its_opening(self):
@@ -407,11 +407,11 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.zankou.lw_stored_flame = True
                 team.sakiri.last_ultimate_time = -1
                 team.put_on_field(team.requiem)
-                self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
+                self.assertIs(team.blackbird.setup_step(), SetupStep.SAKIRI)
                 # Ring entry and G retries take longer than the configured charge budget.
                 _Clock.now += 5.0
                 team.blackbird.lw_on_element_reaction(team.requiem)
-                self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
+                self.assertIs(team.blackbird.setup_step(), SetupStep.SAKIRI)
                 team.put_on_field(team.blackbird)
                 casts = []
                 team.blackbird.click_ultimate = lambda: casts.append("Q") or True
@@ -495,7 +495,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         requiem.ultimate_available.return_value = True
         team.task.chars[team.task.chars.index(team.requiem)] = requiem
         team.put_on_field(requiem)
-        self.assertIs(team.blackbird.dark_star_step(), Step.SAKIRI)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.SAKIRI)
         _Clock.now += 5.0
         team.blackbird.lw_on_element_reaction(requiem)
         planner = CombatPlanner(team.task)
@@ -525,7 +525,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team = blackbird_team()
         team.task.chars = [team.blackbird, team.zankou]
         team.state["ult"] = team.state["skill"] = False
-        self.assertIs(team.blackbird.dark_star_step(), Step.INACTIVE)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.INACTIVE)
         self.assertTrue(team.blackbird.lw_can_switch_in())
         self.assertTrue(team.zankou.lw_can_switch_in())
         team.put_on_field(team.blackbird)
@@ -539,9 +539,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.blackbird.left_field_time = _Clock.now - 2
         team.state["main_ult"] = False
         team.put_on_field(team.blackbird)
-        self.assertIs(team.blackbird.dark_star_step(), Step.WINDOW)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.WINDOW)
         _Clock.now += 9
-        self.assertIs(team.blackbird.dark_star_step(), Step.IDLE)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.IDLE)
         self.assertEqual(team.blackbird.left_field_time, 98)
 
     def attack_char(
@@ -1005,7 +1005,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_witch_q1_starts_overlap_stints_instead_of_standing_on_field(self):
         team, casts = self.witch_team(stage=None)
-        self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.OPEN)
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
             _run_entry(team.blackbird)
         self.assertEqual(casts, ["E", "Q1"])
@@ -1188,9 +1188,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_only_zankou_may_take_over_while_a4_waits(self):
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
-        self.assertTrue(round_allows_switch_in(team.zankou))
-        self.assertFalse(round_allows_switch_in(team.requiem))
-        self.assertFalse(round_allows_switch_in(team.sakiri))
+        self.assertTrue(setup_allows_switch_in(team.zankou))
+        self.assertFalse(setup_allows_switch_in(team.requiem))
+        self.assertFalse(setup_allows_switch_in(team.sakiri))
         team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # after the heavy
         self.assertIsNone(team.blackbird.a4_partner())
 
@@ -1204,16 +1204,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         zankou.ultimate_available = lambda check_color=True: True
         team.put_on_field(zankou)
         zankou.is_cycle_full = lambda: False
-        self.assertIs(blackbird.dark_star_step(), Step.FLAME)
+        self.assertIs(blackbird.setup_step(), SetupStep.FLAME)
         self.assertIs(blackbird.a4_partner(), zankou)  # ring not full: A4 is still kept
         zankou.is_cycle_full = lambda: True
         self.assertIsNone(blackbird.a4_partner())
-        self.assertTrue(round_allows_switch_in(team.requiem))
+        self.assertTrue(setup_allows_switch_in(team.requiem))
         self.assertNotIn(
             FieldClaimLevel.STRICT, [claim.level for claim in bind_plan(blackbird, None).claims]
         )
-        self.assertTrue(dark_star_relay(zankou))
-        perform_dark_star_relay(zankou)
+        self.assertTrue(setup_relay(zankou))
+        perform_setup_relay(zankou)
         self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
     def test_a_ring_kept_for_zankou_opens_dark_star_on_entry(self):
@@ -1225,7 +1225,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.sakiri.last_ultimate_time = _Clock.now
         team.put_on_field(team.requiem)
         team.requiem.is_cycle_full = lambda: False
-        self.assertIn(blackbird.dark_star_step(), (Step.OPEN, Step.OPEN_WAIT))
+        self.assertIn(blackbird.setup_step(), (SetupStep.OPEN, SetupStep.OPEN_WAIT))
         self.assertTrue(blackbird.dark_star_ring_kept_for_zankou())
         reasons = [claim.reason for claim in bind_plan(blackbird, None).claims]
         self.assertIn("blackbird opens dark star for zankou", reasons)
@@ -1235,9 +1235,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # before her hand-off moved the stage on; A4 was lost.
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_OPENED)
         team.blackbird.witch_q1_tail_stage = None  # the Q1 stint queued A4
-        self.assertTrue(round_allows_switch_in(team.zankou))
-        self.assertFalse(round_allows_switch_in(team.requiem))
-        self.assertFalse(round_allows_switch_in(team.sakiri))
+        self.assertTrue(setup_allows_switch_in(team.zankou))
+        self.assertFalse(setup_allows_switch_in(team.requiem))
+        self.assertFalse(setup_allows_switch_in(team.sakiri))
         # The enhanced E lit in the Q1 stint and was cast there: nothing is queued.
         team.blackbird.witch_q1_tail_stage = blackbird_coaxis.STAGE_FIRST
         self.assertIsNone(team.blackbird.a4_partner())
@@ -1260,7 +1260,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         for char in (team.requiem, team.zankou):
             char.skill_available = lambda: False
             char.ultimate_available = lambda check_color=True: False
-        blackbird.dark_star_step = lambda: Step.IDLE  # live: no round step held Sakiri back
+        blackbird.setup_step = lambda: SetupStep.IDLE  # live: no round step held Sakiri back
         planner = CombatPlanner(team.task)
         planner.reset(team.task.chars)
         self.assertIsNot(planner.decide_switch(blackbird).target, sakiri)
@@ -1287,10 +1287,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # User rule: she is a main DPS (Zankou > Blackbird > Requiem); the old 10s Dark Star
         # hold must not keep her Q1 back, and a ready E still goes first.
         for step, skill_ready, expected in (
-            (Step.WINDOW, True, ["E", "Q1"]),
-            (Step.WINDOW, False, ["Q1"]),
-            (Step.FLAME, False, ["Q1"]),
-            (Step.OPEN_WAIT, True, ["E", "Q1"]),
+            (SetupStep.WINDOW, True, ["E", "Q1"]),
+            (SetupStep.WINDOW, False, ["Q1"]),
+            (SetupStep.FLAME, False, ["Q1"]),
+            (SetupStep.OPEN_WAIT, True, ["E", "Q1"]),
         ):
             with self.subTest(step=step, skill_ready=skill_ready):
                 team, casts = self.witch_team(stage=None)
@@ -1298,7 +1298,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.state["ult"], team.state["skill"] = True, skill_ready
                 blackbird.is_cycle_full = lambda: False
                 team.put_on_field(team.zankou)
-                with mock.patch.object(blackbird, "dark_star_step", return_value=step):
+                with mock.patch.object(blackbird, "setup_step", return_value=step):
                     self.assertTrue(blackbird.lw_can_switch_in())
                     team.put_on_field(blackbird)
                     with mock.patch.object(
@@ -1313,9 +1313,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # relayed the round to each other while Sakiri could not come in for A4's sake.
         team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
         blackbird = team.blackbird
-        with mock.patch.object(type(blackbird), "dark_star_step", return_value=Step.SAKIRI):
+        with mock.patch.object(type(blackbird), "setup_step", return_value=SetupStep.SAKIRI):
             team.put_on_field(team.zankou)
-            self.assertFalse(dark_star_relay(team.zankou))
+            self.assertFalse(setup_relay(team.zankou))
             team.put_on_field(blackbird)
             with mock.patch.object(
                 blackbird_coaxis, "perform_blackbird_axis", return_value=True
@@ -1340,10 +1340,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
         blackbird = team.blackbird
         team.state["ult"] = True
         team.put_on_field(team.zankou)
-        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.WINDOW):
+        with mock.patch.object(blackbird, "setup_step", return_value=SetupStep.WINDOW):
             claims = bind_plan(blackbird, None).claims
         self.assertEqual([claim.level for claim in claims], [FieldClaimLevel.HIGH])
-        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
+        with mock.patch.object(blackbird, "setup_step", return_value=SetupStep.SAKIRI):
             # User rule: she never waits for Sakiri's Q to charge, but a ready one goes first.
             team.sakiri.ultimate_available = lambda: False
             self.assertIn(
@@ -1366,7 +1366,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         def q1_claimed():
             return FieldClaimLevel.HIGH in [c.level for c in bind_plan(blackbird, None).claims]
 
-        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
+        with mock.patch.object(blackbird, "setup_step", return_value=SetupStep.SAKIRI):
             sakiri.ultimate_available = lambda: True
             self.assertFalse(q1_claimed())
             sakiri.ultimate_available = lambda: False
@@ -1381,7 +1381,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team, _ = self.witch_team(stage=None)
         team.state["ult"] = False
         team.put_on_field(team.zankou)
-        with mock.patch.object(team.blackbird, "dark_star_step", return_value=Step.WINDOW):
+        with mock.patch.object(team.blackbird, "setup_step", return_value=SetupStep.WINDOW):
             self.assertFalse(team.blackbird.lw_can_switch_in())
 
     def test_queued_a4_lets_her_back_in_whatever_the_round_step(self):
@@ -1389,13 +1389,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team, _ = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
         blackbird = team.blackbird
         team.put_on_field(team.requiem)
-        for step in Step:
+        for step in SetupStep:
             with self.subTest(step=step), mock.patch.object(
-                blackbird, "dark_star_step", return_value=step
+                blackbird, "setup_step", return_value=step
             ):
                 self.assertTrue(blackbird.lw_can_switch_in())
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
-        with mock.patch.object(blackbird, "dark_star_step", return_value=Step.SAKIRI):
+        with mock.patch.object(blackbird, "setup_step", return_value=SetupStep.SAKIRI):
             self.assertFalse(blackbird.lw_can_switch_in())
 
     def first_dark_star_opening(
@@ -1616,7 +1616,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(
             blackbird_coaxis, "perform_blackbird_axis", return_value=True
         ) as axis, mock.patch.object(
-            team.blackbird, "dark_star_step", return_value=Step.OPEN
+            team.blackbird, "setup_step", return_value=SetupStep.OPEN
         ):
             _run_entry(team.blackbird)
         axis.assert_called_once()

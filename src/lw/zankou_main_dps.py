@@ -6,12 +6,12 @@ from src.char.BaseChar import _AvailableActionStatus
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim
 from src.lw.blackbird_sub_dps import (
-    Step,
-    dark_star_relay,
-    dark_star_setup_pending,
-    perform_dark_star_relay,
-    round_allows_switch_in,
-    round_step,
+    SetupStep,
+    setup_relay,
+    ult_setup_pending,
+    perform_setup_relay,
+    setup_allows_switch_in,
+    team_setup_step,
 )
 from src.lw.coaxis import (
     clear_coaxis_handoff,
@@ -56,7 +56,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             self.lw_stored_flame = True
 
     def lw_can_switch_in(self):
-        return round_allows_switch_in(self)
+        return setup_allows_switch_in(self)
 
     def lw_export_combat_state(self) -> dict:
         return {
@@ -85,7 +85,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
     def wait_intro(self, time_out=-1, click=True):
         """Keep Zankou's coordinated-axis entry silent until its heavy attack."""
 
-        if self.has_intro and dark_star_relay(self):
+        if self.has_intro and setup_relay(self):
             self.logger.info("zankou relay entry skips intro wait")
             return
         if not self._has_coordinated_axis_partner():
@@ -103,7 +103,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
     def wait_switch_cd(self):
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
-        if dark_star_relay(self) or getattr(self, "_coaxis_switch_pending", False):
+        if setup_relay(self) or getattr(self, "_coaxis_switch_pending", False):
             return
         super().wait_switch_cd()
 
@@ -186,7 +186,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         ultimate = self.click_ultimate_action(
             reason="zankou coordinated-axis ultimate",
             can_execute=lambda _: (
-                not self.lw_skills_disabled_for_test() and not dark_star_setup_pending(self)
+                not self.lw_skills_disabled_for_test() and not ult_setup_pending(self)
             ),
         )
         second_ultimate = replace(
@@ -212,19 +212,19 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         relay = self.planner_action(
             tags={ActionTag.LEGACY_COMBO},
             slot=ActionSlot.LEGACY_COMBO,
-            execute=lambda _: perform_dark_star_relay(self),
-            name=f"{self}_dark_star_relay",
-            reason="zankou relays the dark star round",
+            execute=lambda _: perform_setup_relay(self),
+            name=f"{self}_setup_relay",
+            reason="zankou passes the ultimate setup on",
             priority_ready=lambda _: False,
         )
         claims = []
-        if not getattr(self, "is_current_char", False) and round_step(self) is Step.FLAME:
-            claims.append(FieldClaim.high(source=self, reason="dark star round stored flame"))
+        if not getattr(self, "is_current_char", False) and team_setup_step(self) is SetupStep.FLAME:
+            claims.append(FieldClaim.high(source=self, reason="ultimate setup stored flame"))
         elif not getattr(self, "is_current_char", False) and self.ultimate_due_in_round():
             claims.append(FieldClaim.strict(source=self, reason="zankou ultimate due"))
 
         def entry():
-            if dark_star_relay(self):
+            if setup_relay(self):
                 yield relay
                 return
             if not self.lw_skills_disabled_for_test():
@@ -249,9 +249,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         blackbird = team_blackbird(self)
         return (
             blackbird is not None
-            and round_step(self) is not Step.INACTIVE
+            and team_setup_step(self) is not SetupStep.INACTIVE
             and not self.lw_skills_disabled_for_test()
-            and not dark_star_setup_pending(self)
+            and not ult_setup_pending(self)
             # Standing in for her queued A4 his ultimate is reserved: it would reset her string.
             and not blackbird_coaxis.a5_stint_pending(blackbird)
         )

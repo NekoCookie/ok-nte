@@ -10,11 +10,11 @@ from src.combat import requiem_combo
 from src.combat.planner import ActionSlot, ActionTag, FollowupStep
 from src.Labels import Labels
 from src.lw.blackbird_sub_dps import (
-    dark_star_relay,
+    setup_relay,
     opening_burst_held,
     requiem_ultimate_held,
-    perform_dark_star_relay,
-    round_allows_switch_in,
+    perform_setup_relay,
+    setup_allows_switch_in,
 )
 from src.lw.coaxis import (
     ZANKOU_MAIN_DPS_IMPL_ID,
@@ -211,7 +211,7 @@ class Requiem(RequiemActionsMixin, MainDps):
 
     def perform_intro(self):
         self._g_intro_perform = None
-        if self.has_intro and dark_star_relay(self):
+        if self.has_intro and setup_relay(self):
             self.lw_perform_relay_intro_g()
             return
         super().perform_intro()
@@ -281,13 +281,13 @@ class Requiem(RequiemActionsMixin, MainDps):
             can_execute=lambda _: coaxis_idle_allowed(self),
             priority_ready=lambda _: False,  # combo 靠 field_time 站场, 不主动抢切人
         )
-        # [lw] Blackbird team round setup: Requiem only passes the round on.
+        # [lw] Blackbird team ultimate setup: Requiem only passes it on.
         relay = self.planner_action(
             tags={ActionTag.LEGACY_COMBO},
             slot=ActionSlot.LEGACY_COMBO,
-            execute=self._execute_dark_star_relay,  # [lw] G remains available during setup.
-            name=f"{self}_dark_star_relay",
-            reason="requiem relays the dark star round",
+            execute=self._execute_setup_relay,  # [lw] G remains available during setup.
+            name=f"{self}_setup_relay",
+            reason="requiem passes the ultimate setup on",
             priority_ready=lambda _: False,
         )
         field_action = double_4a
@@ -324,7 +324,7 @@ class Requiem(RequiemActionsMixin, MainDps):
         )
 
         def entry():
-            if dark_star_relay(self):  # [lw] 黯星轮准备中, 不站场直接交给下一步
+            if setup_relay(self):  # [lw] 大招准备中, 不站场直接交给下一步
                 yield relay
                 return
             # [lw] An early-entry real skill may already have committed this character to leave.
@@ -363,10 +363,10 @@ class Requiem(RequiemActionsMixin, MainDps):
             ultimate, real_skill, free_skill, field_action, combo_continue, entry=entry
         )
 
-    def _execute_dark_star_relay(self, context=None):
+    def _execute_setup_relay(self, context=None):
         """[lw] Trigger a ready G before handing the setup round to the next teammate."""
         self._maybe_trigger_g_skill()
-        return perform_dark_star_relay(self)
+        return perform_setup_relay(self)
 
     def _execute_free_skill(self, context=None):
         """Free skill: finish its normal attacks, then hand the field to the planner."""
@@ -380,7 +380,7 @@ class Requiem(RequiemActionsMixin, MainDps):
     def wait_intro(self, time_out=-1, click=True):  # [lw]
         """A relay entry keeps the ring reaction but skips the intro normal attacks."""
 
-        if self.has_intro and dark_star_relay(self):
+        if self.has_intro and setup_relay(self):
             duration = self.intro_motion_freeze_duration() if time_out < 0 else time_out
             self.logger.info(f"requiem relay waits intro {duration:.2f}s without attacks")
             self.sleep(duration)
@@ -391,7 +391,7 @@ class Requiem(RequiemActionsMixin, MainDps):
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
         if (
-            dark_star_relay(self)
+            setup_relay(self)
             or getattr(self, "_coaxis_switch_pending", False)
             or getattr(self, "_free_skill_switch_pending", False)
         ):
@@ -406,7 +406,7 @@ class Requiem(RequiemActionsMixin, MainDps):
                 getattr(self, "_coaxis_switch_pending", False)
                 and bool(coordinated_axis_partners(self))
             )
-            or dark_star_relay(self)  # [lw]
+            or setup_relay(self)  # [lw]
         )
 
     def switch_next_char(self, post_action=None, free_intro=False):  # [lw]
@@ -430,7 +430,7 @@ class Requiem(RequiemActionsMixin, MainDps):
         return (
             clock.now() >= getattr(self, "_coaxis_real_skill_handoff_until", 0.0)
             and not self.real_skill_return_locked()
-            and round_allows_switch_in(self)
+            and setup_allows_switch_in(self)
         )
 
     def real_skill_return_locked(self) -> bool:

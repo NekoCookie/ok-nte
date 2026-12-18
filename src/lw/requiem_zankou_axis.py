@@ -545,7 +545,7 @@ def run_zankou_opening_gold_skill(task) -> bool:
     )
     if partner is None:
         return False
-    from src.lw.blackbird_sub_dps import ZANKOU_OPENING_MODES, Step, round_step, team_mode
+    from src.lw.blackbird_sub_dps import ZANKOU_OPENING_MODES, SetupStep, team_setup_step, team_mode
 
     mode = team_mode(zankou)
     if mode is not None and mode not in ZANKOU_OPENING_MODES:
@@ -553,8 +553,8 @@ def run_zankou_opening_gold_skill(task) -> bool:
         if callable(log_info):
             log_info(f"combat opening zankou gold skill skipped: {mode}")
         return False
-    # A Blackbird sub-DPS team leaves the rest of the opening to its Dark Star round.
-    dark_star_team = round_step(zankou) is not Step.INACTIVE
+    # A Blackbird sub-DPS team leaves the rest of the opening to its ultimate setup.
+    dark_star_team = team_setup_step(zankou) is not SetupStep.INACTIVE
 
     opening_decision = planner.decide_combat_start_char(current_char)
     opening_target = opening_decision.target
@@ -611,7 +611,7 @@ def run_zankou_opening_gold_skill(task) -> bool:
             if callable(log_info):
                 log_info(
                     f"combat opening zankou gold skill triggers ring reaction on {ring_target}; "
-                    "dark star round continues"
+                    "ultimate setup continues"
                 )
             switch_to_char(
                 ring_target,

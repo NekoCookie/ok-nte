@@ -597,8 +597,8 @@ def perform_blackbird_axis(char, context):
             # User 2026-11-17: a ring not full plays on. The Dark Star route holds her for its
             # 3s, a wait meant for the ring an E fills: after the heavy it stood her on field
             # 3s for nothing (live 11-13 23:43, 11-17 01:32). Dropped as the expired route
-            # dropped it; kept, OPEN_WAIT would hold the ultimates up to the round setup cap.
-            # A full ring on field later still opens Dark Star (Step.OPEN).
+            # dropped it; kept, OPEN_WAIT would hold the ultimates up to the Dark Star wait cap.
+            # A full ring on field later still opens Dark Star (SetupStep.OPEN).
             char.logger.info("dark star after the heavy dropped: her ring is not full")
             char.dark_star_after_heavy = False
         elif callable(open_dark_star) and open_dark_star(context):

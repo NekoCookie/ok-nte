@@ -545,7 +545,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 ),
                 self.CONF_COAXIS_OPENING_ZANKOU_STYLE: (
                     "开局切残虹后做什么: 黄E=重击引出黄色强化E并放出; 重击=打一轮合轴的重击+普攻(残虹长按普攻时长+残虹普攻时长), 闪避后照合轴重打, 不等黄E; "
-                    "打完后的切人相同: 残虹环合满切紫色(安魂曲/达芙蒂尔), 黑羽队随后交给黯星轮; "
+                    "打完后的切人相同: 残虹环合满切紫色(安魂曲/达芙蒂尔), 黑羽队随后交给大招准备; "
                     "黄E且紫色是达芙蒂尔时: 残虹环合切达芙蒂尔放大/E/R(开战不在残虹时先切残虹打一轮合轴, 本来在场直接切), 再切黑羽开黯星"
                     "(达芙环合不满则黑羽补E后反切达芙), 最后切残虹重击放黄E(第一个黄E打倾陷)"
                 ),
@@ -656,6 +656,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.config[key] = migrated[key]
         # [lw] 黑羽删掉社区版后时序键去掉"b站版"字样, 沿用旧键存的值。
         self.config.update(blackbird_coaxis.renamed_values(previous_values))
+        self.config.update(blackbird.renamed_values(previous_values))  # [lw] 黯星轮准备最长 -> 黯星最多等
         if not nanally_migrated:  # [lw] 首次合并时沿用原"娜娜莉超级跳"任务的配置
             legacy_nanally = get_relative_path(folder, f"{nanally.LEGACY_TASK_NAME}.json")
             for key, value in nanally.legacy_values(legacy_nanally).items():

@@ -142,7 +142,7 @@ class TestRequiemGInput(unittest.TestCase):
         )
         started = clock.now
 
-        with mock.patch("src.char.Requiem.dark_star_relay", return_value=False):
+        with mock.patch("src.char.Requiem.setup_relay", return_value=False):
             run_requiem_plan(char)
 
         self.assertEqual(char.task.send_key.call_count, 2)
@@ -182,7 +182,7 @@ class TestRequiemGInput(unittest.TestCase):
                 char.task.clock = src_clock  # the task is a Mock; RU tasks read time from it
                 with (
                     mock.patch("src.utils.clock.now", clock.time),
-                    mock.patch("src.char.Requiem.dark_star_relay", return_value=True),
+                    mock.patch("src.char.Requiem.setup_relay", return_value=True),
                 ):
                     BaseCombatTask._set_current_char(char.task, None, char, True)
                     clock.advance(0.09)
@@ -200,7 +200,7 @@ class TestRequiemGInput(unittest.TestCase):
         char.wait_intro = Requiem.wait_intro.__get__(char)
         char.sleep.side_effect = TaskDisabledException("stop in ring intro")
         char.switch_next_char = mock.Mock()
-        with mock.patch("src.char.Requiem.dark_star_relay", return_value=True):
+        with mock.patch("src.char.Requiem.setup_relay", return_value=True):
             with self.assertRaises(TaskDisabledException):
                 BaseChar.perform(char)
         char.task.send_key.assert_not_called()
@@ -346,14 +346,14 @@ class TestRequiemSkillClassification(unittest.TestCase):
                 planner = CombatPlanner(r.task)
                 planner.reset([r])
 
-                with mock.patch("src.char.Requiem.dark_star_relay", return_value=True):
+                with mock.patch("src.char.Requiem.setup_relay", return_value=True):
                     bind_plan(r, None)
                     r.task.send_key.assert_not_called()
                     result = planner.perform_current_char(r)
                     self.assertTrue(r.should_force_off_field())
 
                 self.assertTrue(result.success)
-                self.assertEqual(result.name, "Requiem_dark_star_relay")
+                self.assertEqual(result.name, "Requiem_setup_relay")
                 self.assertEqual(r.task.send_key.call_count, expected_inputs)
                 if expected_inputs:
                     r.task.send_key.assert_called_once_with("g", down_time=0.05)

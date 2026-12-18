@@ -11,10 +11,10 @@ from src.char.Daffodill import Daffodill
 from src.char.Requiem import Requiem
 from src.lw.blackbird_sub_dps import (
     BlackbirdSubDps,
-    Step,
-    dark_star_relay,
+    SetupStep,
+    setup_relay,
     preferred_reaction_target,
-    round_allows_switch_in,
+    setup_allows_switch_in,
 )
 from src.lw.combat_templates import SakiriBuffSupport
 from src.lw.daffodill_sub_dps import ARC_ACTIVE, ARC_LOCKED, ARC_READY, DaffodillSubDps
@@ -86,9 +86,9 @@ class TestDaffodillTakesRequiemsRouting(unittest.TestCase):
     def test_round_runs_with_daffodill_as_the_purple_partner(self):
         team = self.team
         self.assertIs(team.blackbird.team_purple(), team.daffodill)
-        self.assertIs(team.blackbird.dark_star_step(), Step.FLAME)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.FLAME)
         team.zankou.lw_stored_flame = True
-        self.assertIs(team.blackbird.dark_star_step(), Step.OPEN)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.OPEN)
 
     def test_requiem_stays_the_partner_when_both_are_in(self):
         team = self.team
@@ -101,7 +101,7 @@ class TestDaffodillTakesRequiemsRouting(unittest.TestCase):
         team = _daffodill_team(purple_cls=Daffodill)
 
         self.assertIsNone(team.blackbird.team_purple())
-        self.assertIs(team.blackbird.dark_star_step(), Step.INACTIVE)
+        self.assertIs(team.blackbird.setup_step(), SetupStep.INACTIVE)
 
     def test_her_ultimate_does_not_lead_or_hold_a_round(self):
         team = self.team
@@ -128,7 +128,7 @@ class TestDaffodillTakesRequiemsRouting(unittest.TestCase):
         team.blackbird.round_start = _Clock.now
 
         self.assertTrue(team.daffodill.lw_can_switch_in())
-        self.assertFalse(round_allows_switch_in(team.zankou))
+        self.assertFalse(setup_allows_switch_in(team.zankou))
 
     def test_full_daffodill_ring_banks_zankou_flame_after_the_first_dark_star(self):
         team = self.team
@@ -142,7 +142,7 @@ class TestDaffodillTakesRequiemsRouting(unittest.TestCase):
         team.zankou.lw_stored_flame = True
         team.put_on_field(team.daffodill)
 
-        self.assertTrue(dark_star_relay(team.daffodill))
+        self.assertTrue(setup_relay(team.daffodill))
 
 
 def _entry_daffodill(ult=True, skill=True, disabled=False, relay=False):
@@ -161,7 +161,7 @@ def _entry_daffodill(ult=True, skill=True, disabled=False, relay=False):
     char.click_ultimate = lambda: calls.append("Q") or True
     char.click_skill = lambda down_time=0.01: calls.append("E") or True
     char.normal_attack = lambda: calls.append("attack")
-    patch = mock.patch("src.lw.daffodill_sub_dps.dark_star_relay", return_value=relay)
+    patch = mock.patch("src.lw.daffodill_sub_dps.setup_relay", return_value=relay)
     return char, calls, patch
 
 
@@ -197,11 +197,11 @@ class TestDaffodillEntry(unittest.TestCase):
     def test_round_setup_relays_after_the_arc_without_q_or_e(self):
         char, calls, patch = _entry_daffodill(relay=True)
         with patch, mock.patch(
-            "src.lw.daffodill_sub_dps.perform_dark_star_relay", return_value=True
+            "src.lw.daffodill_sub_dps.perform_setup_relay", return_value=True
         ) as relay:
             plan = bind_plan(char, None)
             first = next(plan.entry())
-            self.assertEqual(first.name, "DaffodillSubDps_dark_star_relay")
+            self.assertEqual(first.name, "DaffodillSubDps_setup_relay")
             self.assertTrue(first.execute(None))
 
         relay.assert_called_once_with(char)

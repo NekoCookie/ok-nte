@@ -3,7 +3,7 @@
 Daffodill is not a main DPS (user 2026-11-07): her ultimate goes as soon as it is ready
 and she leaves once her actions are done. In a Blackbird sub-DPS team she takes Requiem's
 place in the switch routing only (Zankou's Scorch for stored flame, Blackbird's Dark Star,
-passing the round setup on); Requiem's own skill rules do not apply to her.
+passing the ultimate setup on); Requiem's own skill rules do not apply to her.
 
 Her arc skill (R) is a weapon skill independent of Q and E: it is pressed whenever its icon
 reads ready, between her other inputs. The icon has three looks: locked (grey with purple
@@ -18,9 +18,9 @@ import numpy as np
 from src.char.Daffodill import Daffodill
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim
 from src.lw.blackbird_sub_dps import (
-    dark_star_relay,
-    perform_dark_star_relay,
-    round_allows_switch_in,
+    setup_relay,
+    perform_setup_relay,
+    setup_allows_switch_in,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 
@@ -87,17 +87,17 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         relay = self.planner_action(
             tags={ActionTag.LEGACY_COMBO},
             slot=ActionSlot.LEGACY_COMBO,
-            execute=self._execute_dark_star_relay,
-            name=f"{self}_dark_star_relay",
-            reason="daffodill relays the dark star round",
+            execute=self._execute_setup_relay,
+            name=f"{self}_setup_relay",
+            reason="daffodill passes the ultimate setup on",
             priority_ready=lambda _: False,
         )
         claims = self.lw_zankou_ultimate_claims()
 
         def entry():
             self._arc_entry_start()
-            if dark_star_relay(self):
-                # Blackbird team round setup: pass it on without field time, as Requiem does.
+            if setup_relay(self):
+                # Blackbird team ultimate setup: pass it on without field time, as Requiem does.
                 yield relay
                 return
             self.arc_tick()
@@ -123,17 +123,17 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
                 self.click_skill()
         self.arc_finish()
 
-    def _execute_dark_star_relay(self, context=None):
+    def _execute_setup_relay(self, context=None):
         self.arc_finish()
-        return perform_dark_star_relay(self)
+        return perform_setup_relay(self)
 
     def lw_can_switch_in(self):
-        return round_allows_switch_in(self)
+        return setup_allows_switch_in(self)
 
     def wait_intro(self, time_out=-1, click=True):
         """A relay entry keeps the ring reaction but skips the intro normal attacks."""
 
-        if self.has_intro and dark_star_relay(self):
+        if self.has_intro and setup_relay(self):
             duration = self.intro_motion_freeze_duration() if time_out < 0 else time_out
             self.logger.info(f"daffodill relay waits intro {duration:.2f}s without attacks")
             self.sleep(duration)
@@ -143,7 +143,7 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
     def wait_switch_cd(self):
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
-        if dark_star_relay(self):
+        if setup_relay(self):
             return
         super().wait_switch_cd()
 

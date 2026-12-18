@@ -13,7 +13,7 @@ from src.char.Requiem import Requiem
 from src.char.BaseChar import BaseChar, _AvailableActionResult, _AvailableActionStatus
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot
-from src.lw.blackbird_sub_dps import Step
+from src.lw.blackbird_sub_dps import SetupStep
 from src.lw.requiem_zankou_axis import (
     axis_settings_from_config,
     RequiemZankouAxisTester,
@@ -683,8 +683,8 @@ class TestRequiemZankouAxis(unittest.TestCase):
         zankou.wait_intro = ZankouMainDps.wait_intro.__get__(zankou)
 
         with (
-            mock.patch("src.lw.zankou_main_dps.dark_star_relay", return_value=True),
-            mock.patch("src.lw.blackbird_sub_dps.round_step", return_value=Step.OPEN),
+            mock.patch("src.lw.zankou_main_dps.setup_relay", return_value=True),
+            mock.patch("src.lw.blackbird_sub_dps.team_setup_step", return_value=SetupStep.OPEN),
         ):
             self.assertTrue(run_zankou_opening_gold_skill(task))
 

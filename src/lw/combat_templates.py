@@ -335,14 +335,14 @@ class SakiriBuffSupport(BuffSupport):
     CHARGE_ATTACK_DURATION = 1.0
 
     def lw_can_switch_in(self):
-        from src.lw.blackbird_sub_dps import round_allows_switch_in
+        from src.lw.blackbird_sub_dps import setup_allows_switch_in
 
-        return round_allows_switch_in(self)
+        return setup_allows_switch_in(self)
 
     def _dark_star_round_waits_on_sakiri(self):
-        from src.lw.blackbird_sub_dps import Step, round_step
+        from src.lw.blackbird_sub_dps import SetupStep, team_setup_step
 
-        return round_step(self) is Step.SAKIRI
+        return team_setup_step(self) is SetupStep.SAKIRI
 
     def resource_field_claims(self, needs_probe):
         on_field = getattr(self, "is_current_char", False)
@@ -350,7 +350,7 @@ class SakiriBuffSupport(BuffSupport):
             return [
                 lw_preemptive_field_claim(
                     source=self,
-                    reason="dark star round sakiri ultimate",
+                    reason="ultimate setup sakiri ultimate",
                     expected_entry=ExpectedEntry(slot=ActionSlot.ULTIMATE),
                 )
             ]
