@@ -355,7 +355,7 @@ class BaseNTETask(
         box = self.find_one(
             Labels.health_bar_slash,
             mask_function=iu.mask_corners,
-            horizontal_variance=0.01,
+            horizontal_variance=0.025,  # [lw] 0.01: "93851/93851" puts the slash 31px right
             vertical_variance=0.005,
             frame=frame,
         )
