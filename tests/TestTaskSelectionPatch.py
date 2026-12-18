@@ -100,5 +100,85 @@ class TestTaskSelectionPatch(unittest.TestCase):
             self.assertIsInstance(restarted.selected_task, CityTycoonTask)
 
 
+class _Window:
+    """ok's MainWindow: pages get a sidebar label, it always starts on the Tasks page."""
+
+    def __init__(self, labels):
+        self._pages = {}
+        for label in labels:
+            self.add_page(_Widget(f"page_{label}"), "icon", label)
+        self.switch_to(self._pages["page_Tasks"])
+
+    def add_page(self, widget, icon, text, section=None, bottom=False):
+        self._pages[widget.objectName()] = widget
+        return widget.objectName()
+
+    def switch_to(self, widget):
+        self.current = widget
+
+
+class _Widget:
+    def __init__(self, name):
+        self.name = name
+
+    def objectName(self):
+        return self.name
+
+
+class _Daily:
+    """The daily page: rows appear on refresh, nothing is picked at start."""
+
+    def __init__(self, ids):
+        self.ids = ids
+        self.rows = {}
+        self.selected_task_id = None
+
+    def refresh_tasks(self):
+        self.rows = dict.fromkeys(self.ids)
+
+    def select_task(self, task_id):
+        self.selected_task_id = task_id if task_id in self.rows else None
+
+
+class TestPageRestore(unittest.TestCase):
+    LABELS = ["Tasks", "日常任务", "Log"]
+
+    def classes(self, store):
+        window = type("W", (_Window,), {})
+        window.add_page = tsp.wrap_add_page(window.add_page)
+        window.switch_to = tsp.wrap_switch_to(window.switch_to, lambda: store)
+        window.__init__ = tsp.wrap_window_init(window.__init__, lambda: store)
+        daily = type("D", (_Daily,), {})
+        daily.select_task = tsp.wrap_daily_select(daily.select_task, lambda: store)
+        daily.refresh_tasks = tsp.wrap_daily_refresh(daily.refresh_tasks, lambda: store)
+        return window, daily
+
+    def test_reopens_the_page_and_daily_item_shown_at_close(self):
+        store = {tsp.STORE_KEY: {}, tsp.PAGE_KEY: ""}
+        window_class, daily_class = self.classes(store)
+        window = window_class(self.LABELS)
+        self.assertEqual(window.current.objectName(), "page_Tasks")
+        self.assertEqual(store[tsp.PAGE_KEY], "")  # the framework's start page is not a pick
+
+        window.switch_to(window._pages["page_日常任务"])
+        daily = daily_class(["coffee", "store_purchase"])
+        daily.refresh_tasks()
+        daily.select_task("store_purchase")
+
+        restarted = window_class(self.LABELS)
+        self.assertEqual(restarted.current.objectName(), "page_日常任务")
+        daily = daily_class(["coffee", "store_purchase"])
+        daily.refresh_tasks()
+        self.assertEqual(daily.selected_task_id, "store_purchase")
+
+    def test_unknown_page_or_item_keeps_the_defaults(self):
+        store = {tsp.STORE_KEY: {tsp.DAILY_KEY: "gone"}, tsp.PAGE_KEY: "Removed"}
+        window_class, daily_class = self.classes(store)
+        self.assertEqual(window_class(self.LABELS).current.objectName(), "page_Tasks")
+        daily = daily_class(["coffee"])
+        daily.refresh_tasks()
+        self.assertIsNone(daily.selected_task_id)
+
+
 if __name__ == "__main__":
     unittest.main()
