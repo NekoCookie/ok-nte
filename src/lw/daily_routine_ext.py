@@ -220,9 +220,15 @@ class DailyRoutineExtMixin:
         if farm is None:
             self.log_warning("找不到九百九十九夜任务, 不刷纽扣")
             return
+        from src.tasks.daily.DailyRoutineTask import _RoutineStatus
+
         count = f"{rounds} 轮" if rounds else "不限轮数"
         self.log_info(f"纽扣不够买完 {left}: 日常最后刷九百九十九夜 {count}, 再回大世界补买")
-        self.info_set("当前任务", farm.name)
+        self.info_set("当前任务", f"{store.name} · {farm.name}")
+        # The store's page shows the farm live: its row runs and the farm writes into its info.
+        self.task_status["store_purchase"] = _RoutineStatus.RUNNING
+        store.info_set("阶段", f"纽扣不够, 刷九百九十九夜 {count}")
+        farm_info, farm.info = farm.info, store.info
         farm_config = {**farm.config, farm.CONF_ROUNDS: rounds}  # 不改 999 自己保存的轮数
         try:
             with self._active_task_context("dsd_farm", farm, task_config=farm_config):
@@ -231,11 +237,29 @@ class DailyRoutineExtMixin:
         except TaskDisabledException:
             raise
         except Exception as error:
+            store.info_set("刷999失败", str(error).splitlines()[0] if str(error) else type(error).__name__)
             self.log_error("刷九百九十九夜失败, 仍回大世界补买", error)
-        self.log_info("刷完九百九十九夜, 返回登录重新上线回到大世界")
-        self.back_to_login()
-        self.ensure_main()
-        self._execute_routine_item("store_purchase", store)
+        finally:
+            farm.info = farm_info
+        farmed = {k: v for k, v in store.info.items() if k not in ("Log", "Error")}
+        try:
+            store.info_set("阶段", "返回登录, 重新上线回到大世界")
+            self.log_info("刷完九百九十九夜, 返回登录重新上线回到大世界")
+            self.back_to_login()
+            self.ensure_main()
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            # Stay a failed item the retry button can rerun, not a crashed routine.
+            self.task_status["store_purchase"] = _RoutineStatus.FAILED
+            store.info_set("阶段", "返回大世界失败, 未补买")
+            self.log_error("刷完九百九十九夜后回不到大世界, 未补买", error)
+            self.lw_record_task_failure("store_purchase", store, error)
+            return
+        self._execute_routine_item("store_purchase", store)  # clears the store's info
+        for key, value in farmed.items():
+            store.info.setdefault(key, value)
+        store.info_set("阶段", "刷完九百九十九夜, 已补买")
 
     def lw_filter_retry_ids(self, task_ids):
         """Narrow RU's queued batch to the failed items (retry) or the unfinished ones (resume).

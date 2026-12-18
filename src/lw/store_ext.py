@@ -30,6 +30,21 @@ class StoreTaskExtMixin:
         self.next_frame()
         tried = [*result.bought, *result.failed]
         self.lw_items_left = [label for label in tried if self.find_one(label, box=box)]
+        names = lambda labels: "、".join(_item_name(label) for label in labels) or "无"  # noqa: E731
+        self.info_set("已购买", names(result.bought))
+        if result.sold_out:
+            self.info_set("已售罄", names(result.sold_out))
+        if result.failed:
+            self.info_set("购买失败", names(result.failed))
         if self.lw_items_left:
+            self.info_set("没买完(纽扣不够)", names(self.lw_items_left))
             self.log_info(f"拉满购买后商品还在售卖区, 纽扣不够买完: {self.lw_items_left}")
         return self.lw_items_left
+
+
+_ITEM_NAMES = {"event_999nights_item_heterogeneous_unit": "异构单元"}
+
+
+def _item_name(label) -> str:
+    key = getattr(label, "value", label)
+    return _ITEM_NAMES.get(key, str(key))
