@@ -15,4 +15,7 @@ class NTEOneTimeTask:
             self.bring_to_front()
         self.sleep(0.5)
         self.set_check_monthly_card()
+        lw_switch = getattr(self, "lw_switch_to_zankou_at_task_start", None)  # [lw]
+        if callable(lw_switch):  # [lw] 战斗任务开始时切残虹
+            lw_switch()  # [lw]
         return super().run(*args, **kwargs)

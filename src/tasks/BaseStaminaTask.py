@@ -127,6 +127,9 @@ class BaseStaminaTask(NTEOneTimeTask, BaseNTETask):
         if self.find_stamina_icon():
             return
 
+        lw_switch = getattr(self, "lw_switch_to_zankou_before_combat", None)  # [lw]
+        if callable(lw_switch):  # [lw] 进副本前切残虹
+            lw_switch("before the anomaly entrance", reload_team=True)  # [lw]
         self.walk_until_interac(direction=direction, raise_if_not_found=True)
         self.sleep(1)
         self.wait_until(

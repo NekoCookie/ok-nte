@@ -588,6 +588,10 @@ class AbyssTaskMixin(AbyssPresetMixin):
         self.wait_until(
             lambda: self.is_in_team() or self.abyss_failure_visible(), time_out=10
         )
+        # The next half or station starts with Zankou (user 2026-12-19).
+        switch = getattr(self, "lw_switch_to_zankou_before_combat", None)
+        if callable(switch):
+            switch("after the fight")
 
     def lw_retarget_interrupt(self) -> bool:
         # Lost target plus a checked defeat-all objective means the half is won; skip turning.

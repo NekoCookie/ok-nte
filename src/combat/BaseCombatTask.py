@@ -458,6 +458,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
 
         if not self.wait_in_team(time_out=5, raise_if_not_found=False):
             team_status = TeamSurvivalStatus.WIPED
+        else:
+            self.lw_switch_to_zankou_before_combat("after the fight")  # [lw] 领奖/下一场前切残虹
 
         return team_status
 

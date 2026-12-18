@@ -13,6 +13,7 @@ from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
 from src.lw.long_press_diag import LongPressDiagMixin
+from src.lw.pre_combat_zankou import PreCombatZankouMixin
 from src.lw.task_preempt import trigger_yield_reason
 from src.lw.team_roster import (
     TeamIdentitySnapshot,
@@ -73,7 +74,7 @@ def _diag_switch_side(char) -> bool:
     return _state_redraws_portrait(char) or isinstance(char, BlackbirdSubDps)
 
 
-class CombatExtMixin(LongPressDiagMixin, _TaskProxy):
+class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
     UNKNOWN_CD_SECONDS = 20.0

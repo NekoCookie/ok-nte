@@ -182,6 +182,15 @@ class DailyRoutineExtMixin:
         self._active_retry_task_ids = frozenset()
         return retry_plan, return_account
 
+    @staticmethod
+    def lw_task_start_switch(task) -> None:
+        """A fight task run from the routine starts with Zankou on field (user 2026-12-19),
+        as its own run() does."""
+
+        switch = getattr(task, "lw_switch_to_zankou_at_task_start", None)
+        if callable(switch):
+            switch()
+
     def lw_is_retrying_task(self, task_id):
         return task_id in getattr(self, "_active_retry_task_ids", frozenset())
 
@@ -217,6 +226,7 @@ class DailyRoutineExtMixin:
         farm_config = {**farm.config, farm.CONF_ROUNDS: rounds}  # 不改 999 自己保存的轮数
         try:
             with self._active_task_context("dsd_farm", farm, task_config=farm_config):
+                DailyRoutineExtMixin.lw_task_start_switch(farm)
                 farm.do_run()
         except TaskDisabledException:
             raise

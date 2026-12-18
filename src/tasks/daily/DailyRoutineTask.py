@@ -562,6 +562,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
                 super().run()
             self.ensure_main(check_exit=True)
             with self._active_task_context(task_id, task):
+                self.lw_task_start_switch(task)  # [lw] 战斗任务开始时切残虹
                 if self.lw_is_retrying_task(task_id):  # [lw] Child tasks may retry failed subitems.
                     self.lw_prepare_task_retry(task)
                 result = task.do_run()
