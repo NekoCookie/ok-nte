@@ -225,32 +225,40 @@ class TestDeterministicTeleportSelection(unittest.TestCase):
 
 
 class _LocationStub(DSDFarmExtMixin, _BaseClick):
-    def __init__(self):
+    def __init__(self, location=0):
         super().__init__()
         self.CONF_LOCATION = "位置"
         self.locations = ["底层篝火", "高塔篝火", "残丝篝火"]
+        self.location = location
         self.calls = []
 
     @property
     def config(self):
-        return SimpleNamespace(get=lambda key, default=None: "底层篝火")
+        return {self.CONF_LOCATION: self.locations[self.location]}
 
     def ensure_teleport(self, fun):
         self.calls.append(fun())
         return True
 
-    def teleport_to_nearest_bonfire(self):
-        return "nearest"
+    def lw_teleport_to_nearest_bonfire(self, *, zoom):
+        return "nearest", zoom
 
-    def teleport_to_top_bonfire(self, box):
-        return "top"
+    def lw_teleport_to_top_bonfire(self, box, *, zoom):
+        return "top", zoom
 
 
 class TestLwTeleportBackToLocation(unittest.TestCase):
     def test_location_0_uses_nearest_bonfire(self):
         task = _LocationStub()
         self.assertTrue(task.lw_teleport_back_to_location())
-        self.assertEqual(task.calls, ["nearest"])
+        self.assertEqual(task.calls, [("nearest", "max")])
+
+    def test_castle_teleport_sets_mid_zoom_on_the_selection_map(self):
+        for location in (1, 2):
+            task = _LocationStub(location)
+            task.box_of_screen = mock.Mock()
+            self.assertTrue(task.lw_teleport_back_to_location())
+            self.assertEqual(task.calls, [("top", "mid")])
 
 
 class TestEnsureTeleportBounded(unittest.TestCase):
@@ -566,9 +574,19 @@ class TestRunRoundReportsCombat(unittest.TestCase):
         task.lw_run_round = mock.Mock(return_value=False)
         task.finish_rounds = mock.Mock()
         task.do_run()
+        task.deside_map_zoom.assert_called_once()
         self.assertEqual(task.lw_run_round.call_count, 2)
         task.lw_run_round.assert_called_with(task.run_round)
         task.finish_rounds.assert_called_once()
+
+    def test_world_entry_does_not_reopen_map_after_teleport(self):
+        task = object.__new__(DSDFarmTask)
+        task.lw_enter_dsd_from_world = mock.Mock(return_value=True)
+        task.deside_map_zoom = mock.Mock()
+        task.start_rounds = task.finish_rounds = mock.Mock()
+        task.begin_round = mock.Mock(return_value=False)
+        task.do_run()
+        task.deside_map_zoom.assert_not_called()
 
     def test_location_2_reports_whether_combat_started(self):
         for in_combat in (True, False):

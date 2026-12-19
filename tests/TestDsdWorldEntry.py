@@ -58,9 +58,6 @@ class _EntryTask(DSDWorldEntryMixin):
         self.calls.append(("click", box.name))
         self.start_visible = False
 
-    def deside_map_zoom(self):
-        self.calls.append("zoom")
-
     def lw_teleport_back_to_location(self):
         self.calls.append("teleport_back")
 
@@ -119,7 +116,6 @@ class TestEnterDsdFromWorld(unittest.TestCase):
                 ("key", "f"),
                 ("click", "进入沃伦大陆"),
                 "in_world",
-                "zoom",
                 "teleport_back",
             ],
         )
@@ -132,7 +128,7 @@ class TestEnterDsdFromWorld(unittest.TestCase):
         task.hunter.open_hunter_page.assert_not_called()
         self.assertEqual(
             task.calls,
-            [("click", "进入沃伦大陆"), "in_world", "zoom", "teleport_back"],
+            [("click", "进入沃伦大陆"), "in_world", "teleport_back"],
         )
 
     def test_entering_999_waits_for_the_team_bar_or_the_minimap_arrow(self):

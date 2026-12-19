@@ -125,8 +125,8 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
 
     def do_run(self):
         self.do_teleport_on_spot = False
-        self.lw_enter_dsd_from_world()  # [lw] 从大世界启动时先进入 999 并传送回配置篝火
-        self.deside_map_zoom()
+        if not self.lw_enter_dsd_from_world():  # [lw] 从大世界进来时已在传送地图设置缩放
+            self.deside_map_zoom()  # [lw]
         self.start_rounds()
         while self.begin_round():
             self.lw_run_round(self.run_round)  # [lw] 单轮异常先恢复再进下一轮; 未进战斗不计成功

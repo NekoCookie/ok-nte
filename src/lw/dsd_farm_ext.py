@@ -188,10 +188,10 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
             self.log_warning_gated("travel button still visible, teleport did not complete")
         return bool(result)
 
-    def lw_teleport_to_nearest_bonfire(self, threshold=0.7, time_out=10):
+    def lw_teleport_to_nearest_bonfire(self, threshold=0.7, time_out=10, *, zoom=None):
         """Teleport to the configured volcano target using deterministic map selection."""
         self.ensure_main()
-        self.open_map(zoom=None)  # RU defaults to zoom="mid" now
+        self.open_map(zoom=zoom)
 
         def find_volcano_bonfire():
             teleports = self.find_feature(
@@ -213,10 +213,10 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
         self.sleep(0.5)
         return self.click_traval_button(raise_if_not_found=False)
 
-    def lw_teleport_to_top_bonfire(self, box, threshold=0.7):
+    def lw_teleport_to_top_bonfire(self, box, threshold=0.7, *, zoom=None):
         """Teleport to a top bonfire using the location-specific deterministic box."""
         self.ensure_main()
-        self.open_map(zoom=None)  # RU defaults to zoom="mid" now
+        self.open_map(zoom=zoom)
         teleports = self.find_feature(Labels.bonfire_teleport, box=box, threshold=threshold)
         if not teleports:
             return False
@@ -314,15 +314,15 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
         self.lw_teleport_back_to_location()
 
     def lw_teleport_back_to_location(self):
-        """按当前配置位置重新执行一次有界传送回篝火。"""
+        """进图或异常恢复时在同一张地图设置缩放并选篝火, 正常刷怪回程沿用缩放。"""
         location = self.config.get(self.CONF_LOCATION, None)
         if location == self.locations[0]:
-            return self.lw_ensure_teleport_or_stop(lambda: self.teleport_to_nearest_bonfire())
+            return self.lw_ensure_teleport_or_stop(lambda: self.lw_teleport_to_nearest_bonfire(zoom="max"))
         if location == self.locations[1]:
             box = self.box_of_screen(0.498, 0.102, 0.931, 0.827)
-            return self.lw_ensure_teleport_or_stop(lambda: self.teleport_to_top_bonfire(box))
-        box = self.box_of_screen(0.410, 0.234, 0.560, 0.556)
-        return self.lw_ensure_teleport_or_stop(lambda: self.teleport_to_top_bonfire(box))
+        else:
+            box = self.box_of_screen(0.410, 0.234, 0.560, 0.556)
+        return self.lw_ensure_teleport_or_stop(lambda: self.lw_teleport_to_top_bonfire(box, zoom="mid"))
 
     @staticmethod
     def _lw_select_volcano_bonfire(icons):

@@ -154,7 +154,6 @@ class DSDWorldEntryMixin:
         self.lw_press_dsd_start()
         self.lw_wait_entered_dsd()
         self.info_set("999 前缀", "传送回配置篝火")
-        self.deside_map_zoom()
         self.lw_teleport_back_to_location()
         self.info_set("999 前缀", "完成")
         return True
