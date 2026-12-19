@@ -25,18 +25,21 @@ class TestLwInTeamSlash(TaskTestCase):
         self.assertIsNotNone(self.task.is_in_team())
 
     def test_999_team_moves_right_and_returns_to_world_layout(self):
-        # 1440p: 同一组队员编号在大世界偏左 9px, 999 偏右 21px。
+        # 1440p: 大世界偏左 9px, 两次 999 实测分别偏右 21px 和 32px。
         self.set_image("tests/images/01.png")
         task = self.task
         self.assertEqual(task.in_team(), (True, 2, 4))
         portrait = task.get_char_box(0)
         element = task.get_base_char_element_box()
-        frame = task.frame
-        frame[240:960, 2300:] = frame[240:960, 2270:-30].copy()
-        self.assertEqual(task.in_team(), (True, 2, 4))
-        self.assertEqual(task.get_char_box(0).x, portrait.x + 30)
-        self.assertEqual(task.get_base_char_element_box().x, element.x + 30)
-        self.assertEqual(task._detect_current_char_once().index, 2)
+        for shift in (30, 41):
+            with self.subTest(shift=shift):
+                self.set_image("tests/images/01.png")
+                frame = task.frame
+                frame[240:960, 2300:] = frame[240:960, 2300 - shift:-shift].copy()
+                self.assertEqual(task.in_team(), (True, 2, 4))
+                self.assertEqual(task.get_char_box(0).x, portrait.x + shift)
+                self.assertEqual(task.get_base_char_element_box().x, element.x + shift)
+                self.assertEqual(task._detect_current_char_once().index, 2)
 
         self.set_image("tests/images/02.png")
         self.assertEqual(task.in_team(), (True, 1, 4))

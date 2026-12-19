@@ -3,6 +3,7 @@
 # 接线: class BaseCombatTask(CombatExtMixin, CombatCheck)。
 import time
 from contextlib import contextmanager, nullcontext
+from statistics import median
 from typing import TYPE_CHECKING
 
 import cv2
@@ -75,6 +76,9 @@ def _diag_switch_side(char) -> bool:
 
 
 class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
+    # 999 的队员编号相对模板右移 21~33px (2560 宽), 不同场景不能共用固定偏移。
+    LW_CHAR_TEXT_VARIANCE = 0.016
+
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
     UNKNOWN_CD_SECONDS = 20.0
@@ -119,6 +123,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
     _team_reload_enabled = False
 
     def __init__(self, *args, **kwargs):
+        self._lw_team_shift = 0
         super().__init__(*args, **kwargs)
         # 用户字段集中在这里初始化(MRO 上游类的 super().__init__ 会路过本方法),
         # 上游 __init__ 里不留任何用户行。
@@ -131,6 +136,29 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         self._last_team_recheck = 0.0  # AutoCombatTask 的队伍重载节流
         self._team_reload_enabled = False
         self._lw_sound_dodge_status = "等待触发"
+
+    def _update_char_ui_offset(self):
+        slots = super()._update_char_ui_offset()
+        offsets = [
+            match.x - self._get_char_text_box(i).x
+            for i, match in enumerate(slots)
+            if match is not None
+        ]
+        self._lw_team_shift = 0
+        if len(offsets) >= 2:
+            dx = round(median(offsets))
+            agreeing = sum(abs(value - dx) <= self.width * 0.002 for value in offsets)
+            if dx > self.width * 0.005 and agreeing > len(offsets) / 2:
+                # 抵消上游默认左移, 头像、元素、前台标记和大招图标一起移动。
+                self._lw_team_shift = dx + round(9 * self.width / 2560)
+                self._char_ui_offset = True
+        return slots
+
+    def _shift_char_ui_box(self, box, expend=False):
+        shifted = super()._shift_char_ui_box(box, expend=expend)
+        if self._lw_team_shift:
+            return shifted.copy(x_offset=self._lw_team_shift)
+        return shifted
 
     def lw_add_freeze_duration(self, start, duration=-1.0, freeze_time=0.1, cause=""):
         """Record LW diagnostic context without changing the RU freeze tuple contract."""
