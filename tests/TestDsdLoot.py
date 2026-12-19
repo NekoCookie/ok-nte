@@ -18,7 +18,7 @@ def coins(*amounts):
 
 
 def boxes(*lines):
-    return [SimpleNamespace(name=text, y=y) for y, text in enumerate(lines)]
+    return [SimpleNamespace(name=text, x=0, y=y * 58, height=36) for y, text in enumerate(lines)]
 
 
 class TestDsdLoot(unittest.TestCase):
@@ -42,6 +42,13 @@ class TestDsdLoot(unittest.TestCase):
         counter.observe(coins(1, 2, 3), 1)
         counter.observe(coins(1, 3, 4, 5, 6), 1)
         self.assertEqual(counter.dry, 6)
+
+    def test_button_recovered_before_known_row_resets_streak_once(self):
+        counter = DropCounter(dry=29)
+        counter.observe(coins(371), 1)
+        for _ in range(2):
+            counter.observe(["神秘纽扣x72", *coins(371)], 1)
+        self.assertEqual((counter.dry, counter.buttons), (0, 72))
 
     def test_capture_filters_blank_and_repeated_frames(self):
         monitor = LootMonitor(30, False)
@@ -70,13 +77,13 @@ class TestDsdLoot(unittest.TestCase):
         task.start_rounds()
         return task
 
-    def _round(self, task, *results, overflow=False):
+    def _round(self, task, *results):
         self.assertTrue(task.begin_round())
         task.ocr.side_effect = results
 
         def combat():
-            task._lw_loot.samples = [(i, np.zeros((30, 150, 3), np.uint8)) for i in range(len(results))]
-            task._lw_loot.overflow = overflow
+            for i in range(len(results)):
+                task._lw_loot._keep_sample(i * 200, np.zeros((30, 150, 3), np.uint8), [False])
             return True
 
         task.lw_run_round(combat)
@@ -92,9 +99,51 @@ class TestDsdLoot(unittest.TestCase):
         self.assertEqual(task.info["识别纽扣总数"], 25)
         self.assertEqual(task.info["成功次数"], 3)
 
-    def test_overflow_does_not_stop_and_cancellation_propagates(self):
+    def test_full_cache_keeps_sampling_to_end_and_can_stop(self):
+        task = self._task(30)
+        monitor = task._lw_loot
+        task.begin_round()
+        for i in range(240):
+            monitor._keep_sample(150 * i, np.zeros((30, 150, 3), np.uint8), [False])
+        self.assertEqual(len(monitor.samples), 80)
+        self.assertEqual(monitor.samples[-1][0], 239 * 150)
+        task.ocr.side_effect = [boxes(*coins(ms)) for ms, _, _ in monitor.samples]
+        task.lw_run_round(lambda: True)
+        self.assertFalse(task.begin_round())
+        self.assertEqual(task.info["疑似刷满轮次"], 1)
+
+    def test_button_after_full_cache_prevents_false_stop(self):
         task = self._task()
-        self._round(task, boxes(*coins(1, 2, 3)), overflow=True)
+        monitor = task._lw_loot
+        task.begin_round()
+        for i in range(180):
+            monitor._keep_sample(150 * i, np.zeros((30, 150, 3), np.uint8), [i == 178])
+        task.ocr.side_effect = [
+            boxes("神秘纽扣×50") if any(pattern) else boxes(*coins(ms))
+            for ms, _, pattern in monitor.samples
+        ]
+        task.lw_run_round(lambda: True)
+        self.assertTrue(task.begin_round())
+        self.assertEqual(task.info["识别纽扣总数"], 50)
+
+    def test_faded_prefix_and_split_ocr_do_not_recount_old_rows(self):
+        task = self._task(30)
+        partial = boxes("仑金币x1,765", "沃伦金币", "神秘纽扣x50", *coins(349))
+        partial.append(SimpleNamespace(name="2,243", y=60, x=130, height=33))
+        self._round(task, boxes(*coins(1765, 2243), "神秘纽扣×50"), partial,
+                    boxes(*coins(2243), "神秘纽扣×50", *coins(349, 424)))
+        self.assertEqual(task.info["识别纽扣总数"], 50)
+        self.assertEqual(task.info["连续无纽扣"], "2/30")
+
+    def test_damage_text_is_not_appended_to_button_amount(self):
+        task = self._task()
+        rows = boxes("沃伦金币x1,880", "神秘纽扣x72")
+        rows.append(SimpleNamespace(name="2", y=76, x=187, height=189))
+        self._round(task, rows, boxes("沃伦金币x1,880", "神秘纽扣x72"))
+        self.assertEqual(task.info["识别纽扣总数"], 72)
+
+    def test_cancellation_propagates(self):
+        task = self._task()
         task.lw_wait_until_input_allowed.side_effect = TaskDisabledException()
         with self.assertRaises(TaskDisabledException):
             self._round(task, boxes(*coins(1)))

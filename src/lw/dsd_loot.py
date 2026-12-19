@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from difflib import SequenceMatcher
 
 import cv2
 
@@ -17,6 +18,19 @@ _ITEM = re.compile(r"([\u4e00-\u9fff]{2,10})[×xX*](\d{1,8})")
 _BUTTON = "神秘纽扣"
 _BLUE = image_utils.HSVRange((99, 125, 75), (132, 255, 255))
 _GOLD = image_utils.HSVRange((12, 130, 100), (34, 255, 255))
+
+
+def _drop_lines(boxes):
+    """名称和数量有时被 OCR 拆成两个框, 在归一化的 58px 行内合并。"""
+    lines = []
+    for box in sorted(boxes, key=lambda b: b.y):
+        # 伤害数字可能盖住掉落区, 不把跨行的大字拼进物品数量。
+        if box.height > 58:
+            continue
+        if not lines or box.y - lines[-1][0].y > 22:
+            lines.append([])
+        lines[-1].append(box)
+    return ["".join(b.name for b in sorted(line, key=lambda b: b.x)) for line in lines]
 
 
 def add_loot_config(task, *, store):
@@ -41,7 +55,7 @@ class DropCounter:
     def observe(self, texts, number):
         rows = []
         for text in texts:
-            clean = re.sub(r"[\s,，]", "", text)
+            clean = re.sub(r"[\s,，.]", "", text)
             match = _ITEM.fullmatch(clean)
             if "纽扣" in clean or "神秘纽" in clean:
                 # 数量读不清也不能据此判满。
@@ -53,16 +67,19 @@ class DropCounter:
         rows = tuple(rows)
         # 列表从上向下追加, 顶部逐条淡出。漏读或淡出只剩旧行时保留原窗口。
         old = self.previous
-        # 首个新行以前允许存在漏字的旧行, 例如 ABC -> ACD 只追加 D。
+        # 淡出时首行会残缺, 中间也会漏行。按最后一段匹配对齐, 只追加它后面的行。
+        blocks = SequenceMatcher(None, old, rows, autojunk=False).get_matching_blocks()
         overlap = 0
-        it = iter(old)
-        for row in rows:
-            if row not in it:
-                break
-            overlap += 1
-        if overlap == len(rows):
+        if len(blocks) > 1:  # 最后一项是空哨兵
+            anchor = blocks[-2]
+            overlap = anchor.b + anchor.size
+        # 上帧漏识别的纽扣可能出现在锚点之前。宁可少算连续条数, 也不忽略这次掉落。
+        recovered = ()
+        if not any(name == _BUTTON for name, _ in old):
+            recovered = tuple(row for row in rows[:overlap] if row[0] == _BUTTON)
+        if overlap == len(rows) and not recovered:
             return ()
-        new = rows[overlap:]
+        new = recovered + rows[overlap:]
         self.previous = rows
         for name, amount in new:
             if name == _BUTTON:
@@ -93,12 +110,12 @@ class LootMonitor:
         self.last_mask = None
         self.last_check = clock.UNSET
         self.started = clock.UNSET
-        self.overflow = False
+        self.thinned = 0
         self.checked = 0
 
     def capture(self, frame):
         now = clock.now()
-        if frame is None or now - self.last_check < 0.1 or self.overflow:
+        if frame is None or now - self.last_check < 0.1:
             return
         self.last_check = now
         self.started = self.started or now
@@ -108,31 +125,49 @@ class LootMonitor:
         # 归一化到 1440p 的掉落区, 含图标方便人工对照。只对文字部分跑 OCR。
         crop = cv2.resize(crop, (389, 377))
         text = crop[:, 95:335]
-        mask = cv2.bitwise_or(
-            image_utils.filter_by_hsv(text, _BLUE, return_mask=True),
-            image_utils.filter_by_hsv(text, _GOLD, return_mask=True),
-        )
+        gold = image_utils.filter_by_hsv(text, _GOLD, return_mask=True)
+        mask = cv2.bitwise_or(image_utils.filter_by_hsv(text, _BLUE, return_mask=True), gold)
         # 过滤大片战斗特效, 保留有深色描边的彩色字。
         dark = cv2.inRange(text, (0, 0, 0), (85, 85, 85))
         mask = cv2.bitwise_and(mask, image_utils.morphology_mask(dark, kernel_size=7, to_bgr=False))
         # 六行各 58px, 物品名和数量需要同时出现。忽略空行的背景变化。
-        visible = False
+        pattern = []
         for top in range(9, 357, 58):
             band = mask[top:top + 58]
             if cv2.countNonZero(band[:, :114]) >= 680 and cv2.countNonZero(band[:, 114:]) >= 150:
-                visible = True
+                pattern.append(cv2.countNonZero(gold[top:top + 58, :114]) >= 680)
             else:
                 band.fill(0)
-        if not visible:
+        if not pattern:
             self.last_mask = None
             return
-        if self.last_mask is not None and cv2.countNonZero(cv2.absdiff(mask, self.last_mask)) < 400:
-            return
+        ms = round((now - self.started) * 1000)
+        if self.last_mask is not None and self.samples[-1][2] == pattern:
+            # 行数和颜色未变时优先看数量, 避免背景光效和文字淡出挤占缓存。
+            if ms - self.samples[-1][0] < 400:
+                return
+            if cv2.countNonZero(cv2.absdiff(mask[:, 136:], self.last_mask[:, 136:])) < 250:
+                return
         self.last_mask = mask
-        if len(self.samples) >= self.MAX_SAMPLES:
-            self.overflow = True
+        self._keep_sample(ms, crop, pattern)
+
+    def _keep_sample(self, ms, crop, pattern):
+        """缓存满时压缩时间密集的重复画面, 保留首尾和短暂出现的金色物品。"""
+        samples = self.samples
+        samples.append((ms, crop, pattern))
+        if len(samples) <= self.MAX_SAMPLES:
             return
-        self.samples.append((round((now - self.started) * 1000), crop))
+
+        def cost(i):
+            before, _, left = samples[i - 1]
+            current = samples[i][2]
+            after, _, right = samples[i + 1]
+            only_gold = any(current) and not (any(left) or any(right))
+            changed = current != left and current != right
+            return only_gold, (after - before) * (3 if changed else 1)
+
+        del samples[min(range(1, len(samples) - 1), key=cost)]
+        self.thinned += 1
 
     def _record(self, task, crop, event):
         if self.root is None:
@@ -153,7 +188,7 @@ class LootMonitor:
             if not ok:
                 raise OSError("JPEG")
             (self.root / f"{slot:03}.jpg").write_bytes(data.tobytes())
-            event.update(run=self.run, sequence=self.sequence, limit=self.limit, overflow=self.overflow)
+            event.update(run=self.run, sequence=self.sequence, limit=self.limit, thinned=self.thinned)
             (self.root / f"{slot:03}.json").write_text(
                 json.dumps(event, ensure_ascii=False), encoding="utf-8"
             )
@@ -164,20 +199,17 @@ class LootMonitor:
     def finish(self, task):
         number = task.current_round
         count = self.counter
-        for ms, crop in self.samples:
+        for ms, crop, _pattern in self.samples:
             task.lw_wait_until_input_allowed()
             boxes = task.ocr(frame=crop[:, 69:].copy(), threshold=0.8)
-            texts = [b.name for b in sorted(boxes, key=lambda b: b.y)]
+            texts = _drop_lines(boxes)
             new = count.observe(texts, number)
             self._record(task, crop, dict(round=number, ms=ms, texts=texts, new=new, dry=count.dry))
-        if self.overflow:
-            count.dry = 0
-            task.log_warning("掉落采样超限, 本轮不判满")
         task.info_set("识别纽扣总数", count.buttons)
         task.info_set("最后掉纽扣轮次", count.last_button_round or "未识别到")
         task.info_set("连续无纽扣", f"{count.dry}/{self.limit}")
         task.log_info(
-            f"999 第 {number} 轮掉落: 检查 {self.checked} 帧, OCR {len(self.samples)} 张, "
+            f"999 第 {number} 轮掉落: 检查 {self.checked} 帧, 精简 {self.thinned} 张, OCR {len(self.samples)} 张, "
             f"累计识别纽扣 {count.buttons}, 最后掉落轮次 {count.last_button_round}, 连续无纽扣 {count.dry}"
         )
         if count.dry >= self.limit:
