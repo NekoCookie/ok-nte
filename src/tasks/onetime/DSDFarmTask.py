@@ -88,6 +88,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
             "赤龙古堡-残丝长巷篝火",
         ]
         self.add_rounds_config()
+        self.lw_add_loot_config()  # [lw] 单独运行默认只按轮数
         self.default_config.update(
             {
                 self.CONF_LOCATION: self.locations[0],
@@ -171,7 +172,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
 
     def next_frame(self):
         self.lw_wait_until_input_allowed()  # [lw] 999 局部暂停时不继续跑图取帧
-        return super().next_frame()
+        return self.lw_sample_loot(super().next_frame())  # [lw]
 
     def send_key_down(self, key, after_sleep=0):
         self.lw_wait_until_input_allowed()  # [lw]

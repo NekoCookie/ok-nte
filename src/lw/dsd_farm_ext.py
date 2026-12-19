@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from ok import Box, TaskDisabledException, WaitFailedException
 
 from src.Labels import Labels
+from src.lw.dsd_loot import CONF_DRY, CONF_TRACE, LootMonitor, add_loot_config
 from src.lw.dsd_world_entry import DSDWorldEntryMixin
 
 if TYPE_CHECKING:
@@ -33,6 +34,41 @@ class LwNpcDialogInterrupted(Exception):
 
 
 class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
+    def __init__(self, *args, **kwargs):
+        self._lw_loot = None
+        self._lw_sampling = False
+        super().__init__(*args, **kwargs)
+
+    def lw_add_loot_config(self):
+        add_loot_config(self, store=False)
+
+    def start_rounds(self):
+        super().start_rounds()
+        self._lw_loot = None
+        try:
+            limit = int(self.config.get(CONF_DRY, 0))
+        except (ValueError, TypeError):
+            limit = 0
+        if limit > 0:
+            self._lw_loot = LootMonitor(limit, self.config.get(CONF_TRACE, False))
+            self.info_set("连续无纽扣", f"0/{limit}")
+
+    @property
+    def frame(self):
+        return self.lw_sample_loot(super().frame)
+
+    def lw_sample_loot(self, frame):
+        if self._lw_sampling and self._in_combat:
+            try:
+                self._lw_loot.capture(frame)
+            except TaskDisabledException:
+                raise
+            except Exception as error:
+                self._lw_sampling = False
+                self._lw_loot = None
+                self.log_warning(f"掉落采样异常, 改按轮数运行: {type(error).__name__}")
+        return frame
+
     # 长挂机时地图状态可能短暂异常: 所有等待/重试都有界, 不无限等待也不无限走位
     LW_MAX_TELEPORT_ATTEMPTS = 4
     LW_INTERAC_RECOVER_WAIT = 30
@@ -273,6 +309,27 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
         return getattr(self, "_lw_consecutive_round_errors", 0)
 
     def lw_run_round(self, body) -> bool:
+        monitor = self._lw_loot
+        if monitor is None:
+            return self._lw_run_combat_round(body)
+        self._lw_sampling = True
+        try:
+            fought = self._lw_run_combat_round(body)
+            self._lw_sampling = False
+            if fought and self._lw_loot is not None:
+                try:
+                    monitor.finish(self)
+                except TaskDisabledException:
+                    raise
+                except Exception as error:
+                    self._lw_loot = None
+                    self.log_warning(f"掉落识别异常, 改按轮数运行: {type(error).__name__}")
+            return fought
+        finally:
+            self._lw_sampling = False
+            monitor.reset_round()
+
+    def _lw_run_combat_round(self, body) -> bool:
         """执行一轮并记录结果: 进入战斗才计成功; 单轮异常先恢复再进下一轮, 连续异常超限才停。"""
         try:
             fought = bool(body())

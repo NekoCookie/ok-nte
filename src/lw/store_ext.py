@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from src.lw.dsd_loot import add_loot_config
+
 CONF_FARM_ROUNDS = "纽扣不够时刷999轮数"
 DEFAULT_FARM_ROUNDS = 120  # 用户 2026-12-18
 
@@ -19,10 +21,11 @@ class StoreTaskExtMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.lw_items_left = []
+        add_loot_config(self, store=True)
         self.default_config[CONF_FARM_ROUNDS] = DEFAULT_FARM_ROUNDS
         self.config_description[CONF_FARM_ROUNDS] = (
             "拉满购买后商品还没售罄(纽扣不够)时, 单独运行商店会立即刷九百九十九夜, 批量运行会等日常其余项目跑完再刷, "
-            "再返回登录回到大世界补买; -1 为不刷, 0 为一直刷(手动停止后不会补买)"
+            "再返回登录回到大世界补买。轮数为上限, 疑似刷满会提前补买。-1 不刷, 0 不限轮数, 手动停止不会补买"
         )
 
     def lw_note_items_left(self, box, result) -> list[str]:

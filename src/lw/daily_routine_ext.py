@@ -200,6 +200,7 @@ class DailyRoutineExtMixin:
         User 2026-12-18: 999 has no shop access; returning to login and logging in again puts
         the character back in the open world (RU WhirlwindTask relogs the same way).
         """
+        from src.lw.dsd_loot import CONF_DRY, CONF_TRACE, DEFAULT_DRY
         from src.lw.store_ext import CONF_FARM_ROUNDS
 
         store = tasks.get("store_purchase")
@@ -208,10 +209,11 @@ class DailyRoutineExtMixin:
             return
         store.lw_items_left = []
         try:
-            rounds = int(self.daily_task_config("store_purchase", store).get(CONF_FARM_ROUNDS, 0))
+            settings = self.daily_task_config("store_purchase", store)
+            rounds = int(settings.get(CONF_FARM_ROUNDS, 0))
         except (TypeError, ValueError):
             rounds = -1
-        if rounds < 0:  # -1: 不刷; 0: 同 999 的循环次数, 一直刷
+        if rounds < 0:  # -1 不刷, 0 不限轮数, 仍可按掉落停刷
             self.log_info(f"纽扣不够买完 {left}, 刷 999 轮数设为不刷")
             return
         from src.tasks.onetime.DSDFarmTask import DSDFarmTask
@@ -229,7 +231,12 @@ class DailyRoutineExtMixin:
         self.task_status["store_purchase"] = _RoutineStatus.RUNNING
         store.info_set("阶段", f"纽扣不够, 刷九百九十九夜 {count}")
         farm_info, farm.info = farm.info, store.info
-        farm_config = {**farm.config, farm.CONF_ROUNDS: rounds}  # 不改 999 自己保存的轮数
+        farm_config = {
+            **farm.config,
+            farm.CONF_ROUNDS: rounds,
+            CONF_DRY: settings.get(CONF_DRY, DEFAULT_DRY),
+            CONF_TRACE: settings.get(CONF_TRACE, True),
+        }
         try:
             with self._active_task_context("dsd_farm", farm, task_config=farm_config):
                 DailyRoutineExtMixin.lw_task_start_switch(farm)

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from src.lw.daily_routine_ext import DailyRoutineExtMixin
+from src.lw.dsd_loot import CONF_DRY, CONF_TRACE
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask, _RoutineStatus
 from src.lw.store_ext import CONF_FARM_ROUNDS, StoreTaskExtMixin
@@ -151,7 +152,10 @@ class TestDailyFarmsAndRebuys(unittest.TestCase):
 
         self.assertEqual(
             calls,
-            [("farm", {"循环次数": 3, "位置": "x"}), ("relog",), ("main",), ("buy", "store_purchase")],
+            [
+                ("farm", {"循环次数": 3, "位置": "x", CONF_DRY: 30, CONF_TRACE: True}),
+                ("relog",), ("main",), ("buy", "store_purchase"),
+            ],
         )
         self.assertEqual(farm.config["循环次数"], 0)  # 999 自己保存的轮数不变
         self.assertEqual(store.lw_items_left, [])
@@ -175,7 +179,17 @@ class TestDailyFarmsAndRebuys(unittest.TestCase):
 
         DailyRoutineExtMixin.lw_after_routine_items(routine, {"store_purchase": store})
 
-        self.assertEqual(calls[0], ("farm", {"循环次数": 0, "位置": "x"}))
+        self.assertEqual(calls[0][1]["循环次数"], 0)
+
+    def test_store_threshold_and_diagnostics_do_not_change_standalone_config(self):
+        routine, farm, store, calls = self._routine([UNIT], rounds=8)
+        farm.config.update({CONF_DRY: 0, CONF_TRACE: True})
+        routine.daily_task_config.return_value.update({CONF_DRY: 20, CONF_TRACE: False})
+        DailyRoutineExtMixin.lw_after_routine_items(routine, {"store_purchase": store})
+        self.assertEqual(calls[0][1][CONF_DRY], 20)
+        self.assertFalse(calls[0][1][CONF_TRACE])
+        self.assertEqual(farm.config[CONF_DRY], 0)
+        self.assertTrue(farm.config[CONF_TRACE])
 
     def test_bought_out_or_minus_one_does_nothing(self):
         routine, _farm, store, calls = self._routine([])
