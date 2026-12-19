@@ -153,6 +153,13 @@ class _InteracStub(DSDFarmExtMixin, _BaseClick):
 
 
 class TestLwWaitInterac(unittest.TestCase):
+    def test_rest_icon_fits_at_the_right_edge_of_the_search_area(self):
+        task = object.__new__(DSDFarmTask)
+        task.get_box_by_name = mock.Mock(return_value=Box(1536, 753, 63, 65))
+        area = task.interac_box
+        self.assertLessEqual(area.x, 1536)
+        self.assertGreaterEqual(area.x + area.width, 1567 + 63)
+
     def test_recovers_with_reteleport(self):
         task = _InteracStub([None, None, Box(0, 0, 1, 1, name="interac")])
         self.assertTrue(task.lw_wait_interac(time_out=10))

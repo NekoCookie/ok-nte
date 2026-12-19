@@ -226,6 +226,13 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
         self.sleep(0.5)
         return self.click_traval_button(raise_if_not_found=False)
 
+    @property
+    def interac_box(self):
+        # 999 的"稍作休息"图标偏右, 1440p 下右缘在 1630, 原框只到 1618。
+        # 等提示和按 F 前复查都使用这个范围。
+        box = super().interac_box
+        return box.copy(width_offset=round(box.width * 0.25))
+
     def lw_wait_interac(self, time_out=10):
         """等待篝火交互提示; 缺失时先回主界面等加载, 仍失败则重新传送一次。"""
         if self.wait_until(self.find_interac, time_out=time_out, raise_if_not_found=False):
