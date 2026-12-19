@@ -3,10 +3,11 @@
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from src.lw.daily_routine_ext import DailyRoutineExtMixin
-from src.tasks.daily.DailyRoutineTask import _RoutineStatus
+from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.tasks.daily.DailyRoutineTask import DailyRoutineTask, _RoutineStatus
 from src.lw.store_ext import CONF_FARM_ROUNDS, StoreTaskExtMixin
 from src.tasks.daily.store.contracts import StoreFlow, StorePurchaseResult
 
@@ -75,6 +76,7 @@ class TestDailyFarmsAndRebuys(unittest.TestCase):
 
         def buy(task_id, _task):
             store.info.clear()  # RU clears a task's info when it starts
+            routine.task_status[task_id] = _RoutineStatus.SUCCESS
             calls.append(("buy", task_id))
 
         @contextmanager
@@ -101,6 +103,46 @@ class TestDailyFarmsAndRebuys(unittest.TestCase):
             log_error=Mock(),
         )
         return routine, farm, store, calls
+
+    @patch.object(NTEOneTimeTask, "run")
+    def test_single_store_farms_once_then_uses_rebuy_status_without_batch_progress(self, prepare):
+        fixture, farm, store, calls = self._routine([], rounds=3)
+        routine = object.__new__(DailyRoutineTask)
+        routine._active_routine_task = None
+        routine.sleep_check_interval = farm.sleep_check_interval = store.sleep_check_interval = 0.2
+        routine.task_for_id = Mock(return_value=store)
+        routine.daily_task_config = fixture.daily_task_config
+        routine.get_task_by_class = fixture.get_task_by_class
+        routine.back_to_login = fixture.back_to_login
+        routine.ensure_main = Mock()
+        routine.info_set = routine.log_info = Mock()
+        routine.lw_show_routine_progress = Mock()
+        store.enabled = store.running = False
+        store.config = {}
+        store.info_clear = store.info.clear
+        store.on_daily_end = Mock()
+
+        def buy():
+            calls.append(("buy",))
+            store.lw_items_left = [UNIT]
+            return False
+
+        store.do_run = buy
+        routine.request_single_task("store_purchase")
+        routine.run()
+        self.assertEqual([call[0] for call in calls], ["buy", "farm", "relog", "buy"])
+        self.assertEqual(routine.task_status, {"store_purchase": _RoutineStatus.FAILED})
+        self.assertEqual(store.info["阶段"], "补买失败")
+        prepare.assert_called_once()
+        routine.lw_show_routine_progress.assert_not_called()
+        store.on_daily_end.assert_not_called()
+
+        # A later failure before the shop opens must not reuse the previous shortage.
+        calls.clear()
+        store.do_run = Mock(return_value=False)
+        routine.request_single_task("store_purchase")
+        routine.run()
+        self.assertEqual(calls, [])
 
     def test_left_items_farm_999_then_relog_to_the_world_and_buy_again(self):
         routine, farm, store, calls = self._routine([UNIT], rounds=3)

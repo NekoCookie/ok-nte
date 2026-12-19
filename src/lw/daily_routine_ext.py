@@ -194,7 +194,7 @@ class DailyRoutineExtMixin:
     def lw_is_retrying_task(self, task_id):
         return task_id in getattr(self, "_active_retry_task_ids", frozenset())
 
-    def lw_after_routine_items(self, tasks):
+    def lw_after_routine_items(self, tasks, *, single_request=None):
         """Store left items unbought (not enough buttons): farm 999, relog to the world, buy again.
 
         User 2026-12-18: 999 has no shop access; returning to login and logging in again puts
@@ -223,7 +223,7 @@ class DailyRoutineExtMixin:
         from src.tasks.daily.DailyRoutineTask import _RoutineStatus
 
         count = f"{rounds} 轮" if rounds else "不限轮数"
-        self.log_info(f"纽扣不够买完 {left}: 日常最后刷九百九十九夜 {count}, 再回大世界补买")
+        self.log_info(f"纽扣不够买完 {left}: 刷九百九十九夜 {count}, 再回大世界补买")
         self.info_set("当前任务", f"{store.name} · {farm.name}")
         # The store's page shows the farm live: its row runs and the farm writes into its info.
         self.task_status["store_purchase"] = _RoutineStatus.RUNNING
@@ -256,10 +256,18 @@ class DailyRoutineExtMixin:
             self.log_error("刷完九百九十九夜后回不到大世界, 未补买", error)
             self.lw_record_task_failure("store_purchase", store, error)
             return
-        self._execute_routine_item("store_purchase", store)  # clears the store's info
+        if single_request is None:
+            self._execute_routine_item("store_purchase", store)
+        else:
+            self._run_routine_task("store_purchase", store, single_request=single_request)
         for key, value in farmed.items():
             store.info.setdefault(key, value)
-        store.info_set("阶段", "刷完九百九十九夜, 已补买")
+        stages = {
+            _RoutineStatus.SUCCESS: "刷完九百九十九夜, 已补买",
+            _RoutineStatus.SKIPPED: "已跳过补买",
+            _RoutineStatus.FAILED: "补买失败",
+        }
+        store.info_set("阶段", stages[self.task_status["store_purchase"]])
 
     def lw_filter_retry_ids(self, task_ids):
         """Narrow RU's queued batch to the failed items (retry) or the unfinished ones (resume).
@@ -389,6 +397,8 @@ class DailyRoutineExtMixin:
     def lw_begin_task_failure_capture(self, task, task_id):
         """Forget messages from an earlier run so a failure cites only this run."""
 
+        if task_id == "store_purchase":
+            task.lw_items_left = []
         info = getattr(task, "info", None)
         if isinstance(info, dict):
             for key, _prefix in _FAILURE_MESSAGE_KEYS:

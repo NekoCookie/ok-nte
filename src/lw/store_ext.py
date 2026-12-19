@@ -2,7 +2,7 @@
 
 - 九百九十九夜商店"拉满"购买后, 商品还留在售卖区就是没买完 (纽扣不够); 售罄的商品会从
   售卖区消失 (RU 的 purchase 也按"找不到即售罄"处理)。
-- 日常所有项目跑完后 (DailyRoutineExtMixin.lw_after_routine_items): 刷 999 若干轮,
+- 单独运行商店后或日常所有项目跑完后 (DailyRoutineExtMixin.lw_after_routine_items): 刷 999 若干轮,
   返回登录重新上线回到大世界 (999 里进不了商店), 再跑一次商店购买。
 接线: StoreFlow.purchase 末尾一行钩子, StoreTask 加本 mixin。
 """
@@ -21,7 +21,7 @@ class StoreTaskExtMixin:
         self.lw_items_left = []
         self.default_config[CONF_FARM_ROUNDS] = DEFAULT_FARM_ROUNDS
         self.config_description[CONF_FARM_ROUNDS] = (
-            "在日常里拉满购买后商品还没售罄(纽扣不够)时, 日常其余项目跑完后去九百九十九夜刷这么多轮, "
+            "拉满购买后商品还没售罄(纽扣不够)时, 单独运行商店会立即刷九百九十九夜, 批量运行会等日常其余项目跑完再刷, "
             "再返回登录回到大世界补买; -1 为不刷, 0 为一直刷(手动停止后不会补买)"
         )
 

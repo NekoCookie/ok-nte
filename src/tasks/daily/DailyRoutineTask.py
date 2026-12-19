@@ -484,6 +484,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
                     self.task_status[task_id] = _RoutineStatus.SKIPPED
                 else:
                     self._run_routine_task(task_id, task, single_request=request)
+                    self.lw_after_routine_items({task_id: task}, single_request=request)  # [lw] 单点商店也刷 999 补买
                 return
             super().run()
             self.lw_run_daily()  # [lw] 存盘续跑, 重试失败项, 跑完换号; 每段调用 do_run
@@ -557,7 +558,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
             self.info_set("当前任务", task.name)
             if single_request is None:
                 self.log_info(f"开始任务: {task.name}")
-            else:
+            elif not single_request.started:  # [lw] 补买沿用同一次单项请求
                 single_request.started = True
                 super().run()
             self.ensure_main(check_exit=True)
