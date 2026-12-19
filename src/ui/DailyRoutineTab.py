@@ -5,7 +5,6 @@ from ok.ui.qt.kit.theme import rgba, set_style_property, theme
 from ok.ui.qt.tasks.config_form import ConfigForm
 from ok.ui.qt.tasks.tasks_page import start_pending, start_task, stop_task
 from ok.ui.qt.widget.CustomTab import CustomTab
-from ok.ui.qt.widget.UpdateConfigWidgetItem import value_to_string
 from PySide6.QtCore import (
     QCoreApplication,
     QEasingCurve,
@@ -30,12 +29,12 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from src.lw.daily_routine_ui_ext import DailyRoutineTabExtMixin  # [lw]
+from src.lw.task_info_layout import fill_task_info  # [lw]
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask, selection_is_complete
 from src.ui.foundation.widgets.page_tabs import PageTabStrip
 from src.ui.foundation.widgets.separator import Separator
@@ -853,15 +852,7 @@ class DailyRoutineTab(DailyRoutineTabExtMixin, CustomTab):  # [lw]
             row.status_label.setVisible(bool(text))
 
     def _fill_info(self, info):
-        self.info_table.setRowCount(len(info))
-        for row, (key, value) in enumerate(info.items()):
-            for column, text in enumerate((self.tr(key), self.tr(value_to_string(value)))):
-                item = self.info_table.item(row, column)
-                if item is None:
-                    item = QTableWidgetItem()
-                    self.info_table.setItem(row, column, item)
-                item.setText(text)
-                item.setToolTip(text)
+        fill_task_info(self.info_table, info, self.tr)  # [lw]
 
     def _close_info(self):
         self._info_closed = True

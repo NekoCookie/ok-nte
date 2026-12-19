@@ -37,6 +37,9 @@ def install_startup_patches():
         from src.lw.task_selection_patch import install_task_selection_patch  # [lw] 重启后选中上次的任务
 
         install_task_selection_patch()  # [lw]
+        from src.lw.task_info_layout import install_task_info_order  # [lw]
+
+        install_task_info_order()  # [lw] 普通任务和触发任务共用信息页
         from src.lw.touch_scroll_patch import install_touch_scroll_patch  # [lw] 主窗口创建慢一倍
 
         install_touch_scroll_patch()  # [lw]
