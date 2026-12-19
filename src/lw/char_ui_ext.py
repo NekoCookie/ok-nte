@@ -20,6 +20,8 @@ else:
 
 
 class CharUIExtMixin(_TaskProxy):
+    LW_CHAR_TEXT_VARIANCE = 0.005
+
     # 下场(后台)角色头像右侧的"大招就绪菱形"格:有大招才亮菱形,前台角色无菱形。
     # 菱形下面还有个常驻圆形(技能图标),框千万别骑到圆形上,否则判的是"在不在后台"而非"有无大招"。
     # 用边缘能量(Laplacian 方差)判:≥PRESENT 算有大招;≤ABSENT 算没有;中间 None(回退原逻辑)。
@@ -58,7 +60,7 @@ class CharUIExtMixin(_TaskProxy):
                     threshold=threshold_floor,
                     frame_processor=process,
                     mask_function=iu.mask_outside_white_rect,
-                    horizontal_variance=0.005,
+                    horizontal_variance=self.LW_CHAR_TEXT_VARIANCE,
                 )
                 if res and res.confidence > best:
                     best = res.confidence

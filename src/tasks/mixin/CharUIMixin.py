@@ -198,7 +198,7 @@ class CharUIMixin(CharUIExtMixin, BaseTask):  # [lw] 插入用户扩展基类
                     threshold=0.7,
                     frame_processor=process,
                     mask_function=iu.mask_outside_white_rect,
-                    horizontal_variance=0.005,
+                    horizontal_variance=self.LW_CHAR_TEXT_VARIANCE,  # [lw] 999 队员编号靠右
                 )
                 if res:
                     results[i] = res

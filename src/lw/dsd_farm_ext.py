@@ -33,6 +33,31 @@ class LwNpcDialogInterrupted(Exception):
 
 
 class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
+    # 2560 宽时, 999 队员编号比模板右移 21~22px, 大世界则可能左移 9px。
+    LW_CHAR_TEXT_VARIANCE = 0.011
+
+    def __init__(self, *args, **kwargs):
+        self._lw_team_on_right = False
+        super().__init__(*args, **kwargs)
+
+    def _update_char_ui_offset(self):
+        slots = super()._update_char_ui_offset()
+        shifts = [
+            match.x - self._get_char_text_box(i).x
+            for i, match in enumerate(slots) if match is not None
+        ]
+        self._lw_team_on_right = sum(dx > self.width * 0.005 for dx in shifts) > len(shifts) / 2
+        if self._lw_team_on_right:
+            self._char_ui_offset = True
+        return slots
+
+    def _shift_char_ui_box(self, box, expend=False):
+        shifted = super()._shift_char_ui_box(box, expend=expend)
+        if self._lw_team_on_right:
+            # RU 已左移 9px, 整组再向右平移 30px, 保留元素和前台标记的搜索宽度。
+            return shifted.copy(x_offset=round(30 * self.width / 2560))
+        return shifted
+
     # 长挂机时地图状态可能短暂异常: 所有等待/重试都有界, 不无限等待也不无限走位
     LW_MAX_TELEPORT_ATTEMPTS = 4
     LW_INTERAC_RECOVER_WAIT = 30
