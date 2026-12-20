@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 from ok import TaskDisabledException
 
-from src.lw.dsd_loot import CONF_DRY, CONF_TRACE, DropCounter, LootMonitor, add_loot_config
+from src.lw.dsd_loot import CONF_DRY, CONF_TRACE, DropCounter, LootMonitor, _drop_lines, _read_balance, add_loot_config
 from src.tasks.mixin.RoundMixin import RoundState
 from src.tasks.onetime.DSDFarmTask import DSDFarmTask
 
@@ -25,17 +25,17 @@ class TestDsdLoot(unittest.TestCase):
     def test_fast_scroll_fade_ocr_miss_and_duplicate_amounts(self):
         counter = DropCounter()
         counter.observe(["沃伦金币×1,872", "神秘纽扣 x 50", *coins(366)], 1)
-        self.assertEqual((counter.buttons, counter.dry), (50, 1))
+        self.assertEqual(counter.dry, 1)
         for rows in ([], ["获得道具"], coins(1872, 366), coins(366)):
             self.assertFalse(counter.observe(rows, 1))
         counter.observe(["神秘纽扣×50", *coins(366, 371, 371, 335)], 1)
-        self.assertEqual((counter.buttons, counter.dry), (50, 4))
+        self.assertEqual(counter.dry, 4)
         counter.observe([*coins(371, 371, 335, 1613), "神秘纽扣×72"], 1)
-        self.assertEqual((counter.buttons, counter.dry, counter.last_button_round), (122, 0, 1))
+        self.assertEqual((counter.dry, counter.last_button_round), (0, 1))
         counter.observe(["其他道具×100"], 2)
         self.assertEqual(counter.dry, 1)
         counter.observe(["神秘纽扣×?"], 2)
-        self.assertEqual((counter.dry, counter.buttons), (0, 122))
+        self.assertEqual((counter.dry, counter.last_button_round), (0, 2))
 
     def test_rapid_batch_append_with_missing_old_row(self):
         counter = DropCounter()
@@ -48,7 +48,7 @@ class TestDsdLoot(unittest.TestCase):
         counter.observe(coins(371), 1)
         for _ in range(2):
             counter.observe(["神秘纽扣x72", *coins(371)], 1)
-        self.assertEqual((counter.dry, counter.buttons), (0, 72))
+        self.assertEqual((counter.dry, counter.last_button_round), (0, 1))
 
     def test_capture_filters_blank_and_repeated_frames(self):
         monitor = LootMonitor(30, False)
@@ -96,7 +96,7 @@ class TestDsdLoot(unittest.TestCase):
         self.assertFalse(task.begin_round())
         self.assertEqual(task.info["疑似刷满轮次"], 3)
         self.assertEqual(task.info["最后掉纽扣轮次"], 1)
-        self.assertEqual(task.info["识别纽扣总数"], 25)
+        self.assertNotIn("累计新增纽扣", task.info)
         self.assertEqual(task.info["成功次数"], 3)
 
     def test_full_cache_keeps_sampling_to_end_and_can_stop(self):
@@ -124,7 +124,7 @@ class TestDsdLoot(unittest.TestCase):
         ]
         task.lw_run_round(lambda: True)
         self.assertTrue(task.begin_round())
-        self.assertEqual(task.info["识别纽扣总数"], 50)
+        self.assertEqual(task.info["最后掉纽扣轮次"], 1)
 
     def test_faded_prefix_and_split_ocr_do_not_recount_old_rows(self):
         task = self._task(30)
@@ -132,15 +132,83 @@ class TestDsdLoot(unittest.TestCase):
         partial.append(SimpleNamespace(name="2,243", y=60, x=130, height=33))
         self._round(task, boxes(*coins(1765, 2243), "神秘纽扣×50"), partial,
                     boxes(*coins(2243), "神秘纽扣×50", *coins(349, 424)))
-        self.assertEqual(task.info["识别纽扣总数"], 50)
+        self.assertEqual(task.info["最后掉纽扣轮次"], 1)
         self.assertEqual(task.info["连续无纽扣"], "2/30")
 
     def test_damage_text_is_not_appended_to_button_amount(self):
-        task = self._task()
         rows = boxes("沃伦金币x1,880", "神秘纽扣x72")
         rows.append(SimpleNamespace(name="2", y=76, x=187, height=189))
-        self._round(task, rows, boxes("沃伦金币x1,880", "神秘纽扣x72"))
-        self.assertEqual(task.info["识别纽扣总数"], 72)
+        self.assertEqual(_drop_lines(rows), ["沃伦金币x1,880", "神秘纽扣x72"])
+
+    def test_missing_initial_balance_never_counts_existing_stash(self):
+        task = self._task()
+        with patch("src.lw.dsd_loot._read_balance", side_effect=[None, 20046, 20546]):
+            def combat():
+                task.lw_check_buttons(initial=True)
+                task.lw_check_buttons()
+                return True
+
+            task.begin_round()
+            task.lw_run_round(combat)
+            self.assertEqual(task.info["累计新增纽扣"], "未核实")
+            task.begin_round()
+            task.lw_run_round(combat)
+            self.assertEqual(task.info["累计新增纽扣"], "500 (从第 2 轮起)")
+
+    def test_bag_needs_matching_frames_and_closes_before_return(self):
+        task = self._task()
+        task.send_key = Mock()
+        task.wait_until = Mock(return_value=True)
+        task.next_frame = Mock()
+        task.sleep = Mock()
+        title = boxes("背包")
+        task.ocr.side_effect = [[], title, boxes("10,04"), title, boxes("100,045"),
+                                title, boxes("100,046"), title, boxes("100,046")]
+        self.assertEqual(_read_balance(task), 100046)
+        self.assertEqual([c.args[0] for c in task.send_key.call_args_list], ["b", "esc"])
+        task.send_key.reset_mock()
+        task.ocr.side_effect = None
+        task.ocr.return_value = boxes("其他")
+        self.assertIsNone(_read_balance(task))
+        self.assertEqual([c.args[0] for c in task.send_key.call_args_list], ["b"])
+
+    def test_balance_deltas_and_missing_round(self):
+        task = self._task(1)
+        with patch("src.lw.dsd_loot._read_balance", side_effect=[20046, 20546, None, 21746, 21746]) as read:
+            for n in range(1, 5):
+                task.begin_round()
+                def combat():
+                    task.lw_check_buttons(initial=True)
+                    task.lw_check_buttons()
+                    return True
+                task.ocr.return_value = boxes("神秘纽扣×1007549", *coins(5)) if n == 1 else []
+                task._lw_loot._keep_sample(0, np.zeros((30, 150, 3), np.uint8), [False])
+                task.lw_run_round(combat)
+                self.assertEqual(task.info["本轮新增纽扣"], [500, "未核实", "未核实", 0][n-1])
+                self.assertEqual(task.info["累计新增纽扣"], [500, "未核实", 1700, 1700][n-1])
+                self.assertNotIn("疑似刷满轮次", task.info)
+            self.assertEqual(read.call_count, 5)
+
+    def test_bag_check_charged_to_wait_and_runs_even_after_timeout(self):
+        for duration, wait, expected in [(40, True, 18), (65, True, 0), (30, False, 0)]:
+            task = self._task()
+            task.config.update({task.CONF_MAX_COMBAT_TIME: 60, task.CONF_WAIT_FULL_DURATION: wait})
+            task.combat_session = SimpleNamespace()
+            task.clock = Mock()
+            elapsed = [0]
+            task.clock.now.side_effect = lambda: elapsed[0]
+            task.is_in_team = Mock(return_value=True)
+            task.combat_once = Mock(side_effect=lambda **kw: elapsed.__setitem__(0, duration))
+            task.sleep = Mock()
+            task.begin_round()
+            def read(_):
+                self.assertEqual(elapsed[0], duration)
+                elapsed[0] += 2
+                return 100046
+            with patch("src.lw.dsd_loot._read_balance", side_effect=read) as check:
+                task.lw_run_round(lambda: task.deside_combat_action() or True)
+                check.assert_called_once()
+                self.assertEqual([c.args[0] for c in task.sleep.call_args_list], [expected] if expected else [])
 
     def test_cancellation_propagates(self):
         task = self._task()

@@ -136,6 +136,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
     def run_round(self) -> bool:
         """执行一轮: 交互篝火刷新怪物并跑图接战, 返回本轮是否进入了战斗。"""
         self.lw_wait_interac(time_out=10)  # [lw] 传送后等待交互提示, 缺失时自动恢复
+        self.lw_check_buttons(initial=True)  # [lw] 首次刷新前记录余额
         self.wait_until(
             lambda: not self.is_in_team(),
             pre_action=lambda: self.lw_perform_input(  # [lw]
@@ -314,6 +315,7 @@ class DSDFarmTask(DSDFarmExtMixin, NTEOneTimeTask, BaseCombatTask):  # [lw] 插�
             self.next_frame()
         if self.team_dead:
             return
+        self.lw_check_buttons()  # [lw] 背包核对计入战后等待, 超时也先核对再传送
         if self.config.get(self.CONF_WAIT_FULL_DURATION):
             remaining_time = max_combat_time - (self.clock.now() - start_combat)
             if remaining_time > 0:

@@ -308,6 +308,16 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
     def _lw_round_error_count(self) -> int:
         return getattr(self, "_lw_consecutive_round_errors", 0)
 
+    def lw_check_buttons(self, *, initial=False):
+        if not getattr(self, "_lw_sampling", False):
+            return
+        monitor = self._lw_loot
+        if initial and monitor.baseline is not None:
+            return
+        self._lw_sampling = False
+        monitor.check_balance(self, initial=initial)
+        self._lw_sampling = initial
+
     def lw_run_round(self, body) -> bool:
         monitor = self._lw_loot
         if monitor is None:
@@ -340,6 +350,7 @@ class DSDFarmExtMixin(DSDWorldEntryMixin, _TaskProxy):
             self._lw_consecutive_round_errors = errors
             self.log_error("DSDFarmTask round error", error)
             self.add_failed(f"本轮异常 {type(error).__name__}")
+            self._lw_sampling = False
             if errors >= self.LW_MAX_CONSECUTIVE_ROUND_ERRORS:
                 self.log_error(f"连续 {errors} 轮异常, 已停止九百九十九夜挂机")
                 raise TaskDisabledException()

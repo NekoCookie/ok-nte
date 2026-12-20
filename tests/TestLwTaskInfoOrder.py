@@ -34,7 +34,7 @@ class TestTaskInfoOrder(unittest.TestCase):
             "Skill Key": "e", "Ultimate Key": "q", "Arc Key": "r", "Use QWERTY Physical Keys": False,
             "Log": "开始", "闪避情况": "等待触发", "char elements": "White", "chars": "零",
             "999 前缀": "完成", "轮次": "2 / ∞", "成功次数": 1, "失败次数": 0,
-            "失败原因": None, "停止原因": None, "连续无纽扣": "3/30", "识别纽扣总数": 50,
+            "失败原因": None, "停止原因": None, "连续无纽扣": "3/30", "累计新增纽扣": 50,
             "最后掉纽扣轮次": 1,
         }
         original = dict(info)
@@ -42,7 +42,7 @@ class TestTaskInfoOrder(unittest.TestCase):
         table = self.detail.info_table
         self.detail._fill_info()
         self.assertEqual(self.keys(table)[:6], [
-            "轮次", "成功次数", "失败次数", "连续无纽扣", "识别纽扣总数", "最后掉纽扣轮次",
+            "轮次", "成功次数", "失败次数", "连续无纽扣", "累计新增纽扣", "最后掉纽扣轮次",
         ])
         self.assertEqual(self.keys(table)[-4:], list(info)[:4])
         self.assertEqual(table.item(2, 1).text(), "0")

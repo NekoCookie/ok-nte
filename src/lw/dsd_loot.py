@@ -7,6 +7,7 @@ from datetime import datetime
 from difflib import SequenceMatcher
 
 import cv2
+from ok import TaskDisabledException
 
 from src.runtime.paths import APP_DIR
 from src.utils import clock, image_utils
@@ -38,7 +39,7 @@ def add_loot_config(task, *, store):
     task.default_config[CONF_TRACE] = store
     task.config_description[CONF_DRY] = (
         "每条掉落算一次, 掉纽扣清零。轮末达到阈值判为疑似刷满, 提前停刷。"
-        "0 关闭识别, 仅按轮数运行。快速滚动和遮挡可能误判。"
+        "首次刷新前和每轮战后按 B 核对背包余额。0 关闭识别, 仅按轮数运行。快速滚动和遮挡可能误判。"
     )
     task.config_description[CONF_TRACE] = (
         "开启掉落识别时保存左侧掉落区和判定记录到 logs/dsd_loot, 仅本地保留最近 240 张。"
@@ -48,7 +49,6 @@ def add_loot_config(task, *, store):
 @dataclass
 class DropCounter:
     dry: int = 0
-    buttons: int = 0
     last_button_round: int = 0
     previous: tuple = ()
 
@@ -81,14 +81,46 @@ class DropCounter:
             return ()
         new = recovered + rows[overlap:]
         self.previous = rows
-        for name, amount in new:
+        for name, _ in new:
             if name == _BUTTON:
                 self.dry = 0
-                self.buttons += amount
                 self.last_button_round = number
             else:
                 self.dry += 1
         return new
+
+
+def _read_balance(task):
+    """仅在确认背包后读取粉色纽扣右侧数字, 排除相邻金币。"""
+    task.lw_perform_input(task.send_key, "b", after_sleep=0.35)
+    opened = False
+    previous = balance = None
+    try:
+        for _ in range(7):
+            frame = task.next_frame()
+            title = task.ocr(0.02, 0.03, 0.07, 0.08, frame=frame, threshold=0.85)
+            value = None
+            if any(box.name.strip() == "背包" for box in title):
+                opened = True
+                boxes = task.ocr(0.737, 0.036, 0.798, 0.078, frame=frame, threshold=0.92)
+                if len(boxes) == 1:
+                    text = boxes[0].name.strip().replace("\uff0c", ",")
+                    if re.fullmatch(r"0|[1-9][0-9]{0,7}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2}", text):
+                        value = int(text.replace(",", ""))
+            if value is not None and value == previous:
+                balance = value
+                break
+            previous = value
+            task.sleep(0.18)
+    except TaskDisabledException:
+        raise
+    except Exception as error:
+        task.log_warning(f"背包识别异常: {type(error).__name__}")
+    if opened:
+        task.lw_perform_input(task.send_key, "esc", after_sleep=0.2)
+    if not task.wait_until(task.is_in_team, time_out=2, raise_if_not_found=False):
+        task.ensure_main(time_out=6)
+    return balance
 
 
 class LootMonitor:
@@ -102,9 +134,46 @@ class LootMonitor:
         self.run = datetime.now().astimezone().isoformat(timespec="seconds")
         self.sequence = 0
         self.slot = None
+        self.baseline = None
+        self.baseline_round = 0
+        self.last_balance = None
+        self.last_round = None
         self.reset_round()
 
+    def check_balance(self, task, *, initial):
+        number = task.current_round
+        value = _read_balance(task)
+        if value is not None and self.last_balance is not None and value < self.last_balance:
+            task.log_warning(f"背包纽扣余额回退 {self.last_balance} -> {value}, 忽略本次读数")
+            value = None
+        task.info_set("背包纽扣", value if value is not None else "未读到")
+        if initial:
+            self.baseline = value
+            self.baseline_round = number - 1
+            self.last_balance = value
+            self.last_round = number - 1
+            task.log_info(f"999 开始前背包纽扣 {value}")
+            return
+        delta = total = "未核实"
+        if value is not None:
+            if self.last_balance is not None and self.last_round == number - 1:
+                delta = value - self.last_balance
+                self.gained = delta > 0
+            if self.baseline is None:
+                self.baseline = value
+                self.baseline_round = number
+            else:
+                total = value - self.baseline
+                if self.baseline_round:
+                    total = f"{total} (从第 {self.baseline_round + 1} 轮起)"
+            self.last_balance = value
+            self.last_round = number
+        task.info_set("本轮新增纽扣", delta)
+        task.info_set("累计新增纽扣", total)
+        task.log_info(f"999 第 {number} 轮背包纽扣 {value}, 本轮新增 {delta}, 累计新增 {total}")
+
     def reset_round(self):
+        self.gained = False
         self.counter.previous = ()
         self.samples = []
         self.last_mask = None
@@ -205,12 +274,14 @@ class LootMonitor:
             texts = _drop_lines(boxes)
             new = count.observe(texts, number)
             self._record(task, crop, dict(round=number, ms=ms, texts=texts, new=new, dry=count.dry))
-        task.info_set("识别纽扣总数", count.buttons)
+        if self.gained:
+            count.last_button_round = number
+            count.dry = 0
         task.info_set("最后掉纽扣轮次", count.last_button_round or "未识别到")
         task.info_set("连续无纽扣", f"{count.dry}/{self.limit}")
         task.log_info(
             f"999 第 {number} 轮掉落: 检查 {self.checked} 帧, 精简 {self.thinned} 张, OCR {len(self.samples)} 张, "
-            f"累计识别纽扣 {count.buttons}, 最后掉落轮次 {count.last_button_round}, 连续无纽扣 {count.dry}"
+            f"最后掉落轮次 {count.last_button_round}, 连续无纽扣 {count.dry}"
         )
         if count.dry >= self.limit:
             task.info_set("疑似刷满轮次", number)
