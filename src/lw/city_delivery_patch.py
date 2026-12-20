@@ -6,6 +6,8 @@
 连续 2 秒, 就当面板没打开、没有可结算的单, 提前结束等待, 后续仍走插件原来的收尾。
 两样都看不到(面板开了但没有「全部结算」)时照原样等满, 并存一张现场图, 以后据此再提速。
 
+信息页: 保留特殊订单和需亲自派送的跳过原因, 后续派遣不会覆盖。
+
 接线: src/patches/startup_patches.py 一行; 包住 ok TaskManager._prepare_import_entry,
 插件首次加载和更新后重新加载都会经过它。
 """
@@ -93,6 +95,16 @@ def wrap_settle_deliveries(original, flow):
     return settle_deliveries
 
 
+def wrap_skip_row(original):
+    @wraps(original)
+    def skip_row(self, row, reason):
+        result = original(self, row, reason)
+        self.info_set(f"跳过 {row.name} ({row.stars}星)", reason)
+        return result
+
+    return skip_row
+
+
 def patch_plugin_task(task) -> bool:
     """给运通全城任务所在的插件类打补丁; 不是这个插件或已打过返回 False。"""
     mixin = next((cls for cls in type(task).__mro__ if cls.__name__ == PLUGIN_MIXIN_NAME), None)
@@ -104,6 +116,8 @@ def patch_plugin_task(task) -> bool:
         logger.warning("[lw] 运通全城插件结构已变, 跳过结算提速补丁")
         return False
     mixin.settle_deliveries = wrap_settle_deliveries(original, flow)
+    if callable(skip_row := getattr(mixin, "_cd_skip_row", None)):
+        mixin._cd_skip_row = wrap_skip_row(skip_row)
     logger.info("[lw] 已给运通全城插件打结算提速补丁")
     return True
 

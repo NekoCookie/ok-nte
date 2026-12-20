@@ -1,4 +1,4 @@
-"""[lw] 运通全城插件外部补丁: 没有可结算的单时不再等满 10 秒。"""
+"""[lw] 运通全城插件外部补丁: 结算提速和跳过委托信息。"""
 
 import sys
 import types
@@ -42,6 +42,10 @@ def _make_flow_module():
     module.POS = types.SimpleNamespace(manage_area=(0.02, 0.86, 0.30, 0.99))
 
     class CityDeliveryMixin:
+        def _cd_skip_row(self, row, reason):
+            self.skipped.add(row.index)
+            return "skip"
+
         def settle_deliveries(self):
             # 与插件同形: 等「全部结算」, 等不到就走关面板的收尾。
             if not self.wait_ocr(match=module.TXT_SETTLE_ALL, time_out=10):
@@ -72,6 +76,9 @@ class CityDeliveryPatchTest(unittest.TestCase):
                 self.screens = screens  # 每帧的 OCR 结果, 用完停在最后一帧
                 self.closed = self.settled = False
                 self.logs = []
+                self.skipped = set()
+                self.info = {}
+                self.info_set = self.info.__setitem__
 
             def next_frame(self):
                 if len(self.screens) > 1:
@@ -118,6 +125,23 @@ class CityDeliveryPatchTest(unittest.TestCase):
             self.assertFalse(task.settle_deliveries())
 
         self.assertGreaterEqual(self.clock.t, 10.0)
+
+    def test_skipped_orders_remain_visible_after_next_dispatch(self):
+        task = self.Task([[]])
+        ambulance = types.SimpleNamespace(index=0, name="救护车服务", stars=4)
+        other = types.SimpleNamespace(index=1, name="其他委托", stars=3)
+
+        self.assertEqual(task._cd_skip_row(ambulance, "特殊订单"), "skip")
+        task._cd_skip_row(other, "需亲自派送")
+        task._cd_skip_row(ambulance, "特殊订单")
+        task.info_set("当前阶段", "派遣第 2 单")
+
+        self.assertEqual(task.skipped, {0, 1})
+        self.assertEqual(task.info, {
+            "跳过 救护车服务 (4星)": "特殊订单",
+            "跳过 其他委托 (3星)": "需亲自派送",
+            "当前阶段": "派遣第 2 单",
+        })
 
     def test_patch_applies_once(self):
         self.assertFalse(cdp.patch_plugin_task(self.Task([[]])))
