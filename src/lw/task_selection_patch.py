@@ -10,6 +10,10 @@ is gone, or the remembered filter hides it, the framework's own choice stays.
 The same store keeps the sidebar page shown last (user 2026-12-19): ok-script 3 always opens
 on the Tasks page, so closing on the daily page came back on an old task of the Tasks page.
 The daily page also gets its picked item back (closing on 商店购买 opens on 商店购买).
+
+One-time tasks started lately are listed first, most recent on top (user 2026-12-22); the
+rest keep the configured order. The order is kept in the same store (``recent``) and applies
+when the list is built (on start), so rows do not jump while the user is picking.
 """
 
 from functools import wraps
@@ -18,6 +22,8 @@ STORE_NAME = "lw_task_selection"
 STORE_KEY = "selected"  # {page state_name: task class name}
 PAGE_KEY = "page"  # sidebar label of the page shown last
 DAILY_KEY = "DailyRoutineTab"  # in STORE_KEY: the daily item id, "" for the routine itself
+RECENT_KEY = "recent"  # one-time task class names, last started first
+RECENT_LIMIT = 50
 _store = None
 _window_starting = False
 
@@ -27,7 +33,7 @@ def selection_store():
     if _store is None:
         from ok.util.config import Config
 
-        _store = Config(STORE_NAME, {STORE_KEY: {}, PAGE_KEY: ""})
+        _store = Config(STORE_NAME, {STORE_KEY: {}, PAGE_KEY: "", RECENT_KEY: []})
     return _store
 
 
@@ -78,6 +84,39 @@ def wrap_refresh_tasks(original, store_of=selection_store):
         return original(self, *args, **kwargs)
 
     return refresh_tasks
+
+
+def remember_started(task, store):
+    recent = list(store.get(RECENT_KEY) or [])
+    key = task_key(task)
+    if recent[:1] == [key]:
+        return
+    store[RECENT_KEY] = [key, *(k for k in recent if k != key)][:RECENT_LIMIT]
+
+
+def recent_first(tasks, recent):
+    rank = {key: index for index, key in enumerate(recent or [])}
+    return sorted(tasks, key=lambda task: rank.get(task_key(task), len(rank)))  # stable
+
+
+def wrap_collect_tasks(original, store_of=selection_store):
+    @wraps(original)
+    def collect_tasks(self, *args, **kwargs):
+        onetime, triggers = original(self, *args, **kwargs)
+        return recent_first(onetime, store_of().get(RECENT_KEY)), triggers
+
+    return collect_tasks
+
+
+def wrap_remember_run(original, store_of=selection_store):
+    @wraps(original)
+    def remember_run(self, task, *args, **kwargs):
+        result = original(self, task, *args, **kwargs)
+        if task in self.onetime_tasks and getattr(task, "running", False):
+            remember_started(task, store_of())
+        return result
+
+    return remember_run
 
 
 def save_selected(key, value, store):
@@ -178,4 +217,6 @@ def install_task_selection_patch():
         return
     page_class.select_task = wrap_select_task(page_class.select_task)
     page_class.refresh_tasks = wrap_refresh_tasks(page_class.refresh_tasks)
+    page_class.collect_tasks = wrap_collect_tasks(page_class.collect_tasks)
+    page_class._remember_run = wrap_remember_run(page_class._remember_run)
     install_page_restore_patch()

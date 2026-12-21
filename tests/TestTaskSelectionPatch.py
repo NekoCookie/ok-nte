@@ -100,6 +100,71 @@ class TestTaskSelectionPatch(unittest.TestCase):
             self.assertIsInstance(restarted.selected_task, CityTycoonTask)
 
 
+class AbyssTask:
+    pass
+
+
+class _RunPage:
+    """TasksPage's run bookkeeping: _remember_run sees every task event."""
+
+    def __init__(self, tasks):
+        self.tasks = tasks
+
+    def collect_tasks(self):
+        return list(self.tasks), ["trigger"]
+
+    def _remember_run(self, task):
+        pass
+
+
+class TestRecentFirst(unittest.TestCase):
+    def setUp(self):
+        self.fish, self.city, self.abyss = FishCatchingTask(), CityTycoonTask(), AbyssTask()
+        self.store = {}
+
+        def store_of():
+            return self.store
+
+        class Page(_RunPage):
+            collect_tasks = tsp.wrap_collect_tasks(_RunPage.collect_tasks, store_of=store_of)
+            _remember_run = tsp.wrap_remember_run(_RunPage._remember_run, store_of=store_of)
+
+        self.page = Page([self.fish, self.city, self.abyss])
+        self.page.onetime_tasks = self.page.tasks
+
+    def started(self, task):
+        task.running = True
+        self.page._remember_run(task)
+        task.running = False
+
+    def test_last_started_tasks_come_first_and_the_rest_keep_their_order(self):
+        self.started(self.abyss)
+        self.started(self.city)
+        self.started(self.abyss)
+
+        onetime, triggers = self.page.collect_tasks()
+
+        self.assertEqual(onetime, [self.abyss, self.city, self.fish])
+        self.assertEqual(triggers, ["trigger"])
+        self.assertEqual(self.store[tsp.RECENT_KEY], ["AbyssTask", "CityTycoonTask"])
+
+    def test_events_of_tasks_not_running_change_nothing(self):
+        self.page._remember_run(self.city)  # info update of an idle task
+        self.assertEqual(self.page.collect_tasks()[0], [self.fish, self.city, self.abyss])
+
+    def test_removed_tasks_in_the_history_are_ignored(self):
+        self.store[tsp.RECENT_KEY] = ["GoneTask", "CityTycoonTask"]
+        self.assertEqual(self.page.collect_tasks()[0], [self.city, self.fish, self.abyss])
+
+    def test_history_survives_reloading_the_config_file(self):
+        defaults = {tsp.STORE_KEY: {}, tsp.PAGE_KEY: "", tsp.RECENT_KEY: []}
+        with tempfile.TemporaryDirectory() as folder:
+            store = Config(tsp.STORE_NAME, defaults, folder=folder)
+            tsp.remember_started(self.city, store)
+            reloaded = Config(tsp.STORE_NAME, defaults, folder=folder)
+            self.assertEqual(reloaded[tsp.RECENT_KEY], ["CityTycoonTask"])
+
+
 class _Window:
     """ok's MainWindow: pages get a sidebar label, it always starts on the Tasks page."""
 
