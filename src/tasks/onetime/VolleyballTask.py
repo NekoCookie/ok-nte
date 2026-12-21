@@ -116,12 +116,12 @@ class VolleyballTask(
     MIN_SERVE_DELAY = 0.5
     MAX_SERVE_DELAY = 5.0
     SERVE_DELAY_RANGE_ERROR = "发球等待时间必须在0.5到5.0秒之间"
-    DEFAULT_PLAY_INTERVAL = 0.5
+    DEFAULT_PLAY_INTERVAL = 0.25  # [lw]
     MIN_PLAY_INTERVAL = 0.1
     MAX_PLAY_INTERVAL = 2.0
     PLAY_INTERVAL_RANGE_ERROR = "普通回合按键间隔必须在0.1到2.0秒之间"
     DEFAULT_POSITION_ADJUST = True
-    DEFAULT_POSITION_ADJUST_INTERVAL = 0.5
+    DEFAULT_POSITION_ADJUST_INTERVAL = 0.05  # [lw]
     MIN_POSITION_ADJUST_INTERVAL = 0.05
     MAX_POSITION_ADJUST_INTERVAL = 2.0
     POSITION_ADJUST_INTERVAL_RANGE_ERROR = "位置调整按键间隔必须在0.05到2.0秒之间"
@@ -152,11 +152,11 @@ class VolleyballTask(
                 self.CONF_MODE: self.MODE_EXP,
                 self.CONF_SERVE_DELAY: self.DEFAULT_SERVE_DELAY,
                 self.CONF_PLAY_INTERVAL: self.DEFAULT_PLAY_INTERVAL,
-                self.CONF_RALLY_KEY_MODE: self.RALLY_KEY_MODE_ALTERNATE,
+                self.CONF_RALLY_KEY_MODE: self.RALLY_KEY_MODE_J,  # [lw]
                 self.CONF_POSITION_ADJUST: self.DEFAULT_POSITION_ADJUST,
                 self.CONF_POSITION_ADJUST_INTERVAL: self.DEFAULT_POSITION_ADJUST_INTERVAL,
                 self.CONF_DIAGNOSTICS: True,  # [lw] Bounded evidence for serve/spike failures.
-                self.CONF_NR_LABEL: "未标注",  # [lw]
+                self.CONF_NR_LABEL: "关闭",  # [lw]
                 self.CONF_WEEKLY_THEN_EXP: True,  # [lw]
                 self.CONF_LANDING_YIELD: True,  # [lw]
                 **LANDING_CONFIG_DEFAULTS,  # [lw]
@@ -186,10 +186,10 @@ class VolleyballTask(
                 self.CONF_NR_LABEL: "手动标注本次游戏NR设置, 不会自动检测或修改画质; "
                 "分别开启和关闭NR各运行一场便于比较",
                 self.CONF_SERVE_DELAY: "抛球后等待多久再按发球键, 可设置0.5到5.0秒, 默认2.5秒. 运行中修改会在下一次发球时生效",
-                self.CONF_PLAY_INTERVAL: "普通回合 J/K 的最短按键间隔, 可设置0.1到2.0秒, 默认0.5秒. 运行中修改会在下一次按键时生效",
+                self.CONF_PLAY_INTERVAL: "普通回合 J/K 的最短按键间隔, 可设置0.1到2.0秒, 默认0.25秒. 运行中修改会在下一次按键时生效",  # [lw]
                 self.CONF_RALLY_KEY_MODE: "普通接球/进攻阶段可选择 J/K 交替、全部使用 J 或全部使用 K. 单键模式保持原按键频率, 不影响发球和蓝色扣球",
                 self.CONF_POSITION_ADJUST: "开启后在普通回合持续交替发送 A/S, 与 J/K 使用独立间隔, 不再暂停接球",
-                self.CONF_POSITION_ADJUST_INTERVAL: "普通回合中相邻 A/S 的最短按键间隔, 可设置0.05到2.0秒, 默认0.5秒",
+                self.CONF_POSITION_ADJUST_INTERVAL: "普通回合中相邻 A/S 的最短按键间隔, 可设置0.05到2.0秒, 默认0.05秒",  # [lw]
             }
         )
         self.config_type.update(

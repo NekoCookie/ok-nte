@@ -648,7 +648,7 @@ class TestVolleyballTask(unittest.TestCase):
                 self.config = {self.CONF_PLAY_INTERVAL: interval}
                 self.log_warning = Mock()
 
-        for configured_interval, expected_interval in [(0.05, 0.1), (3, 2.0), ("bad", 0.5)]:
+        for configured_interval, expected_interval in [(0.05, 0.1), (3, 2.0), ("bad", VolleyballTask.DEFAULT_PLAY_INTERVAL)]:
             task = IntervalTask(configured_interval)
             self.assertEqual(VolleyballTask.get_play_interval(task), expected_interval)
 
@@ -674,7 +674,7 @@ class TestVolleyballTask(unittest.TestCase):
                 self.config = {self.CONF_POSITION_ADJUST_INTERVAL: interval}
                 self.log_warning = Mock()
 
-        for configured_interval, expected_interval in [(0.05, 0.05), (3, 2.0), ("bad", 0.5)]:
+        for configured_interval, expected_interval in [(0.05, 0.05), (3, 2.0), ("bad", VolleyballTask.DEFAULT_POSITION_ADJUST_INTERVAL)]:
             task = IntervalTask(configured_interval)
             self.assertEqual(
                 VolleyballTask.get_position_adjust_interval(task),

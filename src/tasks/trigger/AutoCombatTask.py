@@ -40,7 +40,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                 self.CONF_USE_ULT: True,
                 self.CONF_COMBAT_START_PRIORITY: True,
                 self.CONF_RETARGET_TURN: False,
-                self.CONF_INTRO_MOTION_DURATION: 1.5,  # [lw]
+                self.CONF_INTRO_MOTION_DURATION: 1.3,  # [lw]
                 self.CONF_OFFSCREEN_TURN: True,  # [lw]
             }
         )
@@ -51,7 +51,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                 "打死面前的怪后丢了目标, 画面里有粉色骷髅(画面外还有怪)时, 按骷髅旁箭头转向找怪"
             ),
             self.CONF_INTRO_MOTION_DURATION: (  # [lw]
-                "环合切人后的通用普攻时长, 默认1.5s且每0.1s普攻一次; "
+                "环合切人后的通用普攻时长, 默认1.3s且每0.1s普攻一次; "
                 "开启实战合轴的残虹主C改用自身静默等待"
             ),
         }

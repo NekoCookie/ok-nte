@@ -127,7 +127,7 @@ class DailyRoutineExtMixin:
     def load_config(self):
         migrate_account_cycle_config()
         # 在这里声明而不是 __init__: 排在 RU 的日常配置项后面, 显示在日常设置最下面。
-        self.default_config.update({CONF_ACCOUNT_CYCLE: False, CONF_SWITCH_BACK: False})
+        self.default_config.update({CONF_ACCOUNT_CYCLE: False, CONF_SWITCH_BACK: True})
         self.config_description.update(
             {
                 CONF_ACCOUNT_CYCLE: "日常跑完自动切到登录器记住的另一个账号, 再跑一轮日常",
