@@ -75,12 +75,22 @@ class Hunk:
     def is_marked(self) -> bool:
         return any(LW_MARK.search(line) for line in self.lines)
 
-    def matches_upstream(self, upstream_lines: set[str]) -> bool:
-        """Every added line is in RU's current file and every removed one is gone from it:
-        an RU commit taken ahead of the next merge (cherry-pick), not an LW edit."""
+    def matches_upstream(self, upstream_lines: list[str]) -> bool:
+        """An RU commit taken ahead of the next merge (cherry-pick), not an LW edit: every
+        added line is in RU's current file and every removed one is gone from it, or the
+        hunk's new side (context and added lines, in order) is a block of RU's current file.
+        The second form covers RU refactors whose removed lines still occur elsewhere."""
         changed = self.changed()
-        return bool(changed) and all(
-            (line[1:].strip() in upstream_lines) == (line[0] == "+") for line in changed
+        if not changed:
+            return False
+        present = set(upstream_lines)
+        if all((line[1:].strip() in present) == (line[0] == "+") for line in changed):
+            return True
+        new_side = [line[1:].strip() for line in self.lines if line[:1] in " +"]
+        size = len(new_side)
+        return any(
+            upstream_lines[start:start + size] == new_side
+            for start in range(len(upstream_lines) - size + 1)
         )
 
     def describe(self, limit: int = 6) -> str:
@@ -137,14 +147,14 @@ def unmarked_hunks(diff_text: str, read_old=None, read_new=None, read_upstream=N
             imports[side, path] = import_lines(reader(path))
         return imports[side, path]
 
-    upstream: dict[str, set[str]] = {}
+    upstream: dict[str, list[str]] = {}
 
     def upstream_lines(path):
         if read_upstream is None:
-            return set()
+            return []
         if path not in upstream:
             text = read_upstream(path) or ""
-            upstream[path] = {line.strip() for line in text.splitlines()}
+            upstream[path] = [line.strip() for line in text.splitlines()]
         return upstream[path]
 
     return [

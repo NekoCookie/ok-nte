@@ -38,6 +38,22 @@ class TestUnmarkedRuChanges(unittest.TestCase):
         hunks = lb.unmarked_hunks(_DIFF, read_upstream=lambda _p: upstream)
         self.assertNotIn("@@ -10,3 +10,3 @@", [h.header for h in hunks])
 
+    def test_ru_refactor_taken_early_is_not_an_lw_edit_when_removed_lines_moved(self):
+        diff = (
+            "diff --git a/src/C.py b/src/C.py\n@@ -1,6 +1,5 @@\n"
+            " def wait(cond):\n"
+            "-    if fast:\n"
+            "-        return go(cond)\n"
+            "+    if slow:\n"
+            "+        cond = wrap(cond)\n"
+            "     return go(cond)\n"
+            " \n"
+        )
+        upstream = "def wait(cond):\n    if slow:\n        cond = wrap(cond)\n    return go(cond)\n\n"
+        self.assertEqual(lb.unmarked_hunks(diff, read_upstream=lambda _p: upstream), [])
+        other = "def wait(cond):\n    if slow:\n        cond = wrap(cond)\n    log()\n    return go(cond)\n"
+        self.assertEqual(len(lb.unmarked_hunks(diff, read_upstream=lambda _p: other)), 1)
+
     def test_ru_files_edited_by_lw_carry_marker(self):
         base = lb.ru_base()
         if base is None:
