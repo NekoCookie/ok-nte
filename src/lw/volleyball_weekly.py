@@ -97,6 +97,9 @@ def lw_skip_weekly_pause(task, now: float) -> None:
 class VolleyballWeeklyMixin:
     MODE_WEEKLY = "自动周赛"
     CONF_WEEKLY_THEN_EXP = "周赛结束后刷经验"
+    # 关卡状态 moves on within seconds of the reward page (12-22: 获得冠军 shown for 4s, then
+    # "已离开" and "转去刷经验"); the outcome stays in its own info row.
+    INFO_WEEKLY_RESULT = "周赛结果"
     # Mid-event results show "继续比赛"; a lone "离开" must persist before it ends the event.
     WEEKLY_LEAVE_CONFIRM_SECONDS = 1.0
     WEEKLY_LEAVE_TEXT = "离开"
@@ -173,13 +176,17 @@ class VolleyballWeeklyMixin:
     def lw_weekly_complete(self) -> bool:
         return self._lw_weekly_completed
 
+    def lw_weekly_result(self) -> str:
+        return "获得冠军" if self._lw_weekly_champion else "未夺冠"
+
     def lw_weekly_continue_exp(self) -> bool:
         """After the event is left in the open world, optionally keep farming exp."""
         if not self.config.get(self.CONF_WEEKLY_THEN_EXP, True):
             return False
+        result = self.lw_weekly_result()
         self._lw_mode_override = self.MODE_EXP
         self.lw_reset_weekly_flow()
-        self.info_set(self.INFO_LEVEL_STATUS, "周赛结束, 转去刷经验")
+        self.info_set(self.INFO_LEVEL_STATUS, f"周赛结束({result}), 转去刷经验")
         self.lw_enter_exp()
         return True
 
@@ -400,7 +407,10 @@ class VolleyballWeeklyMixin:
                 self._lw_weekly_in_match = False
                 self._lw_weekly_roles_verified = False
                 self.reset_match_state()
-                self.info_set(self.INFO_LEVEL_STATUS, "周赛: 已离开, 完成")
+                result = self.lw_weekly_result()
+                self.info_set(self.INFO_WEEKLY_RESULT, result)
+                self.log_info(f"周赛结果: {result}")
+                self.info_set(self.INFO_LEVEL_STATUS, f"周赛: 已离开, 完成({result})")
                 return True
             # Loading into the open world is bounded by the page timeout below.
         if now - self._lw_weekly_progress_at >= self.WEEKLY_TIMEOUT_SECONDS:

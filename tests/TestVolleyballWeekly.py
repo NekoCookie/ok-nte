@@ -589,6 +589,7 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.task.is_in_team.return_value = Box(0, 0, 10, 10)
         self.tick(WeeklyScreen(WeeklyPage.UNKNOWN), 2)
         self.assertTrue(self.task.lw_weekly_complete())
+        self.task.info_set.assert_any_call(self.task.INFO_WEEKLY_RESULT, "未夺冠")
 
     def test_ocr_leave_needs_no_continue_button(self):
         leave = Box(150, 1000, 70, 40, name="離開")
@@ -616,6 +617,11 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.assertTrue(self.task.lw_weekly_complete())
         self.assertEqual(self.task.operate_click.call_count, 1)
         self.assertEqual(self.task.match_count, 1)
+        # 12-22: the status row moved on within 4s; the outcome keeps its own row.
+        self.task.info_set.assert_any_call(self.task.INFO_WEEKLY_RESULT, "获得冠军")
+        self.task.info_set.assert_any_call(
+            self.task.INFO_LEVEL_STATUS, "周赛: 已离开, 完成(获得冠军)"
+        )
 
     def test_champion_page_reopened_after_the_title_is_closed_with_its_x(self):
         # User 2026-11-24: started again after this week's title, the court opened the
