@@ -180,8 +180,7 @@ class AnomalyPilgrimage(BaseStaminaTask, BaseCombatTask):
         match = self.find_pilgrimage_target(target)
         _, y = match.center()
         x, _ = self.pos.panels.f1.domain.goto
-        self.operate_click(x, y / self.height, after_sleep=0.5)
-        self.click_traval_button()
+        self.lw_click_f1_travel(x, y / self.height)  # [lw] 没打开地图重点, 点了传送地图还在再点
         self.wait_in_team(time_out=300)
         self.open_anomaly_entrance()
         self.wait_click_confirm(range=self.CHALLENGE_CONFIRM_BOX)

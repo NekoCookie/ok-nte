@@ -572,6 +572,8 @@ class BaseNTETask(
         # [lw] 点图标偶尔没弹出右侧面板: 5秒没等到传送按钮就重点图标, 共3次
         travel_btn = None
         for attempt in range(1, self.LW_MAP_TELEPORT_CLICKS + 1):
+            if attempt > 1:  # [lw] 重点前重新找图标, 不沿用上次的坐标
+                teleport = self.wait_until(find_func, time_out=time_out) or teleport  # [lw]
             self.log_info(f"点击地图传送点, 第 {attempt} 次")
             self.operate_click(teleport)
             if not self.wait_feature(Labels.close_button, threshold=0.8, time_out=1):
@@ -600,7 +602,9 @@ class BaseNTETask(
             )
             if travel_btn:
                 break
+            self.lw_save_map_travel_missing_frame(attempt)  # [lw]
         self.click_traval_button(travel_btn)
+        self.lw_reclick_travel_if_map_stays()  # [lw] 点了传送地图还在就再点
 
         return teleport
 

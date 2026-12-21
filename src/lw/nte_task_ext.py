@@ -225,13 +225,20 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
         """The F1 domain page is open (not just any page with the stamina icon)."""
         return page_shown(self, DOMAIN)
 
-    def lw_click_f1_travel(self, x: "float | Box", y: float = -1, time_out: float = 15) -> bool:
+    def lw_click_f1_travel(
+        self,
+        x: "float | Box",
+        y: float = -1,
+        time_out: float = 15,
+        raise_if_not_found: bool = True,
+    ) -> bool:
         """Click an F1 entry's "前往" (a Box, or ratios ``x, y``) until the map's travel
         button shows, then travel.
 
         A single click sometimes only highlighted "前往" without opening the map, and the
         task then waited for a travel button that never came. Re-click only while the F1
         page is still shown, so a map that opens late is never clicked into.
+        Without ``raise_if_not_found`` a map that never opens returns False instead.
         """
 
         def click_while_on_f1_page():
@@ -242,8 +249,10 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
             self.find_traval_button,
             pre_action=click_while_on_f1_page,
             time_out=time_out,
-            raise_if_not_found=True,
+            raise_if_not_found=raise_if_not_found,
         )
+        if not travel_btn:
+            return False
         clicked = self.click_traval_button(travel_btn)
         self.lw_reclick_travel_if_map_stays()
         return clicked
@@ -282,6 +291,18 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
                 shown_since = None
             self.next_frame()
         return clicks
+
+    def lw_save_map_travel_missing_frame(self, attempt: int) -> None:
+        """Keep the screen of the first map-teleport click that showed no travel button.
+
+        12-21 19:48 a pilgrimage exit clicked the same map teleport three times with no
+        travel button and only the closed map was captured afterwards.
+        """
+        if attempt != 1:
+            return
+        from src.lw.hunter_treasure import save_diag_frame
+
+        self.log_info(f"点了地图传送点没弹出传送按钮, 现场图: {save_diag_frame(self.frame, 'map_travel_btn_missing')}")
 
     def lw_click_settlement_button(self, label: str, fallback: tuple[float, float]) -> bool:
         """Click the settlement-page button captioned ``label`` until the button is gone.

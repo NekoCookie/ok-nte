@@ -72,7 +72,7 @@ class TestAnomalyPilgrimage(unittest.TestCase):
         )
         task.operate_click = Mock()
         task.find_pilgrimage_target = Mock(return_value=SimpleNamespace(center=lambda: (10, 20)))
-        task.click_traval_button = Mock()
+        task.lw_click_f1_travel = Mock()
         task.wait_in_team = Mock()
         task.open_anomaly_entrance = Mock()
         task.wait_click_confirm = Mock()
@@ -84,7 +84,7 @@ class TestAnomalyPilgrimage(unittest.TestCase):
             ("open_f1_domain", 0),
             ("read_remaining_attempts", 0),
             ("find_pilgrimage_target", 0),
-            ("click_traval_button", 0),
+            ("lw_click_f1_travel", 0),
             ("wait_in_team", 0),
             ("open_anomaly_entrance", 0),
             ("wait_click_confirm", 0),

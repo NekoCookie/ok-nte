@@ -56,6 +56,13 @@ class TestF1Travel(unittest.TestCase):
             task.lw_click_f1_travel(0.867, 0.706)
         task.click_traval_button.assert_not_called()
 
+    def test_returns_false_when_asked_not_to_raise(self):
+        # The cinema date retries its own F1 entry when travel returns False.
+        task = _F1Task([(True, None)] * 3)
+
+        self.assertFalse(task.lw_click_f1_travel(0.867, 0.706, raise_if_not_found=False))
+        task.click_traval_button.assert_not_called()
+
 
 class _MapTask(NTETaskExtMixin):
     """After "传送" was clicked: one ``(in_team, travel_button)`` screen per frame, 1s apart."""
@@ -207,6 +214,8 @@ class TestMapTeleportClick(unittest.TestCase):
         task.find_one = mock.Mock(return_value=True)
         task.wait_feature = mock.Mock(return_value=True)  # side panel's close button seen
         task.click_traval_button = mock.Mock(return_value=True)
+        task.lw_reclick_travel_if_map_stays = mock.Mock(return_value=0)
+        task.lw_save_map_travel_missing_frame = mock.Mock()
         buttons = list(travel_buttons)
 
         def wait_until(condition, time_out=0, pre_action=None, raise_if_not_found=False):
@@ -236,6 +245,25 @@ class TestMapTeleportClick(unittest.TestCase):
         with self.assertRaises(WaitFailedException):
             task._execute_map_teleport(lambda: "teleport", zoom=None)
         task.click_traval_button.assert_not_called()
+
+    def test_each_retry_clicks_the_teleport_found_again(self):
+        # 2026-12-21 19:48: three clicks on one stale position never showed the button.
+        task = self._task([None, None, "btn"])
+        found = iter(["first", "second", "third"])
+
+        task._execute_map_teleport(lambda: next(found), zoom=None)
+
+        clicked = [c.args[0] for c in task.operate_click.call_args_list if c.args]
+        self.assertEqual(clicked, ["first", "second", "third"])
+
+    def test_missing_travel_button_keeps_a_screen_and_travel_is_reclicked(self):
+        task = self._task([None, "btn"])
+
+        task._execute_map_teleport(lambda: "teleport", zoom=None)
+
+        task.lw_save_map_travel_missing_frame.assert_called_once_with(1)
+        task.click_traval_button.assert_called_once_with("btn")
+        task.lw_reclick_travel_if_map_stays.assert_called_once_with()
 
 
 class TestAnomalyHunterChestAfterFight(unittest.TestCase):

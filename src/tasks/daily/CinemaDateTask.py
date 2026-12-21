@@ -95,9 +95,8 @@ class CinemaDateTask(CinemaDateTaskExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
                 block=True,
             )
             self.sleep(0.5)
-            self.operate_click(0.862, 0.780)
-            self.sleep(0.5)
-            return self.click_traval_button(raise_if_not_found=False)
+            # [lw] 点"前往"没打开地图时重点, 点了传送地图还在再点
+            return self.lw_click_f1_travel(0.862, 0.780, raise_if_not_found=False)
 
         self.retry_on_action(action=action, reset_action=self.ensure_main, raise_if_failed=True)
         self.ensure_main(esc=False, time_out=300)

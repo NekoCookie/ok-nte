@@ -45,7 +45,7 @@ class TestAnomalyTask(unittest.TestCase):
         task.resolve_stamina_target = Mock(side_effect=read_target)
         task.get_stamina = Mock(side_effect=read_stamina)
         task.wait_until = Mock(return_value=[SimpleNamespace(y=1)])
-        task.click_traval_button = Mock()
+        task.lw_click_f1_travel = Mock()
         task.wait_in_team = Mock()
         task.enter_anomaly_from_interac = Mock()
         return task
@@ -55,7 +55,7 @@ class TestAnomalyTask(unittest.TestCase):
             "ensure_main",
             "open_f1_domain",
             "wait_until",
-            "click_traval_button",
+            "lw_click_f1_travel",
             "wait_in_team",
             "enter_anomaly_from_interac",
         ):
