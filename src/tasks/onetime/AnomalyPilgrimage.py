@@ -12,6 +12,7 @@ from ok import (
 )
 
 from src.combat.BaseCombatTask import BaseCombatTask, TeamSurvivalStatus
+from src.lw.pilgrimage_ext import retry_same_target  # [lw]
 from src.tasks.BaseStaminaTask import BaseStaminaTask
 from src.ui.icons import task_icon
 from src.utils.game_templates import WEEKLYBOSS_ITEM
@@ -120,9 +121,11 @@ class AnomalyPilgrimage(BaseStaminaTask, BaseCombatTask):
                     self.info_set(self.CONF_TARGET, target)
                     self.enter_target_from_list(target)
 
+            restarted = False  # [lw] 奖励页"再次挑战"已进入同一目标, 跳过完整进入
             while queue is None or queue:
-                if not self.retry_full_entry(enter_target_full):
+                if not restarted and not self.retry_full_entry(enter_target_full):  # [lw]
                     return False
+                restarted = False  # [lw]
                 if not queue:
                     self.log_info("巡礼剩余次数或体力不足, 停止任务")
                     return None
@@ -137,6 +140,9 @@ class AnomalyPilgrimage(BaseStaminaTask, BaseCombatTask):
                     self.info_set("完成次数", completed_count)
                     self.info_set("本周剩余次数", remaining - completed_count)
                     self.info_set("消耗体力", completed_count * self.STAMINA_COST)
+                    if queue and queue[0] == target and retry_same_target(self):  # [lw]
+                        restarted = True  # [lw]
+                        continue  # [lw]
                 if not self.exit_target():
                     return False
             if failed_targets:

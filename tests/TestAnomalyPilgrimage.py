@@ -34,6 +34,10 @@ class TestAnomalyPilgrimage(unittest.TestCase):
     def setUp(self):
         templates = self.enterContext(patch("src.tasks.onetime.AnomalyPilgrimage.WEEKLYBOSS_ITEM"))
         templates.list_names.return_value = ("A", "B", "C", "D", "E")
+        # [lw] "再次挑战" is off unless a test turns it on: RU's exit + full entry.
+        self.retry_same = self.enterContext(
+            patch("src.tasks.onetime.AnomalyPilgrimage.retry_same_target", return_value=False)
+        )
 
     def set_run_date(self, day):
         now = self.enterContext(patch("src.tasks.onetime.AnomalyPilgrimage.datetime"))
@@ -178,6 +182,34 @@ class TestAnomalyPilgrimage(unittest.TestCase):
                 self.assertTrue(task.do_run())
                 self.assertEqual(task.enter_target_from_list.call_args_list, expected)
                 self.assertEqual(task.config[task.CONF_TARGET], list(targets))
+
+    def test_same_target_next_restarts_from_the_reward_page(self):
+        # 2026-12-22 00:21: the second run of the same boss went back through F1 (75s).
+        self.retry_same.return_value = True
+        task = FakePilgrimage(("A", "A", "B"))
+
+        self.assertTrue(task.do_run())
+
+        self.assertEqual(task.enter_target_from_list.call_args_list, [call("A"), call("B")])
+        self.retry_same.assert_called_once_with(task)
+        self.assertEqual(task.exit_target.call_count, 2)
+        self.assertEqual(task.info["完成次数"], 3)
+
+    def test_failed_restart_falls_back_to_exit_and_full_entry(self):
+        task = FakePilgrimage(("A", "A"), remaining=2)
+
+        self.assertTrue(task.do_run())
+
+        self.retry_same.assert_called_once_with(task)
+        self.assertEqual(task.enter_target_from_list.call_args_list, [call("A"), call("A")])
+        self.assertEqual(task.exit_target.call_count, 2)
+
+    def test_different_next_target_never_restarts_in_place(self):
+        task = FakePilgrimage(("A", "B", "C"))
+
+        self.assertTrue(task.do_run())
+
+        self.retry_same.assert_not_called()
 
     def test_rotation_advances_on_monday_and_includes_rewards_already_claimed(self):
         for day, remaining, expected in (
