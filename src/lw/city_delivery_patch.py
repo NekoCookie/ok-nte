@@ -10,6 +10,7 @@
 
 派遣重点: 12-22 01:11 点「派遣」后按钮停在按下的粉色, 20 秒没出现「派遣中」, 插件报错停下。
 补丁每等 3 秒还没「派遣中」、「派遣」按钮还在, 就把光标移到按钮上重点, 最多 3 次。
+第一次重点前把按钮底色(是不是粉色)和之前几秒的点击现场(src/lw/click_trace.py)写进日志。
 
 失败上报: 插件中途报错停下时返回"派出单数 > 0", 派出过 1 单就被日常记成成功、不提示。
 补丁记下这一轮的失败, 有失败就返回 False, 日常显示失败和原因。
@@ -23,6 +24,7 @@ from __future__ import annotations
 import sys
 from functools import wraps
 
+import numpy as np
 from ok import Logger
 
 logger = Logger.get_logger(__name__)
@@ -121,25 +123,47 @@ def _dispatch_button(task, flow):
     )
 
 
+def button_color(frame, button) -> str:
+    """文字上方到按钮边框之间那条底色的中位数(RGB), 以及像不像按下的粉色。"""
+    try:
+        top = max(0, int(button.y - button.height * 0.35))
+        left, right = int(button.x), int(button.x + button.width)
+        strip = frame[top : max(top + 1, int(button.y)), left:right]
+        b, g, r = (int(v) for v in np.median(strip.reshape(-1, 3), axis=0))
+    except Exception:  # noqa: BLE001 - 诊断信息
+        return "未知"
+    pink = r > 180 and g < 150 and b > 100 and r - g > 60
+    return f"RGB({r},{g},{b}){' 粉色' if pink else ''}"
+
+
 def wrap_wait_dispatch_result(original, flow):
     @wraps(original)
     def wait_dispatch_result(self, time_out: float = 20):
         remaining = time_out
+        reclicks = 0
         for click in range(1, DISPATCH_RECLICKS + 1):
             outcome = original(self, time_out=min(DISPATCH_RECLICK_AFTER, remaining))
             remaining -= DISPATCH_RECLICK_AFTER
             if outcome != flow.DISPATCH_TIMEOUT or remaining <= 0:
+                if reclicks and outcome == getattr(flow, "DISPATCH_OK", None):
+                    self.log_info(f"[lw] 重点「派遣」{reclicks} 次后出现「派遣中」")
                 return outcome
             button = _dispatch_button(self, flow)
             if button is None:
                 break
             if click == 1:
+                from src.lw.click_trace import describe_recent
                 from src.lw.hunter_treasure import save_diag_frame
 
                 shot = save_diag_frame(self.frame, "cd_dispatch_stuck")
-                self.log_info(f"[lw] 点「派遣」{DISPATCH_RECLICK_AFTER:g} 秒没出现「派遣中」, 现场图: {shot}")
+                self.log_info(
+                    f"[lw] 点「派遣」{DISPATCH_RECLICK_AFTER:g} 秒没出现「派遣中」, "
+                    f"按钮底色 {button_color(self.frame, button)}, 现场图: {shot}; "
+                    f"之前的点击: {describe_recent(DISPATCH_RECLICK_AFTER + 3)}"
+                )
             self.log_info(f"[lw] 「派遣」按钮还在, 光标移到按钮上重点 (第 {click} 次)")
             self.operate_click(button, after_sleep=0.6)
+            reclicks += 1
         return original(self, time_out=max(remaining, DISPATCH_RECLICK_AFTER))
 
     setattr(wait_dispatch_result, _PATCH_MARK, True)

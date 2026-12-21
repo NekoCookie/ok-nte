@@ -261,7 +261,6 @@ config = {
         # 测试相关
         ["src.tasks.debug.CombatDetectionTestTask", "CombatDetectionTestTask"],
         ["src.tasks.debug.DebugCharTask", "DebugCharTask"],
-        ["src.lw.travel_press_test_task", "TravelPressTestTask"],  # [lw] 传送卡住测试
         # ["ok", "DiagnosisTask"],
         # 日常相关
         ["src.tasks.daily.DailyClaimTask", "DailyClaimTask"],

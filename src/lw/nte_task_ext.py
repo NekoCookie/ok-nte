@@ -16,6 +16,8 @@
 #   否则存现场图按没领到处理 (接线: AnomalyTask.do_combat_and_claim 一行)
 # - lw_leave_dialog: 回主界面时 ESC 关不掉 NPC 对话, 有选项点最下面的"离开", 收尾台词按空格,
 #   防一个任务卡在对话里拖垮后面整串日常 (接线: BaseNTETask.is_main 一行)
+# - lw_traced_click: 每次点击记下现场(src/lw/click_trace.py), 按钮卡在粉色时写进日志
+#   (接线: BaseNTETask.click 一行)
 import re
 from typing import TYPE_CHECKING
 
@@ -49,6 +51,10 @@ PHONE_MENU_ICON_DY = 0.062
 TRAVEL_RECLICK_AFTER_SECONDS = 3
 TRAVEL_RECLICK_TIMES = 3
 TRAVEL_CONFIRM_SECONDS = 30
+# 点下去那一瞬按钮本来会闪一下粉色(浅粉黑字, 不到 0.3 秒); 粉色连续这么久才算卡住。
+# 两次认到粉色隔得比 PINK_GAP_SECONDS 久, 算新的一段。
+TRAVEL_STUCK_SECONDS = 1.0
+PINK_GAP_SECONDS = 0.6
 
 SETTLEMENT_BUTTON_ROI = (0.25, 0.80, 0.80, 0.92)
 SETTLEMENT_BUTTON_TRIES = 5
@@ -71,6 +77,26 @@ confirm_pink_color = {
 
 
 class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
+    def lw_traced_click(self, click, x=-1, y=-1, **kwargs):
+        """记下绝对坐标点击的现场; Box、比例坐标最后也换成绝对坐标再走到这里。"""
+        if isinstance(x, (Box, list)) or 0 < x < 1 or 0 < y < 1:
+            return click(x, y, **kwargs)
+        from src.lw import click_trace
+
+        before = click_trace.snapshot(getattr(getattr(self, "hwnd", None), "hwnd", None))
+        result = click(x, y, **kwargs)
+        if result is not False:
+            interaction = getattr(getattr(self, "executor", None), "interaction", None)
+            click_trace.record(
+                before,
+                name=kwargs.get("name"),
+                x=x,
+                y=y,
+                move=bool(kwargs.get("move", True)),
+                operating=getattr(interaction, "_operating", None),
+            )
+        return result
+
     def lw_find_dialog_leave_option(self):
         """NPC 选项对话里的"离开", 没有选项对话时返回 None。
         先认文字"离开", 不依赖选项排列和哪一项正被高亮; 12-14 喷泉现场图上三项文字都能认到。
@@ -293,20 +319,35 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
         return clicks
 
     def lw_find_pressed_travel_button(self, box):
-        """The travel button stuck in its pressed (pink) state, so it counts as still shown.
+        """The travel button in its pressed (pink) state, so it counts as still shown.
 
         RU's grey template misses it and then takes the travel as done; see
-        ``src/lw/travel_button.py``. The first sighting in a while keeps a screen.
+        ``src/lw/travel_button.py``. A pink lasting TRAVEL_STUCK_SECONDS is logged as
+        stuck with the clicks just before it, and logged again when it goes away.
         """
         from src.lw.travel_button import find_pressed_travel_button
 
         btn = find_pressed_travel_button(self.frame, box)
-        gate = getattr(self, "_log_gate", None)
-        if btn is not None and (gate is None or gate.allow("lw_travel_btn_pressed", 30)):
+        now = clock.now()
+        pink = getattr(self, "_lw_travel_pink", None)
+        if btn is None:
+            if pink and pink["stuck"]:
+                self.log_info(f"[lw] 传送按钮粉色 {now - pink['since']:.1f} 秒后不再是粉色")
+            self._lw_travel_pink = None
+            return None
+        if pink is None or now - pink["last"] > PINK_GAP_SECONDS:
+            pink = self._lw_travel_pink = {"since": now, "last": now, "stuck": False}
+        pink["last"] = now
+        if not pink["stuck"] and now - pink["since"] >= TRAVEL_STUCK_SECONDS:
+            pink["stuck"] = True
+            from src.lw.click_trace import describe_recent
             from src.lw.hunter_treasure import save_diag_frame
 
-            shot = save_diag_frame(self.frame, "travel_btn_pressed")
-            self.log_info(f"传送按钮停在按下状态(粉色), 当作按钮还在并重点, 现场图: {shot}")
+            shot = save_diag_frame(self.frame, "travel_btn_stuck")
+            self.log_info(
+                f"[lw] 传送按钮卡在按下状态(粉色) {now - pink['since']:.1f} 秒, 当作按钮还在并重点, "
+                f"现场图: {shot}; 之前的点击: {describe_recent()}"
+            )
         return btn
 
     def lw_save_map_travel_missing_frame(self, attempt: int) -> None:

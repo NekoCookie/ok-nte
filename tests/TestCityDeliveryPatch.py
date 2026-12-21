@@ -255,3 +255,16 @@ class CityDeliveryDispatchPatchTest(unittest.TestCase):
         self.assertFalse(self.Task(delivered=1, fail_with="点「派遣」后没出现「派遣中」").run_city_delivery())
         self.assertTrue(self.Task(delivered=4).run_city_delivery())
         self.assertFalse(self.Task(delivered=0).run_city_delivery())
+
+
+class DispatchButtonColorTest(unittest.TestCase):
+    def test_pink_and_grey_backgrounds(self):
+        import numpy as np
+
+        frame = np.zeros((1440, 2560, 3), np.uint8)
+        button = _Box("派遣", 2100, 1250, 70, 40)
+        frame[1200:1300, 2050:2250] = (150, 85, 245)  # BGR: 按下的粉色
+        self.assertIn("粉色", cdp.button_color(frame, button))
+        frame[1200:1300, 2050:2250] = (200, 200, 200)
+        self.assertNotIn("粉色", cdp.button_color(frame, button))
+        self.assertEqual(cdp.button_color(None, button), "未知")

@@ -237,7 +237,8 @@ class BaseNTETask(
             move = self.DEFAULT_MOVE
         if move_back is None:
             move_back = move
-        return super().click(
+        return self.lw_traced_click(  # [lw] 记下点击现场, 按钮卡在粉色时写进日志
+            super().click,
             x, y, move_back=move_back, name=name, interval=interval, move=move,
             down_time=down_time, after_sleep=after_sleep, key=key,
             hcenter=hcenter, vcenter=vcenter
