@@ -123,6 +123,22 @@ class TestDailyRoutineConfig(unittest.TestCase):
                     task.queue_batch_status(), [item["id"] for item in saved if item["enabled"]]
                 )
 
+    def test_city_delivery_limit_survives_restart_before_plugin_registration(self):  # [lw]
+        entries = tuple(entry for entry in DAILY_ROUTINE_ENTRIES if entry.task_id != "city_delivery")
+        plugin = DailyRoutineEntry("city_delivery", object, enabled_by_default=False)
+        candidate = SimpleNamespace(default_config={"同时派遣数量": 3}, config_description={}, config_type={})
+        registry = "src.tasks.daily.DailyRoutineTask.DAILY_ROUTINE_ENTRIES"
+        with tempfile.TemporaryDirectory() as folder, patch.object(Config, "config_folder", folder):
+            with patch(registry, (*entries, plugin)):
+                task = self._routine_task([])
+                task.on_create()
+                task.daily_task_config("city_delivery", candidate)["同时派遣数量"] = 4
+            with patch(registry, entries):
+                restarted = self._routine_task([])
+                restarted.on_create()
+            with patch(registry, (*entries, plugin)):
+                self.assertEqual(restarted.daily_task_config("city_delivery", candidate)["同时派遣数量"], 4)
+
     def test_daily_task_config_is_saved_separately_without_changing_normal_config(self):
         routine_task = self._routine_task([])
         normal_config = {"领取邮件": True}

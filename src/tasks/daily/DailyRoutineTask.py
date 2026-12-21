@@ -262,7 +262,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
 
     @staticmethod
     def default_task_configs():
-        return {entry.task_id: {} for entry in DAILY_ROUTINE_ENTRIES}
+        return {entry.task_id: {} for entry in DAILY_ROUTINE_ENTRIES} | {"city_delivery": {}}  # [lw] 插件稍后注册, 预留键避免 Config 清除派遣设置
 
     @staticmethod
     def entries_by_id():
