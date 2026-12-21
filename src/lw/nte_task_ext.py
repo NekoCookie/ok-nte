@@ -292,6 +292,23 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
             self.next_frame()
         return clicks
 
+    def lw_find_pressed_travel_button(self, box):
+        """The travel button stuck in its pressed (pink) state, so it counts as still shown.
+
+        RU's grey template misses it and then takes the travel as done; see
+        ``src/lw/travel_button.py``. The first sighting in a while keeps a screen.
+        """
+        from src.lw.travel_button import find_pressed_travel_button
+
+        btn = find_pressed_travel_button(self.frame, box)
+        gate = getattr(self, "_log_gate", None)
+        if btn is not None and (gate is None or gate.allow("lw_travel_btn_pressed", 30)):
+            from src.lw.hunter_treasure import save_diag_frame
+
+            shot = save_diag_frame(self.frame, "travel_btn_pressed")
+            self.log_info(f"传送按钮停在按下状态(粉色), 当作按钮还在并重点, 现场图: {shot}")
+        return btn
+
     def lw_save_map_travel_missing_frame(self, attempt: int) -> None:
         """Keep the screen of the first map-teleport click that showed no travel button.
 

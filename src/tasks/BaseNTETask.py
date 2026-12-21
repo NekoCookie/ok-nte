@@ -526,7 +526,8 @@ class BaseNTETask(
         w = box.width - (box.x - self.width_of_screen(0.99))
         y = -box.width * 0.2
         box = box.copy(y_offset=y, width_offset=w, height_offset=-y)
-        return self.find_one(Labels.teleport, box=box)
+        # [lw] 按下后卡在粉色的按钮也算按钮还在, 交给重点
+        return self.find_one(Labels.teleport, box=box) or self.lw_find_pressed_travel_button(box)
 
     def open_map(self, zoom="mid"):
         self.wait_until(
