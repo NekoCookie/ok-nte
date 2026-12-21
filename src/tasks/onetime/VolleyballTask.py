@@ -628,13 +628,13 @@ class VolleyballTask(
             case self.MODE_EXP:
                 if not (restart_box := self.get_match_end_button(next_level=False)):
                     return False
-                won = self.get_match_outcome()
+                won = self.lw_read_match_outcome()  # [lw] 标题比按钮晚出来时多读几次
                 self.handle_match_result(restart_box, won=won, next_level=False)
                 return True
             case self.MODE_AUTO:
                 if not (restart_box := self.get_match_end_button(next_level=False)):
                     return False
-                won = self.get_match_outcome()
+                won = self.lw_read_match_outcome()  # [lw] 标题比按钮晚出来时多读几次
                 if won is not False:
                     self.sleep(1)
                     if self.has_three_stars():

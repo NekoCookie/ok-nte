@@ -73,6 +73,27 @@ class VolleyballExpMixin:
         "start": "刷经验: 开始比赛",
     }
 
+    # The WIN/LOSE title can come up after the restart button (12-17: 4 of 72 matches counted
+    # in 已打比赛 but neither won nor lost); read it a few more times before restarting.
+    RESULT_TITLE_TRIES = 5
+    RESULT_TITLE_RETRY_SECONDS = 0.4
+
+    def lw_read_match_outcome(self):
+        """True/False from the result title; None, with a kept screen, if it never reads."""
+        for attempt in range(self.RESULT_TITLE_TRIES):
+            if attempt:
+                self.sleep(self.RESULT_TITLE_RETRY_SECONDS)
+                self.next_frame()
+            if self.is_match_lost():
+                return False
+            if self.is_match_won():
+                return True
+        from src.lw.hunter_treasure import save_diag_frame
+
+        shot = save_diag_frame(self.frame, "volleyball_result_unknown")
+        self.log_info(f"[lw] 结算标题读了 {self.RESULT_TITLE_TRIES} 次都没认出, 现场图: {shot}")
+        return self.get_match_outcome()
+
     def lw_exp_ocr(self, roi) -> list[Box]:
         return self.ocr(box=self.box_of_screen(*roi), threshold=0.75)
 

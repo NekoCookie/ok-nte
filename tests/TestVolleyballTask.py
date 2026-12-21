@@ -45,10 +45,16 @@ class TestVolleyballTask(unittest.TestCase):
                 self.info_set = Mock()
                 self.handle_match_result = Mock()
                 self.log_warning = Mock()
+                self.log_info = Mock()
                 self.sleep = Mock()
+                self.next_frame = Mock()
+                self.frame = None
 
             has_three_stars = VolleyballTask.has_three_stars
             get_match_outcome = VolleyballTask.get_match_outcome
+            lw_read_match_outcome = VolleyballTask.lw_read_match_outcome
+            RESULT_TITLE_TRIES = VolleyballTask.RESULT_TITLE_TRIES
+            RESULT_TITLE_RETRY_SECONDS = VolleyballTask.RESULT_TITLE_RETRY_SECONDS
 
         task = MatchEndTask()
         return task
@@ -110,7 +116,11 @@ class TestVolleyballTask(unittest.TestCase):
     def test_experience_mode_restarts_when_result_title_is_unreadable(self):
         task = self.make_task(won=False)
 
-        self.assertTrue(VolleyballTask.handle_match_end(task))
+        with patch("src.lw.hunter_treasure.save_diag_frame", return_value="x.png") as save:
+            self.assertTrue(VolleyballTask.handle_match_end(task))
+
+        save.assert_called_once_with(None, "volleyball_result_unknown")
+        self.assertEqual(task.is_match_won.call_count, VolleyballTask.RESULT_TITLE_TRIES + 1)
 
         task.handle_match_result.assert_called_once_with(
             "restart_button",
@@ -118,6 +128,18 @@ class TestVolleyballTask(unittest.TestCase):
             next_level=False,
         )
         task.get_match_end_button.assert_called_once_with(next_level=False)
+
+    def test_title_shown_after_the_restart_button_is_still_counted(self):
+        # 2026-12-17: the restart button came up first; the match was counted without a result.
+        task = self.make_task(won=False)
+        task.is_match_won.side_effect = [False, False, True]
+
+        self.assertTrue(VolleyballTask.handle_match_end(task))
+
+        task.handle_match_result.assert_called_once_with(
+            "restart_button", won=True, next_level=False
+        )
+        self.assertEqual(task.next_frame.call_count, 2)
 
     def test_result_text_without_match_end_actions_is_not_a_match_end(self):
         task = self.make_task(restart_button=None)
