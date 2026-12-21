@@ -3,6 +3,8 @@
 用 ok 现成的 click_nearest_map_teleport(打开地图 -> 点离中心最近的传送点 -> 重叠时选列表 ->
 点「传送」), 和异象巡礼等任务走同一套点击。每次点「传送」都记下光标位置、游戏是否在前台,
 每次认出粉色按钮都存现场图到 logs/anomaly_hunter_diag/(文件名带 travel_test_pressed)。
+点下去那一瞬按钮本来就会闪一下粉色(浅粉黑字, 不到 0.3 秒); 同一次里粉色持续 STUCK_SECONDS
+以上才算卡住。
 站在传送点上运行, 每次都传回原地。
 """
 
@@ -21,6 +23,7 @@ from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 CONF_TIMES = "传送次数"
 TRAVEL_BOX_NAMES = (Labels.teleport, "travel_button_pressed")
 PRESSED_SHOTS_PER_ROUND = 3
+STUCK_SECONDS = 1.0
 
 
 class TravelPressTestTask(NTEOneTimeTask, BaseCombatTask):
@@ -33,18 +36,25 @@ class TravelPressTestTask(NTEOneTimeTask, BaseCombatTask):
         self._rounds: dict[int, dict] = {}
 
     def _stat(self) -> dict:
-        return self._rounds.setdefault(self._round, {"clicks": 0, "pressed": 0, "ok": False})
+        return self._rounds.setdefault(
+            self._round, {"clicks": 0, "pressed": 0, "stuck": False, "ok": False}
+        )
 
     def operate_click(self, x=-1, y=-1, *args, **kwargs):
-        if getattr(x, "name", None) in TRAVEL_BOX_NAMES:
+        if getattr(x, "name", None) not in TRAVEL_BOX_NAMES:
+            return super().operate_click(x, y, *args, **kwargs)
+        cursor = win32api.GetCursorPos()
+        hwnd = self.hwnd.hwnd if self.hwnd else 0
+        foreground = win32gui.GetForegroundWindow() == hwnd
+        result = super().operate_click(x, y, *args, **kwargs)
+        if result is not False:  # False: 被点击间隔挡掉, 没有真的点
             stat = self._stat()
             stat["clicks"] += 1
-            hwnd = self.hwnd.hwnd if self.hwnd else 0
             self.log_info(
                 f"[传送测试] 第 {self._round} 次 点{x.name} #{stat['clicks']} 坐标({x.x},{x.y}) "
-                f"光标{win32api.GetCursorPos()} 游戏前台={win32gui.GetForegroundWindow() == hwnd}"
+                f"点前光标{cursor} 游戏前台={foreground}"
             )
-        return super().operate_click(x, y, *args, **kwargs)
+        return result
 
     def lw_find_pressed_travel_button(self, box):
         from src.lw.travel_button import find_pressed_travel_button
@@ -53,6 +63,10 @@ class TravelPressTestTask(NTEOneTimeTask, BaseCombatTask):
         if btn is not None:
             stat = self._stat()
             stat["pressed"] += 1
+            first = stat.setdefault("_first_pink", time.monotonic())
+            if not stat["stuck"] and time.monotonic() - first >= STUCK_SECONDS:
+                stat["stuck"] = True
+                self.log_info(f"[传送测试] 第 {self._round} 次 粉色持续 {STUCK_SECONDS:g} 秒以上, 算卡住")
             if stat["pressed"] <= PRESSED_SHOTS_PER_ROUND:
                 from src.lw.hunter_treasure import save_diag_frame
 
@@ -80,12 +94,16 @@ class TravelPressTestTask(NTEOneTimeTask, BaseCombatTask):
                     self.log_info(f"[传送测试] 第 {self._round} 次 失败: {e}")
                     self.ensure_main()
                 stat["seconds"] = round(time.monotonic() - started, 1)
+                stat.pop("_first_pink", None)
                 self.log_info(f"[传送测试] 第 {self._round} 次 结果: {stat}")
                 self.info_set(f"第 {self._round} 次", str(stat))
         except TaskDisabledException:
             pass
         pressed = sum(1 for s in self._rounds.values() if s["pressed"])
+        stuck = sum(1 for s in self._rounds.values() if s["stuck"])
         self.log_info(
-            f"[传送测试] 结束: {len(self._rounds)} 次, 出现粉色 {pressed} 次, 明细 {self._rounds}"
+            f"[传送测试] 结束: {len(self._rounds)} 次, 闪过粉色 {pressed} 次, 卡住 {stuck} 次, "
+            f"明细 {self._rounds}"
         )
-        self.info_set("出现粉色的次数", pressed)
+        self.info_set("闪过粉色的次数", pressed)
+        self.info_set("卡住的次数", stuck)
