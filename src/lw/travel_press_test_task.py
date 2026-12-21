@@ -66,7 +66,7 @@ class TravelPressTestTask(NTEOneTimeTask, BaseCombatTask):
             first = stat.setdefault("_first_pink", time.monotonic())
             if not stat["stuck"] and time.monotonic() - first >= STUCK_SECONDS:
                 stat["stuck"] = True
-                self.log_info(f"[传送测试] 第 {self._round} 次 粉色持续 {STUCK_SECONDS:g} 秒以上, 算卡住")
+                self.log_info(f"[传送测试] 第 {self._round} 次 粉色持续 {STUCK_SECONDS:g} 秒以上")
             if stat["pressed"] <= PRESSED_SHOTS_PER_ROUND:
                 from src.lw.hunter_treasure import save_diag_frame
 
