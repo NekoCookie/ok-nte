@@ -8,6 +8,12 @@
 
 信息页: 保留特殊订单和需亲自派送的跳过原因, 后续派遣不会覆盖。
 
+派遣重点: 12-22 01:11 点「派遣」后按钮停在按下的粉色, 20 秒没出现「派遣中」, 插件报错停下。
+补丁每等 3 秒还没「派遣中」、「派遣」按钮还在, 就把光标移到按钮上重点, 最多 3 次。
+
+失败上报: 插件中途报错停下时返回"派出单数 > 0", 派出过 1 单就被日常记成成功、不提示。
+补丁记下这一轮的失败, 有失败就返回 False, 日常显示失败和原因。
+
 接线: src/patches/startup_patches.py 一行; 包住 ok TaskManager._prepare_import_entry,
 插件首次加载和更新后重新加载都会经过它。
 """
@@ -26,6 +32,9 @@ PLUGIN_MIXIN_NAME = "CityDeliveryMixin"
 LIST_STABLE_SECONDS = 2.0
 PROBE_INTERVAL = 0.2
 _PATCH_MARK = "_lw_city_delivery_patch"
+# 点完「派遣」后每等这么久还没「派遣中」, 且按钮还在, 就重点一次。
+DISPATCH_RECLICK_AFTER = 3.0
+DISPATCH_RECLICKS = 3
 
 
 def _flow_module(mixin):
@@ -105,6 +114,60 @@ def wrap_skip_row(original):
     return skip_row
 
 
+def _dispatch_button(task, flow):
+    box = task.box_of_screen(*flow.POS.main_button_area)
+    return next(
+        (b for b in (task.ocr(box=box) or []) if (b.name or "").strip() == flow.TXT_DISPATCH), None
+    )
+
+
+def wrap_wait_dispatch_result(original, flow):
+    @wraps(original)
+    def wait_dispatch_result(self, time_out: float = 20):
+        remaining = time_out
+        for click in range(1, DISPATCH_RECLICKS + 1):
+            outcome = original(self, time_out=min(DISPATCH_RECLICK_AFTER, remaining))
+            remaining -= DISPATCH_RECLICK_AFTER
+            if outcome != flow.DISPATCH_TIMEOUT or remaining <= 0:
+                return outcome
+            button = _dispatch_button(self, flow)
+            if button is None:
+                break
+            if click == 1:
+                from src.lw.hunter_treasure import save_diag_frame
+
+                shot = save_diag_frame(self.frame, "cd_dispatch_stuck")
+                self.log_info(f"[lw] 点「派遣」{DISPATCH_RECLICK_AFTER:g} 秒没出现「派遣中」, 现场图: {shot}")
+            self.log_info(f"[lw] 「派遣」按钮还在, 光标移到按钮上重点 (第 {click} 次)")
+            self.operate_click(button, after_sleep=0.6)
+        return original(self, time_out=max(remaining, DISPATCH_RECLICK_AFTER))
+
+    setattr(wait_dispatch_result, _PATCH_MARK, True)
+    return wait_dispatch_result
+
+
+def wrap_fail(original):
+    @wraps(original)
+    def fail(self, tag, message):
+        self._lw_cd_failure = message
+        return original(self, tag, message)
+
+    return fail
+
+
+def wrap_run(original):
+    @wraps(original)
+    def run_city_delivery(self, *args, **kwargs):
+        self._lw_cd_failure = None
+        result = original(self, *args, **kwargs)
+        if result and self._lw_cd_failure:
+            self.log_info(f"[lw] 派出 {self._cd_delivered} 单后中途失败, 记为失败: {self._lw_cd_failure}")
+            return False
+        return result
+
+    return run_city_delivery
+
+
 def patch_plugin_task(task) -> bool:
     """给运通全城任务所在的插件类打补丁; 不是这个插件或已打过返回 False。"""
     mixin = next((cls for cls in type(task).__mro__ if cls.__name__ == PLUGIN_MIXIN_NAME), None)
@@ -118,6 +181,15 @@ def patch_plugin_task(task) -> bool:
     mixin.settle_deliveries = wrap_settle_deliveries(original, flow)
     if callable(skip_row := getattr(mixin, "_cd_skip_row", None)):
         mixin._cd_skip_row = wrap_skip_row(skip_row)
+    if callable(wait := getattr(mixin, "_cd_wait_dispatch_result", None)) and all(
+        hasattr(flow, name) for name in ("TXT_DISPATCH", "DISPATCH_TIMEOUT")
+    ):
+        mixin._cd_wait_dispatch_result = wrap_wait_dispatch_result(wait, flow)
+    if callable(fail := getattr(mixin, "_cd_fail", None)) and callable(
+        run := getattr(mixin, "run_city_delivery", None)
+    ):
+        mixin._cd_fail = wrap_fail(fail)
+        mixin.run_city_delivery = wrap_run(run)
     logger.info("[lw] 已给运通全城插件打结算提速补丁")
     return True
 

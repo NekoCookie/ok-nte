@@ -152,3 +152,106 @@ class CityDeliveryPatchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DISPATCH_MODULE = "_lw_test_city_delivery_dispatch_flow"
+
+
+def _make_dispatch_module():
+    module = types.ModuleType(DISPATCH_MODULE)
+    module.TXT_SETTLE_ALL = "全部结算"
+    module.TXT_ORDER_TITLE = "今日派送"
+    module.TXT_MANAGE = "派遣管理"
+    module.TXT_DISPATCH = "派遣"
+    module.DISPATCH_OK = "ok"
+    module.DISPATCH_TIMEOUT = "timeout"
+    module.POS = types.SimpleNamespace(
+        manage_area=(0.02, 0.86, 0.30, 0.99), main_button_area=(0.62, 0.84, 0.94, 0.96)
+    )
+
+    class CityDeliveryMixin:
+        def settle_deliveries(self):
+            return True
+
+        def _cd_wait_dispatch_result(self, time_out=20):
+            # 与插件同形: 只看「派遣中」; 每次调用消耗一屏, 用完停在最后一屏。
+            self.waits.append(time_out)
+            screen = self.screens.pop(0) if len(self.screens) > 1 else self.screens[0]
+            return "ok" if "派遣中" in screen else "timeout"
+
+        def _cd_fail(self, tag, message):
+            self.failures.append(message)
+            return False
+
+        def run_city_delivery(self, daily_limit=4):
+            # 与插件同形: 派出一单后中途失败, 返回"派出单数 > 0"。
+            self._cd_delivered = self.delivered
+            if self.fail_with:
+                self._cd_fail("tag", self.fail_with)
+            return self._cd_delivered > 0
+
+    CityDeliveryMixin.__module__ = DISPATCH_MODULE
+    module.CityDeliveryMixin = CityDeliveryMixin
+    return module
+
+
+class CityDeliveryDispatchPatchTest(unittest.TestCase):
+    def setUp(self):
+        self.flow = _make_dispatch_module()
+        sys.modules[DISPATCH_MODULE] = self.flow
+        self.addCleanup(sys.modules.pop, DISPATCH_MODULE, None)
+
+        class Task(self.flow.CityDeliveryMixin):
+            width, height = 2560, 1440
+            frame = None
+
+            def __init__(self, screens=(), delivered=0, fail_with=None):
+                self.screens = [list(s) for s in screens] or [[]]
+                self.waits, self.failures, self.logs, self.clicks = [], [], [], []
+                self.delivered, self.fail_with = delivered, fail_with
+
+            def box_of_screen(self, *coords):
+                return coords
+
+            def ocr(self, box=None):
+                return [_Box(text, 2100, 1250) for text in self.screens[0]]
+
+            def operate_click(self, box, after_sleep=0):
+                self.clicks.append(box.name)
+
+            def log_info(self, message):
+                self.logs.append(message)
+
+        self.Task = Task
+        self.assertTrue(cdp.patch_plugin_task(Task()))
+
+    def test_stuck_dispatch_button_is_clicked_again_until_in_transit(self):
+        # 2026-12-22 01:11: 点「派遣」后按钮停在粉色, 20 秒没出现「派遣中」。
+        task = self.Task([["派遣"], ["派遣"], ["派遣"], ["派遣中"]])
+
+        with patch("src.lw.hunter_treasure.save_diag_frame", return_value="x.png") as save:
+            self.assertEqual(task._cd_wait_dispatch_result(time_out=20), "ok")
+
+        self.assertEqual(task.clicks, ["派遣", "派遣"])
+        save.assert_called_once()
+
+    def test_in_transit_or_missing_button_is_never_clicked(self):
+        for screens in ([["派遣中"]], [["派遣司机"]]):
+            with self.subTest(screens=screens):
+                task = self.Task(screens)
+                task._cd_wait_dispatch_result(time_out=20)
+                self.assertEqual(task.clicks, [])
+
+    def test_reclicks_are_bounded(self):
+        task = self.Task([["派遣"]])
+
+        with patch("src.lw.hunter_treasure.save_diag_frame", return_value=None):
+            self.assertEqual(task._cd_wait_dispatch_result(time_out=20), "timeout")
+
+        self.assertEqual(len(task.clicks), cdp.DISPATCH_RECLICKS)
+
+    def test_failure_after_some_dispatches_is_reported_as_failure(self):
+        # 2026-12-22 01:11: 派出 1 单后第 2 单失败, 日常却记成功、没有提示。
+        self.assertFalse(self.Task(delivered=1, fail_with="点「派遣」后没出现「派遣中」").run_city_delivery())
+        self.assertTrue(self.Task(delivered=4).run_city_delivery())
+        self.assertFalse(self.Task(delivered=0).run_city_delivery())
