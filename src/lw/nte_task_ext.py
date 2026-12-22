@@ -18,6 +18,7 @@
 #   防一个任务卡在对话里拖垮后面整串日常 (接线: BaseNTETask.is_main 一行)
 # - lw_traced_click: 每次点击记下现场(src/lw/click_trace.py), 按钮卡在粉色时写进日志
 #   (接线: BaseNTETask.click 一行)
+# - click_box: 挪光标的点击点完归位(框架默认不归位)
 import re
 from typing import TYPE_CHECKING
 
@@ -96,6 +97,16 @@ class NTETaskExtMixin(DailySkipMixin, _TaskProxy):
                 operating=getattr(interaction, "_operating", None),
             )
         return result
+
+    def click_box(self, box=None, relative_x=0.5, relative_y=0.5, raise_if_not_found=False,
+                  move_back=None, move=True, down_time=0.01, after_sleep=1):
+        """挪了光标就归位。框架默认挪过去不归位, wait_click_ocr / wait_click_feature 都走这里:
+        12-22 22:13 实测运通全城的 5 次文字点击后光标都没回来, 之后的归位也只回到错的位置。"""
+        return super().click_box(
+            box, relative_x, relative_y, raise_if_not_found=raise_if_not_found,
+            move_back=move if move_back is None else move_back, move=move,
+            down_time=down_time, after_sleep=after_sleep,
+        )
 
     def lw_find_dialog_leave_option(self):
         """NPC 选项对话里的"离开", 没有选项对话时返回 None。
