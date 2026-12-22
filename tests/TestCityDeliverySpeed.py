@@ -228,6 +228,24 @@ class CityDeliverySpeedTest(unittest.TestCase):
         self.assertEqual(task.entered, 2)
         self.assertEqual(task.done, {"订单乙"})
 
+    def test_all_order_names_get_their_own_stars(self):
+        # 2026-12-22 22:11 的列表: 「农产品运输」没被认出, 它的 4 星算给了 1 星的「自行车运送」。
+        core = importlib.import_module("city_delivery.core")
+        self.assertTrue(cdp.patch_plugin_task(self.Task()))
+        listed = (("自行车运送", 422, 1), ("农产品运输", 579, 4), ("生鲜运送", 732, 2),
+                  ("食品饮料快送", 887, 2), ("没见过的名字", 1041, 3), ("高价值物品派送", 1196, 5))
+        frame = np.zeros((1440, 2560, 3), np.uint8)
+        rects = []
+        for name, cy, stars in listed:
+            rects.append(core.Rect(name, 188, cy - 20, 190, 40))
+            for i in range(stars):
+                frame[cy + 48:cy + 74, 186 + 37 * i:208 + 37 * i] = (30, 170, 250)
+
+        rows = {row.name: row.stars for row in self.flow.read_rows(rects, frame)}
+
+        self.assertEqual(rows, {name: stars for name, _, stars in listed if name != "没见过的名字"})
+        self.assertEqual(self.flow.pick_row(self.flow.read_rows(rects[:4], frame)).name, "农产品运输")
+
     def test_same_name_order_waits_full_time(self):
         self.assertTrue(cdp.patch_plugin_task(self.Task()))
         spent = {}

@@ -21,6 +21,10 @@
 加号重点: 12-22 22:11 和 22:14 点加号后没出现司机列表, 插件只点一次, 等满 10 秒报错, 原因未知。
 补丁每等 3 秒还没出现、且还停在订单详情, 就重点加号, 最多 2 次, 并存一张重点后的现场图。
 
+认订单: 插件只认「运送/服务/派送」结尾的订单名, 「农产品运输」「食品饮料快送」永远不派;
+漏掉的行还让它把行距算成两倍, 12-22 22:11 把下一行的 4 星算给了 1 星的「自行车运送」。
+补丁补上这两种结尾, 并在算出的行距明显不对时用插件自带的固定行距。
+
 提速: 固定等待和退回列表见 src/lw/city_delivery_speed.py; 下面几个等待秒数已把省掉的固定等待算进去。
 
 失败上报: 插件中途报错停下时返回"派出单数 > 0", 派出过 1 单就被日常记成成功、不提示。
@@ -63,6 +67,11 @@ TXT_FULL = "已达上限"
 PLUS_RECLICK_AFTER = 3.0
 PLUS_FIRST_WAIT = 4.5
 PLUS_RECLICKS = 2
+
+
+# 插件漏掉的订单名结尾。
+EXTRA_ORDER_SUFFIXES = ("运输", "快送")
+ROW_PITCH_TOLERANCE = 0.1
 
 
 class DispatchFull(Exception):
@@ -203,6 +212,27 @@ def wrap_skip_row(original):
         return result
 
     return skip_row
+
+
+def patch_order_rows(core) -> bool:
+    """补订单名结尾, 并防止漏认的行把行距撑大; core 是插件的 city_delivery.core。"""
+    names = ("ORDER_SUFFIXES", "ROW_PITCH", "row_pitch")
+    if core is None or not all(hasattr(core, name) for name in names):
+        return False
+    core.ORDER_SUFFIXES = tuple(dict.fromkeys((*core.ORDER_SUFFIXES, *EXTRA_ORDER_SUFFIXES)))
+    if getattr(core.row_pitch, _PATCH_MARK, False):
+        return True
+    original = core.row_pitch
+
+    @wraps(original)
+    def row_pitch(centers, frame_height):
+        expected = core.ROW_PITCH * frame_height
+        pitch = original(centers, frame_height)
+        return pitch if abs(pitch - expected) <= expected * ROW_PITCH_TOLERANCE else expected
+
+    setattr(row_pitch, _PATCH_MARK, True)
+    core.row_pitch = row_pitch
+    return True
 
 
 def _raise_if_full(task, boxes, flow):
@@ -392,6 +422,8 @@ def patch_plugin_task(task) -> bool:
         for name in ("TXT_NEED_SELF", "TXT_DRIVER_LIST", "TXT_ESTIMATE", "TXT_TAB_DRIVER", "DISPATCH_STOP")
     ):
         mixin.dispatch_one = wrap_dispatch_one(dispatch, flow)
+    if not patch_order_rows(sys.modules.get(getattr(getattr(flow, "read_rows", None), "__module__", ""))):
+        logger.info("[lw] 运通全城插件结构不符, 跳过订单名和星级补丁")
     from src.lw import city_delivery_speed
 
     if not city_delivery_speed.install(mixin, flow):
