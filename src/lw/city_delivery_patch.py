@@ -3,7 +3,7 @@
 结算昨日派遣: 插件点「派遣管理」后只等「全部结算」, 没有可结算的单时这几个字不会出现,
 只能等满 10 秒超时(12-17 00:19 实测这一步共 15 秒)。补丁在这一次等待里同时看画面:
 点完后「今日派送」订单列表和「派遣管理」按钮还在(插件注释说派遣管理面板是全屏的, 打开就会盖住),
-连续 2 秒, 就当面板没打开、没有可结算的单, 提前结束等待, 后续仍走插件原来的收尾。
+连续 3.5 秒, 就当面板没打开、没有可结算的单, 提前结束等待, 后续仍走插件原来的收尾。
 两样都看不到(面板开了但没有「全部结算」)时照原样等满, 并存一张现场图, 以后据此再提速。
 
 信息页: 保留特殊订单和需亲自派送的跳过原因, 后续派遣不会覆盖。
@@ -20,6 +20,8 @@
 
 加号重点: 12-22 22:11 和 22:14 点加号后没出现司机列表, 插件只点一次, 等满 10 秒报错, 原因未知。
 补丁每等 3 秒还没出现、且还停在订单详情, 就重点加号, 最多 2 次, 并存一张重点后的现场图。
+
+提速: 固定等待和退回列表见 src/lw/city_delivery_speed.py; 下面几个等待秒数已把省掉的固定等待算进去。
 
 失败上报: 插件中途报错停下时返回"派出单数 > 0", 派出过 1 单就被日常记成成功、不提示。
 补丁记下这一轮的失败, 有失败就返回 False, 日常显示失败和原因。
@@ -40,7 +42,7 @@ logger = Logger.get_logger(__name__)
 
 PLUGIN_MIXIN_NAME = "CityDeliveryMixin"
 # 点完「派遣管理」后, 订单列表连续这么久还在, 才认为面板没打开。
-LIST_STABLE_SECONDS = 2.0
+LIST_STABLE_SECONDS = 3.5
 PROBE_INTERVAL = 0.2
 _PATCH_MARK = "_lw_city_delivery_patch"
 # 点完「派遣」后每等这么久还没「派遣中」, 且按钮还在, 就重点一次。
@@ -48,6 +50,8 @@ DISPATCH_RECLICK_AFTER = 3.0
 DISPATCH_RECLICKS = 3
 # 点完「同城派送」后每等这么久还没「今日派送」, 且还停在「都市闲趣」菜单, 就重点一次。
 ENTER_RECLICK_AFTER = 3.0
+# 第一次多等一会: 正常点完要 2.4~4.4 秒才进去。
+ENTER_FIRST_WAIT = 5.0
 ENTER_RECLICKS = 3
 # 「都市闲趣」菜单标题在画面上方; 地图左下角的入口也有这几个字, 要排除。
 MENU_TITLE_AREA = (0.10, 0.08, 0.40, 0.22)
@@ -57,6 +61,7 @@ MENU_TITLE_AREA = (0.10, 0.08, 0.40, 0.22)
 TXT_FULL = "已达上限"
 # 点加号后每等这么久还没出现司机列表就重点一次。
 PLUS_RECLICK_AFTER = 3.0
+PLUS_FIRST_WAIT = 4.5
 PLUS_RECLICKS = 2
 
 
@@ -144,7 +149,8 @@ def wait_order_list(task, flow, plain_wait, time_out):
     remaining = time_out
     reclicks = 0
     while True:
-        step = min(ENTER_RECLICK_AFTER, remaining) if reclicks < ENTER_RECLICKS else remaining
+        step = ENTER_RECLICK_AFTER if reclicks else ENTER_FIRST_WAIT
+        step = min(step, remaining) if reclicks < ENTER_RECLICKS else remaining
         if found := plain_wait(match=flow.TXT_ORDER_TITLE, time_out=step):
             if reclicks:
                 task.log_info(f"[lw] 重点「同城派送」{reclicks} 次后进入订单列表")
@@ -160,7 +166,7 @@ def wait_order_list(task, flow, plain_wait, time_out):
 
             task.log_info(
                 f"[lw] 点「同城派送」后还停在都市闲趣菜单, "
-                f"之前的点击: {describe_recent(ENTER_RECLICK_AFTER + 5)}"
+                f"之前的点击: {describe_recent(ENTER_FIRST_WAIT + 3)}"
             )
         reclicks += 1
         task.log_info(f"[lw] 光标移到「同城派送」上重点 (第 {reclicks} 次)")
@@ -208,15 +214,24 @@ def wait_driver_list(task, flow, time_out):
     """等司机列表; 点加号没反应、还停在订单详情时重点加号。"""
     titles = (flow.TXT_DRIVER_LIST, flow.TXT_ESTIMATE)
     timer = task.clock.timer(timeout=time_out)
-    next_click = task.clock.now() + PLUS_RECLICK_AFTER
+    next_click = task.clock.now() + PLUS_FIRST_WAIT
     reclicks = 0
+    partial_since = None
     while not timer.expired():
         task.next_frame()
         boxes = task.ocr() or []
         if found := [box for title in titles for box in _has_text(boxes, title)]:
-            if reclicks:
-                task.log_info(f"[lw] 重点加号 {reclicks} 次后出现司机列表")
-            return found
+            # 司机列表和本单预估都出来, 说明默认司机已选好; 只认到一个就再等 1 秒。
+            if partial_since is None:
+                partial_since = task.clock.now()
+            both = all(_has_text(boxes, title) for title in titles)
+            if both or task.clock.now() - partial_since >= 1.0:
+                if reclicks:
+                    task.log_info(f"[lw] 重点加号 {reclicks} 次后出现司机列表")
+                task.sleep(0.3)
+                return found
+            task.sleep(PROBE_INTERVAL)
+            continue
         _raise_if_full(task, boxes, flow)
         on_detail = any(
             _in_area(task, box, flow.POS.tab_driver_area)
@@ -377,6 +392,10 @@ def patch_plugin_task(task) -> bool:
         for name in ("TXT_NEED_SELF", "TXT_DRIVER_LIST", "TXT_ESTIMATE", "TXT_TAB_DRIVER", "DISPATCH_STOP")
     ):
         mixin.dispatch_one = wrap_dispatch_one(dispatch, flow)
+    from src.lw import city_delivery_speed
+
+    if not city_delivery_speed.install(mixin, flow):
+        logger.info("[lw] 运通全城插件结构不符, 跳过固定等待提速")
     if callable(fail := getattr(mixin, "_cd_fail", None)) and callable(
         run := getattr(mixin, "run_city_delivery", None)
     ):

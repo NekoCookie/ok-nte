@@ -108,7 +108,7 @@ class CityDeliveryPatchTest(unittest.TestCase):
         self.assertFalse(task.settle_deliveries())
 
         self.assertTrue(task.closed)
-        self.assertLess(self.clock.t, 3.0)
+        self.assertLess(self.clock.t, 4.5)
         self.assertNotIn("wait_ocr", task.__dict__)
 
     def test_settle_all_found_continues_settlement(self):
