@@ -12,6 +12,9 @@
 补丁每等 3 秒还没「派遣中」、「派遣」按钮还在, 就把光标移到按钮上重点, 最多 3 次。
 第一次重点前把按钮底色(是不是粉色)和之前几秒的点击现场(src/lw/click_trace.py)写进日志。
 
+进入重点: 12-22 20:49 点「同城派送」卡片没反应, 画面一直停在「都市闲趣」菜单, 插件只点一次,
+等满 15 秒「今日派送」就报错。补丁每等 3 秒还没进去、且菜单还在, 就把光标移到卡片文字上重点, 最多 3 次。
+
 失败上报: 插件中途报错停下时返回"派出单数 > 0", 派出过 1 单就被日常记成成功、不提示。
 补丁记下这一轮的失败, 有失败就返回 False, 日常显示失败和原因。
 
@@ -37,6 +40,11 @@ _PATCH_MARK = "_lw_city_delivery_patch"
 # 点完「派遣」后每等这么久还没「派遣中」, 且按钮还在, 就重点一次。
 DISPATCH_RECLICK_AFTER = 3.0
 DISPATCH_RECLICKS = 3
+# 点完「同城派送」后每等这么久还没「今日派送」, 且还停在「都市闲趣」菜单, 就重点一次。
+ENTER_RECLICK_AFTER = 3.0
+ENTER_RECLICKS = 3
+# 「都市闲趣」菜单标题在画面上方; 地图左下角的入口也有这几个字, 要排除。
+MENU_TITLE_AREA = (0.10, 0.08, 0.40, 0.22)
 
 
 def _flow_module(mixin):
@@ -104,6 +112,64 @@ def wrap_settle_deliveries(original, flow):
 
     setattr(settle_deliveries, _PATCH_MARK, True)
     return settle_deliveries
+
+
+def _delivery_card(task, flow):
+    """还停在「都市闲趣」菜单时返回「同城派送」卡片文字, 否则返回 None。"""
+    boxes = task.ocr() or []
+    if not any(_in_area(task, box, MENU_TITLE_AREA) for box in _has_text(boxes, flow.TXT_PASTIME)):
+        return None
+    return next(iter(_has_text(boxes, flow.TXT_DELIVERY)), None)
+
+
+def wait_order_list(task, flow, plain_wait, time_out):
+    """等「今日派送」; 点卡片没反应、还停在菜单时重点卡片。"""
+    remaining = time_out
+    reclicks = 0
+    while True:
+        step = min(ENTER_RECLICK_AFTER, remaining) if reclicks < ENTER_RECLICKS else remaining
+        if found := plain_wait(match=flow.TXT_ORDER_TITLE, time_out=step):
+            if reclicks:
+                task.log_info(f"[lw] 重点「同城派送」{reclicks} 次后进入订单列表")
+            return found
+        remaining -= step
+        if remaining <= 0:
+            return None
+        card = _delivery_card(task, flow)
+        if card is None:  # 已离开菜单, 可能在加载, 接着等
+            continue
+        if reclicks == 0:
+            from src.lw.click_trace import describe_recent
+
+            task.log_info(
+                f"[lw] 点「同城派送」后还停在都市闲趣菜单, "
+                f"之前的点击: {describe_recent(ENTER_RECLICK_AFTER + 5)}"
+            )
+        reclicks += 1
+        task.log_info(f"[lw] 光标移到「同城派送」上重点 (第 {reclicks} 次)")
+        task.operate_click(card, after_sleep=1)
+
+
+def wrap_enter_city_delivery(original, flow):
+    @wraps(original)
+    def enter_city_delivery(self, *args, **kwargs):
+        plain_wait = self.wait_ocr
+
+        def wait_ocr(*wait_args, **wait_kwargs):
+            # 只接管插件那一次全屏等「今日派送」; 其余等待原样转发。
+            if not wait_args and set(wait_kwargs) <= {"match", "time_out"} and wait_kwargs.get(
+                "match"
+            ) == flow.TXT_ORDER_TITLE:
+                return wait_order_list(self, flow, plain_wait, wait_kwargs.get("time_out", 15))
+            return plain_wait(*wait_args, **wait_kwargs)
+
+        self.wait_ocr = wait_ocr
+        try:
+            return original(self, *args, **kwargs)
+        finally:
+            self.__dict__.pop("wait_ocr", None)
+
+    return enter_city_delivery
 
 
 def wrap_skip_row(original):
@@ -203,6 +269,10 @@ def patch_plugin_task(task) -> bool:
         logger.warning("[lw] 运通全城插件结构已变, 跳过结算提速补丁")
         return False
     mixin.settle_deliveries = wrap_settle_deliveries(original, flow)
+    if callable(enter := getattr(mixin, "enter_city_delivery", None)) and all(
+        hasattr(flow, name) for name in ("TXT_PASTIME", "TXT_DELIVERY")
+    ):
+        mixin.enter_city_delivery = wrap_enter_city_delivery(enter, flow)
     if callable(skip_row := getattr(mixin, "_cd_skip_row", None)):
         mixin._cd_skip_row = wrap_skip_row(skip_row)
     if callable(wait := getattr(mixin, "_cd_wait_dispatch_result", None)) and all(

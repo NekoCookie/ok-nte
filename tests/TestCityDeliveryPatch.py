@@ -257,6 +257,79 @@ class CityDeliveryDispatchPatchTest(unittest.TestCase):
         self.assertFalse(self.Task(delivered=0).run_city_delivery())
 
 
+ENTER_MODULE = "_lw_test_city_delivery_enter_flow"
+
+
+class CityDeliveryEnterPatchTest(unittest.TestCase):
+    """2026-12-22 20:49: 点「同城派送」没反应, 停在菜单等满 15 秒后报错。"""
+
+    MENU = [_Box("都市闲趣", 545, 185, 320, 75), _Box("同城派送", 780, 710, 155, 35)]
+    MAP = [_Box("都市闲趣", 90, 1340, 140, 30), _Box("同城派送", 780, 710, 155, 35)]
+    ORDERS = [_Box("今日派送", 100, 160)]
+
+    def setUp(self):
+        flow = _make_flow_module()
+        flow.TXT_PASTIME, flow.TXT_DELIVERY = "都市闲趣", "同城派送"
+
+        def enter_city_delivery(task):
+            return bool(task.wait_ocr(match=flow.TXT_ORDER_TITLE, time_out=15))
+
+        flow.CityDeliveryMixin.enter_city_delivery = enter_city_delivery
+        flow.CityDeliveryMixin.__module__ = ENTER_MODULE
+        sys.modules[ENTER_MODULE] = flow
+        self.addCleanup(sys.modules.pop, ENTER_MODULE, None)
+
+        class Task(flow.CityDeliveryMixin):
+            width, height = 2560, 1440
+
+            def __init__(self, screen, clicks_needed=None):
+                self.screen, self.clicks_needed = screen, clicks_needed
+                self.waited, self.clicks, self.logs = 0, [], []
+
+            def ocr(self):
+                return list(self.screen)
+
+            def wait_ocr(self, match, time_out):
+                found = [box for box in self.screen if match in box.name]
+                self.waited += 0 if found else time_out
+                return found or None
+
+            def operate_click(self, box, after_sleep=0):
+                self.clicks.append(box.name)
+                if len(self.clicks) == self.clicks_needed:
+                    self.screen = CityDeliveryEnterPatchTest.ORDERS
+
+            def log_info(self, message):
+                self.logs.append(message)
+
+        self.Task = Task
+        self.assertTrue(cdp.patch_plugin_task(Task([])))
+
+    def test_lost_card_click_is_repeated(self):
+        task = self.Task(self.MENU, clicks_needed=2)
+
+        self.assertTrue(task.enter_city_delivery())
+
+        self.assertEqual(task.clicks, ["同城派送", "同城派送"])
+        self.assertNotIn("wait_ocr", task.__dict__)
+
+    def test_no_click_when_entered_or_not_on_menu(self):
+        for screen, entered in ((self.ORDERS, True), ([], False), (self.MAP, False)):
+            with self.subTest(screen=[box.name for box in screen]):
+                task = self.Task(screen)
+                self.assertEqual(task.enter_city_delivery(), entered)
+                self.assertEqual(task.clicks, [])
+                self.assertEqual(task.waited, 0 if entered else 15)
+
+    def test_reclicks_are_bounded_and_failure_is_kept(self):
+        task = self.Task(self.MENU)
+
+        self.assertFalse(task.enter_city_delivery())
+
+        self.assertEqual(len(task.clicks), cdp.ENTER_RECLICKS)
+        self.assertEqual(task.waited, 15)
+
+
 class DispatchButtonColorTest(unittest.TestCase):
     def test_pink_and_grey_backgrounds(self):
         import numpy as np
