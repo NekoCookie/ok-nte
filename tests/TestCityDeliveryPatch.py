@@ -330,6 +330,149 @@ class CityDeliveryEnterPatchTest(unittest.TestCase):
         self.assertEqual(task.waited, 15)
 
 
+class CityDeliveryRealFlowTest(unittest.TestCase):
+    """用插件真实的 flow.py 跑派遣, 只替换画面和点击。"""
+
+    TOAST = _Box("同时派遣数量已达上限", 1080, 700, 410, 40)
+    TAB = _Box("派遣司机", 2210, 80, 145, 40)
+    BUTTON = _Box("派遣", 2100, 1235, 70, 40)
+    DRIVERS = _Box("司机列表", 345, 165, 160, 40)
+
+    def setUp(self):
+        import importlib
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1] / "ok_import" / "city_delivery"
+        if not (root / "city_delivery" / "flow.py").exists():
+            self.skipTest("运通全城插件没装")
+        saved = {n: m for n, m in sys.modules.items() if n.split(".")[0] == "city_delivery"}
+        for name in saved:
+            del sys.modules[name]
+        sys.path.insert(0, str(root))
+
+        def restore():
+            sys.path.remove(str(root))
+            for name in [n for n in sys.modules if n.split(".")[0] == "city_delivery"]:
+                del sys.modules[name]
+            sys.modules.update(saved)
+
+        self.addCleanup(restore)
+        self.flow = flow = importlib.import_module("city_delivery.flow")
+        clock = _Clock()
+        clock_patch = patch.object(flow, "time", types.SimpleNamespace(monotonic=clock.now))
+        clock_patch.start()
+        self.addCleanup(clock_patch.stop)
+        row = types.SimpleNamespace(index=0, name="自行车运送", stars=4, cx=200, cy=430)
+
+        class Task(flow.CityDeliveryMixin):
+            width, height, frame = 2560, 1440, None
+
+            def __init__(self, on_plus, on_dispatch):
+                self.clock, self.screen = clock, [CityDeliveryRealFlowTest.TAB]
+                self.on_plus, self.on_dispatch = list(on_plus), on_dispatch
+                self.plus_clicks, self.failures, self.logs, self.info = 0, [], [], {}
+                self.info_set = self.info.__setitem__
+
+            def enter_city_delivery(self):
+                return True
+
+            def settle_deliveries(self):
+                return True
+
+            def _cd_pick(self):
+                return row
+
+            def _cd_select_row(self, _row):
+                return True
+
+            def box_of_screen(self, *area):
+                return area
+
+            def ocr(self, box=(0, 0, 1, 1), match=None):
+                found = [b for b in self.screen if cdp._in_area(self, b, box)]
+                if match is None:
+                    return found
+                matches = match if isinstance(match, list) else [match]
+                return [b for b in found if any(
+                    m.search(b.name) if hasattr(m, "search") else m == b.name for m in matches)]
+
+            def wait_ocr(self, match, time_out, box=(0, 0, 1, 1)):
+                return self.ocr(box=box, match=match) or self.sleep(time_out)
+
+            def wait_click_ocr(self, match, box, time_out, after_sleep):
+                if match == flow.TXT_DISPATCH:
+                    self.screen = self.on_dispatch
+                return True
+
+            def operate_click(self, *target, after_sleep=0):
+                if target == flow.POS.plus_slot:
+                    self.plus_clicks += 1
+                    self.screen = self.on_plus.pop(0) if len(self.on_plus) > 1 else self.on_plus[0]
+                self.sleep(after_sleep)
+
+            def sleep(self, seconds):
+                clock.t += seconds
+
+            def add_failed(self, message):
+                self.failures.append(message)
+
+            def next_frame(self):
+                pass
+
+            start_rounds = finish_rounds = add_success = leave_delivery_panel = next_frame
+
+            def screenshot(self, *_args):
+                pass
+
+            def log_info(self, message):
+                self.logs.append(message)
+
+            log_error = log_debug = log_info
+
+        self.Task = Task
+        # patch_plugin_task 找的是插件类, 上面覆盖的方法不受影响
+        self.assertTrue(cdp.patch_plugin_task(Task([[]], [])))
+        frame_patch = patch("src.lw.hunter_treasure.save_diag_frame", return_value="x.png")
+        frame_patch.start()
+        self.addCleanup(frame_patch.stop)
+
+    def test_full_after_dispatch_click_ends_normally(self):
+        # 用户 12-22 截图: 司机列表开着, 点「派遣」提示「同时派遣数量已达上限」。
+        task = self.Task([[self.TAB, self.DRIVERS]], [self.TAB, self.DRIVERS, self.BUTTON, self.TOAST])
+
+        self.assertTrue(task.run_city_delivery(4))
+
+        self.assertEqual(task.failures, [])
+        self.assertEqual(task.info["停止原因"], "同时派遣数量已达上限")
+        self.assertNotIn("ocr", task.__dict__)
+        self.assertNotIn("wait_ocr", task.__dict__)
+
+    def test_need_self_toast_still_recognised(self):
+        toast = _Box("该订单需亲自派送", 1080, 700, 410, 40)
+        task = self.Task([[self.TAB, self.DRIVERS]], [self.TAB, toast])
+        task._cd_skip, task._cd_delivered = set(), 0
+        task._cd_back_to_list = lambda wait=8: True
+
+        self.assertEqual(task.dispatch_one(1), self.flow.DISPATCH_SKIP)
+
+    def test_lost_plus_click_is_repeated(self):
+        in_transit = _Box("派遣中", 2090, 1235, 90, 40)
+        task = self.Task([[self.TAB], [self.TAB, self.DRIVERS]], [in_transit])
+
+        self.assertTrue(task.run_city_delivery(1))
+
+        self.assertEqual(task.plus_clicks, 2)
+        self.assertEqual(task.failures, [])
+
+    def test_plus_never_opening_is_still_a_failure(self):
+        task = self.Task([[self.TAB]], [])
+
+        self.assertFalse(task.run_city_delivery(4))
+
+        self.assertEqual(task.plus_clicks, 1 + cdp.PLUS_RECLICKS)
+        self.assertEqual(task.failures, ["点加号后没出现司机列表"])
+
+
 class DispatchButtonColorTest(unittest.TestCase):
     def test_pink_and_grey_backgrounds(self):
         import numpy as np

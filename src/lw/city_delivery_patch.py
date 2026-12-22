@@ -15,6 +15,12 @@
 进入重点: 12-22 20:49 点「同城派送」卡片没反应, 画面一直停在「都市闲趣」菜单, 插件只点一次,
 等满 15 秒「今日派送」就报错。补丁每等 3 秒还没进去、且菜单还在, 就把光标移到卡片文字上重点, 最多 3 次。
 
+派遣已满: 点「派遣」后游戏提示「同时派遣数量已达上限」, 插件不认识, 等满 20 秒报错。
+补丁认到就正常结束, 不算失败(一单没派也算完成)。
+
+加号重点: 12-22 22:11 和 22:14 点加号后没出现司机列表, 插件只点一次, 等满 10 秒报错, 原因未知。
+补丁每等 3 秒还没出现、且还停在订单详情, 就重点加号, 最多 2 次, 并存一张重点后的现场图。
+
 失败上报: 插件中途报错停下时返回"派出单数 > 0", 派出过 1 单就被日常记成成功、不提示。
 补丁记下这一轮的失败, 有失败就返回 False, 日常显示失败和原因。
 
@@ -45,6 +51,17 @@ ENTER_RECLICK_AFTER = 3.0
 ENTER_RECLICKS = 3
 # 「都市闲趣」菜单标题在画面上方; 地图左下角的入口也有这几个字, 要排除。
 MENU_TITLE_AREA = (0.10, 0.08, 0.40, 0.22)
+
+
+# 点「派遣」或加号后, 画面中间提示条里的「同时派遣数量已达上限」。
+TXT_FULL = "已达上限"
+# 点加号后每等这么久还没出现司机列表就重点一次。
+PLUS_RECLICK_AFTER = 3.0
+PLUS_RECLICKS = 2
+
+
+class DispatchFull(Exception):
+    """同时派遣数量已满, 这一轮不用再派。"""
 
 
 def _flow_module(mixin):
@@ -182,6 +199,81 @@ def wrap_skip_row(original):
     return skip_row
 
 
+def _raise_if_full(task, boxes, flow):
+    if any(_in_area(task, box, flow.POS.special_toast_area) for box in _has_text(boxes, TXT_FULL)):
+        raise DispatchFull
+
+
+def wait_driver_list(task, flow, time_out):
+    """等司机列表; 点加号没反应、还停在订单详情时重点加号。"""
+    titles = (flow.TXT_DRIVER_LIST, flow.TXT_ESTIMATE)
+    timer = task.clock.timer(timeout=time_out)
+    next_click = task.clock.now() + PLUS_RECLICK_AFTER
+    reclicks = 0
+    while not timer.expired():
+        task.next_frame()
+        boxes = task.ocr() or []
+        if found := [box for title in titles for box in _has_text(boxes, title)]:
+            if reclicks:
+                task.log_info(f"[lw] 重点加号 {reclicks} 次后出现司机列表")
+            return found
+        _raise_if_full(task, boxes, flow)
+        on_detail = any(
+            _in_area(task, box, flow.POS.tab_driver_area)
+            for box in _has_text(boxes, flow.TXT_TAB_DRIVER)
+        )
+        if on_detail and reclicks < PLUS_RECLICKS and task.clock.now() >= next_click:
+            reclicks += 1
+            task.log_info(f"[lw] 点加号后没出现司机列表, 重点加号 (第 {reclicks} 次)")
+            task.operate_click(*flow.POS.plus_slot, after_sleep=0.5)
+            if reclicks == 1:
+                from src.lw.hunter_treasure import save_diag_frame
+
+                task.next_frame()
+                task.log_info(f"[lw] 重点加号后的现场图: {save_diag_frame(task.frame, 'cd_plus_no_list')}")
+            next_click = task.clock.now() + PLUS_RECLICK_AFTER
+        task.sleep(PROBE_INTERVAL)
+    return None
+
+
+def wrap_dispatch_one(original, flow):
+    @wraps(original)
+    def dispatch_one(self, *args, **kwargs):
+        plain_wait, plain_ocr = self.wait_ocr, self.ocr
+
+        def wait_ocr(*wait_args, **wait_kwargs):
+            # 只接管点加号后等司机列表那一次; 其余等待原样转发。
+            if not wait_args and set(wait_kwargs) <= {"match", "time_out"} and wait_kwargs.get(
+                "match"
+            ) == [flow.TXT_DRIVER_LIST, flow.TXT_ESTIMATE]:
+                return wait_driver_list(self, flow, wait_kwargs.get("time_out", 10))
+            return plain_wait(*wait_args, **wait_kwargs)
+
+        def ocr(*ocr_args, **ocr_kwargs):
+            # 插件等派遣结果时反复读提示条找「需亲自派送」, 同一处顺便认「已达上限」。
+            if not ocr_args and set(ocr_kwargs) == {"box", "match"} and (
+                ocr_kwargs["match"] is flow.TXT_NEED_SELF
+            ):
+                boxes = plain_ocr(box=ocr_kwargs["box"]) or []
+                _raise_if_full(self, boxes, flow)
+                return [box for box in boxes if flow.TXT_NEED_SELF.search(box.name or "")]
+            return plain_ocr(*ocr_args, **ocr_kwargs)
+
+        self.wait_ocr, self.ocr = wait_ocr, ocr
+        try:
+            return original(self, *args, **kwargs)
+        except DispatchFull:
+            self._lw_cd_full = True
+            self.info_set("停止原因", "同时派遣数量已达上限")
+            self.log_info("[lw] 同时派遣数量已达上限, 正常结束")
+            return flow.DISPATCH_STOP
+        finally:
+            self.__dict__.pop("wait_ocr", None)
+            self.__dict__.pop("ocr", None)
+
+    return dispatch_one
+
+
 def _dispatch_button(task, flow):
     box = task.box_of_screen(*flow.POS.main_button_area)
     return next(
@@ -249,11 +341,12 @@ def wrap_run(original):
     @wraps(original)
     def run_city_delivery(self, *args, **kwargs):
         self._lw_cd_failure = None
+        self._lw_cd_full = False
         result = original(self, *args, **kwargs)
         if result and self._lw_cd_failure:
             self.log_info(f"[lw] 派出 {self._cd_delivered} 单后中途失败, 记为失败: {self._lw_cd_failure}")
             return False
-        return result
+        return result or (self._lw_cd_full and not self._lw_cd_failure)
 
     return run_city_delivery
 
@@ -279,6 +372,11 @@ def patch_plugin_task(task) -> bool:
         hasattr(flow, name) for name in ("TXT_DISPATCH", "DISPATCH_TIMEOUT")
     ):
         mixin._cd_wait_dispatch_result = wrap_wait_dispatch_result(wait, flow)
+    if callable(dispatch := getattr(mixin, "dispatch_one", None)) and all(
+        hasattr(flow, name)
+        for name in ("TXT_NEED_SELF", "TXT_DRIVER_LIST", "TXT_ESTIMATE", "TXT_TAB_DRIVER", "DISPATCH_STOP")
+    ):
+        mixin.dispatch_one = wrap_dispatch_one(dispatch, flow)
     if callable(fail := getattr(mixin, "_cd_fail", None)) and callable(
         run := getattr(mixin, "run_city_delivery", None)
     ):
