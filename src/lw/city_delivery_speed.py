@@ -97,6 +97,26 @@ def wait_card_still(task, flow, time_out=4.0) -> None:
     sleep_until(task, time_out, still)
 
 
+def detail_ready(task, flow, name):
+    """标题换成这一单, 标题下的「货运订单 / 特殊订单」读得到, 且面板不再滑动。
+
+    只看标题会抢在标签出来之前往下走, 漏认「特殊订单」(12-23 21:54, 12-24 05:28)。
+    """
+    last = None
+
+    def ready():
+        nonlocal last
+        boxes = task.ocr() or []
+        tab = next(iter(_find(boxes, flow.TXT_TAB_DRIVER)), None)
+        still = tab is not None and last is not None and abs(tab.x - last) <= 2
+        last = tab.x if tab is not None else None
+        if not still or not flow.same_order(task.read_detail_title(), name):
+            return False
+        return bool(_find(task.ocr(box=task.box_of_screen(*flow.POS.detail_tag_area)) or [], "订单"))
+
+    return ready
+
+
 def wrap_run(original, flow):
     @wraps(original)
     def run_city_delivery(self, *args, **kwargs):
@@ -117,7 +137,7 @@ def wrap_run(original, flow):
             ):
                 click["after_sleep"] = 0
                 result = plain_click(*target, **click)
-                sleep_until(self, delay, lambda: flow.same_order(self.read_detail_title(), row.name))
+                sleep_until(self, delay, detail_ready(self, flow, row.name))
                 return result
             return plain_click(*target, **click)
 
@@ -157,6 +177,8 @@ def wrap_select_row(original):
 
 
 def close_driver_panel(task, flow) -> bool:
+    from src.lw.hunter_treasure import save_diag_frame
+
     x1, y1, x2, y2 = flow.POS.tab_self_area
     for name, point in (
         ("「亲自派送」页签", ((x1 + x2) / 2, (y1 + y2) / 2)),
@@ -166,10 +188,8 @@ def close_driver_panel(task, flow) -> bool:
         if sleep_until(task, DRIVER_CLOSE_WAIT, lambda: _find(task.ocr() or [], flow.TXT_ORDER_TITLE)):
             task.log_info(f"[lw] 点{name}退回了订单列表")
             return True
-    from src.lw.hunter_treasure import save_diag_frame
-
-    shot = save_diag_frame(task.frame, "cd_driver_panel_stuck")
-    task.log_info(f"[lw] 点页签和关闭都没退回订单列表, 改走重进, 现场图: {shot}")
+        shot = save_diag_frame(task.frame, "cd_driver_panel_stuck")
+        task.log_info(f"[lw] 点{name}没退回订单列表, 现场图: {shot}")
     return False
 
 

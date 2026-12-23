@@ -74,6 +74,8 @@ class CityDeliverySpeedTest(unittest.TestCase):
             width, height = 2560, 1440
             driver_close = "tab"  # 哪个按钮能关掉司机面板
             need_self = ()
+            special = ()
+            title_at, tag_delay = 0.0, 0.3
 
             def __init__(self):
                 self.clock, self.screen, self.toast = clock, "map", None
@@ -90,6 +92,10 @@ class CityDeliverySpeedTest(unittest.TestCase):
                 found = [_Box(*item) for item in SCREENS[self.screen]]
                 if self.screen in ("list", "drivers"):
                     found.append(_Box(self.title, 0.83, 0.14))
+                    # 点行后标签比标题晚出来
+                    if self.title and clock.t - self.title_at >= self.tag_delay:
+                        special = self.title in self.special
+                        found.append(_Box("特殊订单" if special else "货运订单", 0.80, 0.186))
                     if self.in_transit:
                         found.append(_Box("派遣中", 0.83, 0.87))
                 if self.toast:
@@ -150,6 +156,7 @@ class CityDeliverySpeedTest(unittest.TestCase):
                 for row in rows:
                     if target == (row.cx, row.cy):
                         self.title, self.in_transit = row.name, False
+                        self.title_at = clock.t
                 self.sleep(after_sleep)
 
             def _cd_pick(self):
@@ -222,6 +229,69 @@ class CityDeliverySpeedTest(unittest.TestCase):
                 self.assertEqual(task.entered, 1)
                 self.assertEqual(task.done, {"订单乙"})
 
+    def test_special_tag_shown_after_title_is_still_read(self):
+        # 2026-12-24 05:28: 标题一对上就往下走, 没读到「特殊订单」, 一直点到「派遣」才被游戏拦下。
+        task, _ = self.run_once(1, patched=True, special=("订单甲",), need_self=("订单甲",), tag_delay=0.9)
+
+        self.assertEqual(task.done, {"订单乙"})
+        self.assertEqual(task.clicks.count("派遣"), 1)
+        self.assertEqual(task.entered, 1)
+
+    def orders_task(self, listed, *, visible=3):
+        """真实的 _cd_pick, 假的列表: 一次露出 visible 行, 滚一下走 2 行。"""
+        flow = self.flow
+        self.assertTrue(cdp.patch_plugin_task(self.Task()))
+
+        class Task(flow.CityDeliveryMixin):
+            top, _cd_scrolled, _cd_refresh_used = 0, False, 0
+            log_info = log_debug = lambda *_: None
+
+            def scroll_relative(self, _x, _y, count):
+                move = 2 if count < 0 else -3
+                self.top = min(max(self.top + move, 0), max(len(listed) - visible, 0))
+
+            def sleep(self, _seconds):
+                pass
+
+        def read_orders(_self):
+            shown = listed[_self.top:_self.top + visible]
+            return [flow.OrderRow(i, name, 200, 400 + i, stars, False)
+                    for i, (name, stars) in enumerate(shown)]
+
+        from src.lw import city_delivery_orders as orders
+
+        Task.read_orders = orders.wrap_read_orders(read_orders, flow)
+        task = Task()
+        task._cd_skip = set()
+        orders._reset(task)
+        return task
+
+    def test_better_order_below_the_visible_rows_is_picked(self):
+        # 2026-12-24 05:29: 露出来的最高 3 星, 5 星在下面。
+        listed = [("甲运送", 3), ("乙运送", 3), ("丙运送", 1), ("丁运送", 4), ("戊运送", 5), ("己运送", 2)]
+        task = self.orders_task(listed)
+        names = []
+        for _ in range(4):
+            row = task._cd_pick()
+            self.assertEqual(listed[task.top + row.index], (row.name, row.stars))
+            names.append(row.name)
+            listed.remove((row.name, row.stars))
+        self.assertEqual(names, ["戊运送", "丁运送", "甲运送", "乙运送"])
+
+    def test_skipped_order_stays_skipped_after_rows_shift(self):
+        # 2026-12-23 21:54: 跳过的「救护车服务」换了行, 又被选中。
+        listed = [("家具运送", 3), ("救护车服务", 4), ("鲜花派送", 3)]
+        task = self.orders_task(listed)
+        task._cd_skip_row = lambda row: task._cd_skip.add(row.index)
+        task._cd_skip_row(task._cd_pick())
+        self.assertEqual(task._cd_pick().name, "家具运送")
+        listed.pop(0)
+        self.assertEqual(task._cd_pick().name, "鲜花派送")
+        # 刷新后是新列表, 重新可选
+        task._cd_refresh_used += 1
+        task._cd_skip.clear()
+        self.assertEqual(task._cd_pick().name, "救护车服务")
+
     def test_unclosable_driver_panel_still_reenters(self):
         task, _ = self.run_once(1, patched=True, need_self=("订单甲",), driver_close="none")
 
@@ -260,7 +330,7 @@ class CityDeliverySpeedTest(unittest.TestCase):
 
             speed.wrap_run(body, self.flow)(task)
         self.assertGreaterEqual(spent["订单甲"], 1.6)
-        self.assertLess(spent["别的订单"], 1.2)
+        self.assertLess(spent["别的订单"], 1.5)
 
 
 if __name__ == "__main__":

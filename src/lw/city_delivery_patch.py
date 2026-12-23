@@ -301,7 +301,13 @@ def wrap_dispatch_one(original, flow):
             ):
                 boxes = plain_ocr(box=ocr_kwargs["box"]) or []
                 _raise_if_full(self, boxes, flow)
-                return [box for box in boxes if flow.TXT_NEED_SELF.search(box.name or "")]
+                found = [box for box in boxes if flow.TXT_NEED_SELF.search(box.name or "")]
+                if found:
+                    from src.lw.hunter_treasure import save_diag_frame
+
+                    shot = save_diag_frame(self.frame, "cd_need_self")
+                    self.log_info(f"[lw] 游戏提示: {found[0].name}, 现场图: {shot}")
+                return found
             return plain_ocr(*ocr_args, **ocr_kwargs)
 
         self.wait_ocr, self.ocr = wait_ocr, ocr
@@ -424,8 +430,10 @@ def patch_plugin_task(task) -> bool:
         mixin.dispatch_one = wrap_dispatch_one(dispatch, flow)
     if not patch_order_rows(sys.modules.get(getattr(getattr(flow, "read_rows", None), "__module__", ""))):
         logger.info("[lw] 运通全城插件结构不符, 跳过订单名和星级补丁")
-    from src.lw import city_delivery_speed
+    from src.lw import city_delivery_orders, city_delivery_speed
 
+    if not city_delivery_orders.install(mixin, flow):
+        logger.info("[lw] 运通全城插件结构不符, 跳过选单补丁")
     if not city_delivery_speed.install(mixin, flow):
         logger.info("[lw] 运通全城插件结构不符, 跳过固定等待提速")
     if callable(fail := getattr(mixin, "_cd_fail", None)) and callable(
