@@ -1,6 +1,8 @@
 """[lw] 运通全城选单: 跳过的单认名字和星级, 不认行号; 露出来的没有 5 星时往下翻看完再选。
 
 12-23 21:54 跳过的「救护车服务」在派出一单后换了行, 又被选中一次。
+「特殊订单」也能派(用户确认, 12-24 05:29 的 4 星「救护车服务」派成功), 插件见到标签就跳过;
+改成照样派, 游戏提示「需亲自派送」才换下一单。
 12-24 05:29 刷新后先派了两单 3 星, 4 星和 5 星到第 3, 4 单才被选中: 列表只露出五行多, 插件不看下面的。
 
 由 src/lw/city_delivery_patch.py 接线。
@@ -120,6 +122,16 @@ def wrap_pick(original, flow):
     return pick
 
 
+def wrap_is_special(original):
+    @wraps(original)
+    def is_special_order(self):
+        if original(self):
+            self.log_info("[lw] 这单是「特殊订单」, 照样派, 游戏不让派再跳过")
+        return False
+
+    return is_special_order
+
+
 def wrap_run(original):
     @wraps(original)
     def run_city_delivery(self, *args, **kwargs):
@@ -137,5 +149,7 @@ def install(mixin, flow) -> bool:
     mixin.read_orders = wrap_read_orders(mixin.read_orders, flow)
     mixin.scroll_to_top = wrap_scroll_to_top(mixin.scroll_to_top)
     mixin._cd_pick = wrap_pick(mixin._cd_pick, flow)
+    if callable(is_special := getattr(mixin, "_cd_is_special_order", None)):
+        mixin._cd_is_special_order = wrap_is_special(is_special)
     mixin.run_city_delivery = wrap_run(mixin.run_city_delivery)
     return True

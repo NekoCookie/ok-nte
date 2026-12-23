@@ -23,7 +23,7 @@ class _Box:
 
 
 SCREENS = {
-    "map": [],
+    "map": [("都市闲趣", 0.061, 0.938)],
     "menu": [("都市闲趣", 0.27, 0.15), ("同城派送", 0.33, 0.505)],
     "list": [("今日派送", 0.07, 0.12), ("派遣管理", 0.13, 0.895), ("派遣司机", 0.89, 0.07)],
     "manage": [("全部结算", 0.80, 0.86)],
@@ -153,6 +153,8 @@ class CityDeliverySpeedTest(unittest.TestCase):
                     tab = target != speed.DRIVER_CLOSE_POINT
                     if self.driver_close == ("tab" if tab else "close"):
                         self.screen = "list"
+                    elif self.driver_close == "map" and not tab:
+                        self.screen = "map"
                 for row in rows:
                     if target == (row.cx, row.cy):
                         self.title, self.in_transit = row.name, False
@@ -229,13 +231,21 @@ class CityDeliverySpeedTest(unittest.TestCase):
                 self.assertEqual(task.entered, 1)
                 self.assertEqual(task.done, {"订单乙"})
 
-    def test_special_tag_shown_after_title_is_still_read(self):
-        # 2026-12-24 05:28: 标题一对上就往下走, 没读到「特殊订单」, 一直点到「派遣」才被游戏拦下。
-        task, _ = self.run_once(1, patched=True, special=("订单甲",), need_self=("订单甲",), tag_delay=0.9)
+    def test_special_order_is_dispatched(self):
+        # 用户确认特殊订单能派; 标签比标题晚出来也要读到。
+        task, _ = self.run_once(1, patched=True, special=("订单甲",), tag_delay=0.9)
+
+        self.assertEqual(task.done, {"订单甲"})
+        self.assertTrue(any("「特殊订单」, 照样派" in line for line in task.logs))
+
+    def test_refused_special_order_moves_on_from_the_map(self):
+        # 2026-12-24 05:28: 5 星「救护车服务」被游戏拦下, 点右上角退到地图。
+        task, _ = self.run_once(1, patched=True, special=("订单甲",), need_self=("订单甲",),
+                                driver_close="map")
 
         self.assertEqual(task.done, {"订单乙"})
-        self.assertEqual(task.clicks.count("派遣"), 1)
         self.assertEqual(task.entered, 1)
+        self.assertEqual(task.clicks.count("同城派送"), 2)
 
     def orders_task(self, listed, *, visible=3):
         """真实的 _cd_pick, 假的列表: 一次露出 visible 行, 滚一下走 2 行。"""

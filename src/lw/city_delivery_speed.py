@@ -31,7 +31,7 @@ DRIVER_CLOSE_POINT = (0.9727, 0.0507)
 TAB_ACTIVE_MIN = 0.2
 
 FLOW_NAMES = (
-    "TXT_DELIVERY", "TXT_ORDER_TITLE", "TXT_MANAGE", "TXT_SETTLE_ALL", "TXT_ORDER_DONE",
+    "TXT_PASTIME", "TXT_DELIVERY", "TXT_ORDER_TITLE", "TXT_MANAGE", "TXT_SETTLE_ALL", "TXT_ORDER_DONE",
     "TXT_TAB_DRIVER", "TXT_DRIVER_LIST", "TXT_ESTIMATE", "same_order", "POS",
 )
 MIXIN_NAMES = ("run_city_delivery", "_cd_select_row", "_cd_back_to_list", "read_detail_title")
@@ -193,6 +193,16 @@ def close_driver_panel(task, flow) -> bool:
     return False
 
 
+def on_map(task, flow) -> bool:
+    """地图左下角有「都市闲趣」入口。"""
+    area = task.box_of_screen(*flow.POS.map_pastime_area)
+    return bool(_find(task.ocr(box=area) or [], flow.TXT_PASTIME))
+
+
+def _skip(*_args, **_kwargs):
+    return True
+
+
 def wrap_back_to_list(original, flow):
     @wraps(original)
     def back_to_list(self, wait: float = 8):
@@ -216,8 +226,14 @@ def wrap_back_to_list(original, flow):
             if hold is not None and self.clock.now() - since >= hold:
                 break
             self.sleep(POLL)
-        if kind == "driver" and close_driver_panel(self, flow):
-            return True
+        if kind == "driver":
+            if close_driver_panel(self, flow):
+                return True
+            # 12-23 和 12-24 两次点右上角都直接退到了地图, 不用回主界面再开一次地图。
+            if on_map(self, flow):
+                self.log_info("[lw] 已退到地图, 直接重进同城派送")
+                with shadow(self, ensure_main=_skip, open_map=_skip):
+                    return self.enter_city_delivery()
 
         plain_wait, waited = self.wait_ocr, False
 
