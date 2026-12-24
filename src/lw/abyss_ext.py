@@ -1,7 +1,7 @@
 """[lw] Off-Track Realm (abyss) screen parsing and station workflow helpers."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from src.lw.abyss_preset import AbyssPresetMixin
@@ -96,9 +96,11 @@ class AbyssHud:
     station: int | None
     half: str | None
     wave: tuple[int, int] | None
+    # Center of the "第X站 下行线" line as a frame ratio; the objectives hang below it.
+    title_y: float | None = field(default=None, compare=False)
 
 
-def parse_hud(texts) -> AbyssHud | None:
+def parse_hud(texts, frame_height=None) -> AbyssHud | None:
     """Parse the top-left stage HUD, e.g. "第八站 下行线" and "怪物波次 1/1"."""
     joined = "".join(_compact(text) for text in texts or [])
     station = station_number(STATION_RE.search(joined))
@@ -111,7 +113,15 @@ def parse_hud(texts) -> AbyssHud | None:
         done = int(wave_match.group(1).translate(_OCR_DIGITS))
         total = int(wave_match.group(2).translate(_OCR_DIGITS))
         wave = (done, total)
-    return AbyssHud(station, half, wave)
+    title_y = None
+    if frame_height:
+        title = next((
+            text for text in texts
+            if STATION_RE.search(_compact(text)) or "行线" in _compact(text)
+        ), None)
+        if title is not None:
+            title_y = _center_y(title) / frame_height
+    return AbyssHud(station, half, wave, title_y)
 
 
 @dataclass(frozen=True)
@@ -245,8 +255,12 @@ def select_station(cards) -> StationCard | None:
     )
 
 
-# Pink check marks after the three HUD objectives, as (y center, x0, x1) frame ratios.
-HUD_CHECK_ROWS = (0.358, 0.406, 0.453)
+# Pink check marks after the three HUD objectives, as frame ratios. The rows are measured from
+# the station title: the game moved the whole block down by one row (seen 2026-12-25), and fixed
+# rows then read the wave line, so a won lower half was restarted.
+HUD_TITLE_Y = 0.292
+HUD_CHECK_ROW_OFFSETS = (0.104, 0.151, 0.198)
+HUD_CHECK_ROWS = tuple(HUD_TITLE_Y + offset for offset in HUD_CHECK_ROW_OFFSETS)
 HUD_CHECK_X = (0.135, 0.205)
 HUD_CHECK_HALF_H = 0.018
 HUD_CHECK_THRESHOLD = 0.015
@@ -261,19 +275,20 @@ def pink_ratio(patch_bgr) -> float:
     return float(((r >= 200) & (g <= 130) & (b >= 90) & (b <= 210) & (r - g >= 90)).mean())
 
 
-def hud_check_marks(frame) -> list[bool]:
+def hud_check_marks(frame, title_y: float | None = None) -> list[bool]:
     height, width = frame.shape[:2]
     x0, x1 = int(HUD_CHECK_X[0] * width), int(HUD_CHECK_X[1] * width)
     marks = []
-    for row in HUD_CHECK_ROWS:
+    title_y = HUD_TITLE_Y if title_y is None else title_y
+    for row in (title_y + offset for offset in HUD_CHECK_ROW_OFFSETS):
         y0 = int((row - HUD_CHECK_HALF_H) * height)
         y1 = int((row + HUD_CHECK_HALF_H) * height)
         marks.append(pink_ratio(frame[y0:y1, x0:x1]) >= HUD_CHECK_THRESHOLD)
     return marks
 
 
-def count_hud_checks(frame) -> int:
-    return sum(hud_check_marks(frame))
+def count_hud_checks(frame, title_y: float | None = None) -> int:
+    return sum(hud_check_marks(frame, title_y))
 
 
 def station_cleared(hud: AbyssHud | None, frame) -> bool:
@@ -283,7 +298,7 @@ def station_cleared(hud: AbyssHud | None, frame) -> bool:
     """
     if hud is None or hud.half != HALF_LOWER:
         return False
-    return hud_check_marks(frame)[0]
+    return hud_check_marks(frame, hud.title_y)[0]
 
 
 # Seal medals on the "确认记录" overwrite prompt: old record left, new record right.
@@ -349,7 +364,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
     STATION_SCROLL_STEP = 3
     STATION_MAX_SCROLLS = 8
     START_ROI = (0.60, 0.87, 0.98, 0.97)
-    HUD_ROI = (0.02, 0.22, 0.22, 0.34)
+    HUD_ROI = (0.02, 0.22, 0.22, 0.37)
     POPUP_ROI = (0.30, 0.78, 0.70, 0.90)
     ESC_MENU_ROI = (0.15, 0.55, 0.85, 0.65)
     FAILURE_TITLE_ROI = (0.35, 0.16, 0.65, 0.28)
@@ -377,6 +392,14 @@ class AbyssTaskMixin(AbyssPresetMixin):
     NO_TEAM_TIMEOUT = 60
     LEAVE_TIMEOUT = 60
     NPC_ATTEMPTS = 3
+    # Seconds between station title reads in an upper-half fight; faster once a new team shows.
+    HALF_CHECK_INTERVAL = 2.0
+    HALF_CHECK_CANDIDATE_INTERVAL = 0.3
+
+    # The half being fought, and whether the lower half was just entered from the upper one.
+    _abyss_half = None
+    _abyss_lower_entered = False
+    _abyss_last_half_check = 0.0
 
     def configure_abyss(self):
         self.default_config.update({
@@ -572,7 +595,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
     # ---------- stage ----------
 
     def abyss_read_hud(self, frame=None) -> AbyssHud | None:
-        return parse_hud(self._abyss_ocr(self.HUD_ROI, frame=frame))
+        return parse_hud(self._abyss_ocr(self.HUD_ROI, frame=frame), self.height)
 
     def abyss_close_popup(self) -> bool:
         popup = self._abyss_ocr(self.POPUP_ROI, POPUP_RE)
@@ -588,15 +611,60 @@ class AbyssTaskMixin(AbyssPresetMixin):
         self.wait_until(
             lambda: self.is_in_team() or self.abyss_failure_visible(), time_out=10
         )
+        if self._abyss_check_lower_entered():
+            return  # restarting this half; the loaded team is still the upper one
         # The next half or station starts with Zankou (user 2026-12-19).
         switch = getattr(self, "lw_switch_to_zankou_before_combat", None)
         if callable(switch):
             switch("after the fight")
 
+    def _abyss_check_lower_entered(self, hud=None) -> bool:
+        """Note that the upper half ended and the game moved on to the lower one."""
+        if self._abyss_half == HALF_UPPER and not self._abyss_lower_entered:
+            hud = hud or self.abyss_read_hud()
+            if hud is not None and hud.half == HALF_LOWER:
+                self._abyss_lower_entered = True
+        return self._abyss_lower_entered
+
+    def lw_combat_abort_reason(self) -> str | None:
+        """Leave an upper-half fight once the lower half is up, instead of fighting on there."""
+        if reason := super().lw_combat_abort_reason():
+            return reason
+        if self._abyss_half != HALF_UPPER:
+            return None
+        interval = (
+            self.HALF_CHECK_CANDIDATE_INTERVAL
+            if self._roster_monitor().has_signature_candidate
+            else self.HALF_CHECK_INTERVAL
+        )
+        now = clock.now()
+        if now - self._abyss_last_half_check < interval:
+            return None
+        self._abyss_last_half_check = now
+        return "已进入下行线" if self._abyss_check_lower_entered() else None
+
+    def abyss_reset_lower_half(self):
+        """Restart the lower half right after entering it (user 2026-12-25): the camera and
+        position are the fixed start ones again, and the new team is loaded from scratch."""
+        self.log_info("从上行线进入下行线, 重开下半场复位站位和朝向")
+        self.wait_in_team(time_out=10, raise_if_not_found=False)  # ESC is dead mid-transition
+        try:
+            self.abyss_restart_half()
+        except AbyssAbort as e:
+            self.log_warning(f"下半场复位失败, 直接开打: {e}")
+
     def lw_retarget_interrupt(self) -> bool:
         # Lost target plus a checked defeat-all objective means the half is won; skip turning.
         frame = self.frame
-        if frame is None or not hud_check_marks(frame)[0]:
+        if frame is None:
+            return False
+        hud = self.abyss_read_hud(frame)
+        if hud is None:
+            return False
+        if self._abyss_check_lower_entered(hud):
+            self.log_info("已进入下行线, 跳过转身索敌")
+            return True
+        if not hud_check_marks(frame, hud.title_y)[0]:
             return False
         self.log_info("击败目标已勾选, 跳过转身索敌")
         return True
@@ -668,6 +736,10 @@ class AbyssTaskMixin(AbyssPresetMixin):
         current_half = None
         upper_done_since = None
         no_team_since = None
+        record_shown = False
+        self._abyss_record_stars = 0
+        self._abyss_half = None
+        self._abyss_lower_entered = False
         while True:
             if self.abyss_failure_visible():
                 no_team_since = None
@@ -676,12 +748,24 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 self.abyss_restart_half()
                 continue
             self.abyss_close_popup()
+            if self._abyss_lower_entered:
+                self._abyss_lower_entered = False
+                self._abyss_half = current_half = HALF_LOWER
+                restarts = 0
+                upper_done_since = None
+                self.info_set("当前站点", HALF_LOWER)
+                self.abyss_reset_lower_half()
+                continue
             if self.in_combat():
+                if self._abyss_half is None and (hud := self.abyss_read_hud()):
+                    self._abyss_half = hud.half
                 self.abyss_fight()
                 upper_done_since = None
                 continue
             if not self.is_in_team():
                 if self.abyss_handle_record_prompt():
+                    # The prompt only follows a won lower half.
+                    record_shown = True
                     no_team_since = None
                     continue
                 # "去下一站" opens the next station's detail page instead of loading it.
@@ -706,13 +790,15 @@ class AbyssTaskMixin(AbyssPresetMixin):
             if hud is None or hud.half is None:
                 self.sleep(0.5)
                 continue
+            if self._abyss_check_lower_entered(hud):
+                continue
             if hud.half != current_half:
-                current_half = hud.half
+                self._abyss_half = current_half = hud.half
                 restarts = 0
                 self.info_set("当前站点", f"{station_label(hud.station)} {hud.half}")
-            if station_cleared(hud, frame):
+            if station_cleared(hud, frame) or (record_shown and hud.half == HALF_LOWER):
                 return hud
-            if hud_check_marks(frame)[0]:
+            if hud_check_marks(frame, hud.title_y)[0]:
                 upper_done_since = upper_done_since or clock.now()
                 if clock.now() - upper_done_since < self.UPPER_TRANSITION_TIMEOUT:
                     self.sleep(0.3)
@@ -728,7 +814,8 @@ class AbyssTaskMixin(AbyssPresetMixin):
             frame = self.frame
             latest_hud = self.abyss_read_hud(frame)
             if latest_hud and (
-                latest_hud.half != current_half or hud_check_marks(frame)[0]
+                latest_hud.half != current_half
+                or hud_check_marks(frame, latest_hud.title_y)[0]
             ):
                 continue
             self.log_warning(f"{hud.half} {combat_wait:.0f}s 内未进入战斗")
@@ -776,10 +863,12 @@ class AbyssTaskMixin(AbyssPresetMixin):
         return restarts
 
     def abyss_read_stars(self) -> int:
-        stars = 0
+        stars = getattr(self, "_abyss_record_stars", 0)
         for _ in range(3):
             self.sleep(0.4)
-            stars = max(stars, count_hud_checks(self.frame))
+            frame = self.frame
+            hud = self.abyss_read_hud(frame)
+            stars = max(stars, count_hud_checks(frame, hud.title_y if hud else None))
         return stars
 
     # ---------- station exit ----------
@@ -873,6 +962,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
         frame = self.frame
         old = count_record_stars(frame, RECORD_OLD_STARS_X)
         new = count_record_stars(frame, RECORD_NEW_STARS_X)
+        self._abyss_record_stars = new
         pattern = RECORD_CONFIRM_RE if new > old else RECORD_CANCEL_RE
         self.log_info(f"确认记录: 原纪录 {old} 星, 新纪录 {new} 星, 选择 {pattern.pattern}")
         self.wait_until(

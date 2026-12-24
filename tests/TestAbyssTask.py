@@ -122,6 +122,21 @@ class TestAbyssParsing(unittest.TestCase):
             frame[y - 12:y + 12, 350:374] = (150, 90, 255)  # BGR pink
         self.assertEqual(ax.count_hud_checks(frame), 2)
 
+    def test_check_rows_follow_the_station_title(self):
+        # 2026-12-25: the HUD block sat one row lower, so fixed rows read the wave line instead.
+        for title_y in (0.254, 0.292):
+            with self.subTest(title_y=title_y):
+                hud = ax.parse_hud([text("第十站下行线", 0.1, title_y)], H)
+                self.assertAlmostEqual(hud.title_y, title_y, places=2)
+                frame = np.full((H, W, 3), 20, dtype=np.uint8)
+                self.assertFalse(ax.station_cleared(hud, frame))
+                y = int((title_y + ax.HUD_CHECK_ROW_OFFSETS[1]) * H)
+                frame[y - 12:y + 12, 290:314] = (150, 90, 255)
+                self.assertFalse(ax.station_cleared(hud, frame))  # only a time objective
+                y = int((title_y + ax.HUD_CHECK_ROW_OFFSETS[0]) * H)
+                frame[y - 12:y + 12, 290:314] = (150, 90, 255)
+                self.assertTrue(ax.station_cleared(hud, frame))
+
     def test_defeat_check_clears_lower_half_when_wave_counter_is_misread(self):
         frame = np.full((H, W, 3), 20, dtype=np.uint8)
         misread = ax.AbyssHud(8, ax.HALF_LOWER, None)
@@ -181,6 +196,7 @@ class FakeStationTask(ax.AbyssTaskMixin):
         self.abyss_walk_until_combat = Mock(side_effect=list(combat_results))
         self.abyss_fight = Mock()
         self.abyss_restart_half = Mock()
+        self.abyss_reset_lower_half = Mock()
         self.abyss_close_popup = Mock(return_value=False)
         self.abyss_failure_visible = Mock(return_value=False)
         self.in_combat = Mock(return_value=False)
@@ -227,6 +243,22 @@ class TestAbyssStationLoop(unittest.TestCase):
         task.abyss_restart_half.assert_called_once()
         task.abyss_walk_until_combat.assert_not_called()
 
+    def test_record_prompt_proves_the_lower_half_is_won(self):
+        # 2026-12-25: the prompt was cancelled, the checks were not read, and the half restarted.
+        lower = ax.AbyssHud(10, ax.HALF_LOWER, (1, 1))
+        task = FakeStationTask([lower], [])
+        task.is_in_team = Mock(side_effect=[False, True])
+
+        def prompt():
+            task._abyss_record_stars = 3
+            return True
+
+        task.abyss_handle_record_prompt = prompt
+        self.assertEqual(task.abyss_play_station(), lower)
+        task.abyss_walk_until_combat.assert_not_called()
+        task.abyss_restart_half.assert_not_called()
+        self.assertEqual(task.abyss_read_stars(), 3)
+
     def test_repeated_failure_stops_at_restart_limit(self):
         task = FakeStationTask([], [])
         task.abyss_failure_visible = Mock(return_value=True)
@@ -252,14 +284,48 @@ class TestAbyssStationLoop(unittest.TestCase):
         lower = ax.AbyssHud(8, ax.HALF_LOWER, (0, 1))
         done = ax.AbyssHud(8, ax.HALF_LOWER, (1, 1))
         task = FakeStationTask(
-            [upper, upper, upper, lower, done], [False, True, True],
-            cleared=[False, False, False, False, True],
+            [upper, upper, upper, lower, lower, done], [False, True, True],
+            cleared=[False, False, False, False, False, True],
         )
 
         self.assertEqual(task.abyss_play_station(), done)
         task.abyss_walk_until_combat.assert_called_with(8.0)
         self.assertEqual(task.abyss_restart_half.call_count, 1)
+        task.abyss_reset_lower_half.assert_called_once()  # outside the restart budget
         self.assertEqual(task.abyss_fight.call_count, 2)
+
+    def test_lower_half_entered_mid_fight_is_reset_before_fighting_on(self):
+        upper = ax.AbyssHud(10, ax.HALF_UPPER, (1, 1))
+        lower = ax.AbyssHud(10, ax.HALF_LOWER, (1, 1))
+        task = FakeStationTask([upper, lower, lower], [], cleared=[False, False, True])
+        events = []
+        task.in_combat = Mock(side_effect=[True, True, False])
+
+        def fight():
+            events.append("fight")
+            if len(events) == 1:
+                self.assertEqual(task._abyss_half, ax.HALF_UPPER)
+                self.assertTrue(task._abyss_check_lower_entered())
+
+        task.abyss_fight = fight
+        task.abyss_reset_lower_half = lambda: events.append("reset")
+        self.assertEqual(task.abyss_play_station(), lower)
+        self.assertEqual(events, ["fight", "reset", "fight"])
+
+    def test_starting_in_the_lower_half_does_not_reset_it(self):
+        lower = ax.AbyssHud(10, ax.HALF_LOWER, (1, 1))
+        task = FakeStationTask([lower, lower], [True], cleared=[False, True])
+        self.assertEqual(task.abyss_play_station(), lower)
+        task.abyss_reset_lower_half.assert_not_called()
+
+    def test_failed_reset_fights_on_instead_of_stopping_the_task(self):
+        task = object.__new__(ax.AbyssTaskMixin)
+        task.wait_in_team = Mock()
+        task.log_info = Mock()
+        task.log_warning = Mock()
+        task.abyss_restart_half = Mock(side_effect=ax.AbyssAbort("menu"))
+        task.abyss_reset_lower_half()
+        task.log_warning.assert_called_once()
 
     def test_restart_budget_is_per_half_and_aborts_when_exceeded(self):
         upper = ax.AbyssHud(8, ax.HALF_UPPER, (0, 1))
@@ -530,6 +596,7 @@ class TestAbyssRetargetInterrupt(unittest.TestCase):
         task.frame = defeat_frame(checked)
         task.target_enemy_time_out = 3
         task._turn_on_retarget = True
+        task.abyss_read_hud = Mock(return_value=ax.AbyssHud(9, ax.HALF_LOWER, (1, 1)))
         for name in ("is_in_team", "wait_until", "send_key", "sleep", "middle_click",
                      "next_frame", "log_info", "reset_to_false"):
             setattr(task, name, Mock(return_value=False))
@@ -539,6 +606,24 @@ class TestAbyssRetargetInterrupt(unittest.TestCase):
     def test_interrupt_needs_checked_defeat_objective(self):
         self.assertTrue(self.make_task(checked=True).lw_retarget_interrupt())
         self.assertFalse(self.make_task(checked=False).lw_retarget_interrupt())
+
+    def test_entering_the_lower_half_ends_the_upper_fight(self):
+        for entry in ("lw_retarget_interrupt", "lw_combat_abort_reason"):
+            with self.subTest(entry=entry):
+                task = self.make_task(checked=False)
+                self.assertFalse(getattr(task, entry)())  # half unknown: keep fighting
+                task._abyss_half = ax.HALF_UPPER
+                task._abyss_last_half_check = 0.0
+                self.assertTrue(getattr(task, entry)())
+                self.assertTrue(task._abyss_lower_entered)
+
+    def test_upper_half_fight_goes_on_and_reads_the_title_sparingly(self):
+        task = self.make_task(checked=False)
+        task._abyss_half = ax.HALF_UPPER
+        task.abyss_read_hud.return_value = ax.AbyssHud(9, ax.HALF_UPPER, (1, 1))
+        for _ in range(5):
+            self.assertIsNone(task.lw_combat_abort_reason())
+        task.abyss_read_hud.assert_called_once()
 
     def test_cleared_half_ends_combat_without_turning_retarget(self):
         task = self.make_task(checked=True)
