@@ -149,6 +149,20 @@ class TestAbyssParsing(unittest.TestCase):
         # 1/1 is the active last wave, including the live Boss in the incident frame.
         self.assertFalse(ax.station_cleared(full_waves, np.zeros_like(frame)))
 
+    def test_middle_half_hud_and_its_longer_objectives(self):
+        # Real OCR and text ends (2560 wide) of the last station: 452, 523, 540.
+        hud = ax.parse_hud([SimpleNamespace(name=n) for n in ("终点站中行线", "怪物波次", "0/1")])
+        self.assertEqual(hud, ax.AbyssHud(ax.TERMINAL_STATION, ax.HALF_MIDDLE, (0, 1)))
+        frame = np.full((H, W, 3), 20, dtype=np.uint8)
+        for row, text_end in zip(ax.HUD_CHECK_ROWS, (452, 523, 540)):
+            y, x = int(row * H), int((text_end + 40) / 2560 * W)
+            frame[y - 12:y + 12, x:x + 24] = (150, 90, 255)
+        self.assertEqual(ax.count_hud_checks(frame), 3)
+
+    def test_restart_entry_never_matches_the_whole_station_reset(self):
+        self.assertTrue(ax.RESTART_HALF_RE.search("重启当前半场"))
+        self.assertFalse(ax.RESTART_HALF_RE.search("重置本关进度"))
+
     def test_terminal_station_hud_and_card(self):
         # Real OCR of the supplied last-station HUD: "终点站", "下行线", "怪物波次", "11".
         hud = ax.parse_hud([SimpleNamespace(name=n) for n in ("终点站", "下行线", "怪物波次", "11")])
@@ -196,7 +210,7 @@ class FakeStationTask(ax.AbyssTaskMixin):
         self.abyss_walk_until_combat = Mock(side_effect=list(combat_results))
         self.abyss_fight = Mock()
         self.abyss_restart_half = Mock()
-        self.abyss_reset_lower_half = Mock()
+        self.abyss_reset_half = Mock()
         self.abyss_close_popup = Mock(return_value=False)
         self.abyss_failure_visible = Mock(return_value=False)
         self.in_combat = Mock(return_value=False)
@@ -291,7 +305,7 @@ class TestAbyssStationLoop(unittest.TestCase):
         self.assertEqual(task.abyss_play_station(), done)
         task.abyss_walk_until_combat.assert_called_with(8.0)
         self.assertEqual(task.abyss_restart_half.call_count, 1)
-        task.abyss_reset_lower_half.assert_called_once()  # outside the restart budget
+        task.abyss_reset_half.assert_called_once()  # outside the restart budget
         self.assertEqual(task.abyss_fight.call_count, 2)
 
     def test_lower_half_entered_mid_fight_is_reset_before_fighting_on(self):
@@ -305,18 +319,50 @@ class TestAbyssStationLoop(unittest.TestCase):
             events.append("fight")
             if len(events) == 1:
                 self.assertEqual(task._abyss_half, ax.HALF_UPPER)
-                self.assertTrue(task._abyss_check_lower_entered())
+                self.assertTrue(task._abyss_check_next_half())
 
         task.abyss_fight = fight
-        task.abyss_reset_lower_half = lambda: events.append("reset")
+        task.abyss_reset_half = lambda: events.append("reset")
         self.assertEqual(task.abyss_play_station(), lower)
         self.assertEqual(events, ["fight", "reset", "fight"])
+
+    def test_three_half_station_resets_each_new_half_in_any_order(self):
+        # Last station 2026-12-25: "中行线" was unknown and the task stood still until stopped.
+        orders = ((ax.HALF_UPPER, ax.HALF_MIDDLE, ax.HALF_LOWER),
+                  (ax.HALF_MIDDLE, ax.HALF_UPPER, ax.HALF_LOWER),
+                  (ax.HALF_MIDDLE, ax.HALF_LOWER))
+        for order in orders:
+            with self.subTest(order=order):
+                # Each later half is read once on entry and once more after its reset.
+                huds = [ax.AbyssHud(ax.TERMINAL_STATION, order[0], (0, 1))]
+                for half in order[1:]:
+                    huds += [ax.AbyssHud(ax.TERMINAL_STATION, half, (0, 1))] * 2
+                done = ax.AbyssHud(ax.TERMINAL_STATION, ax.HALF_LOWER, (1, 1))
+                huds.append(done)
+                task = FakeStationTask(
+                    huds, [True] * len(order), cleared=[False] * (len(huds) - 1) + [True])
+                self.assertEqual(task.abyss_play_station(), done)
+                self.assertEqual(task.abyss_reset_half.call_count, len(order) - 1)
+                self.assertEqual(task.abyss_fight.call_count, len(order))
+                task.abyss_restart_half.assert_not_called()
+
+    def test_checked_last_station_ends_whichever_half_came_last(self):
+        done = ax.AbyssHud(ax.TERMINAL_STATION, ax.HALF_MIDDLE, (1, 1))
+        task = FakeStationTask([done], [], cleared=[True])
+        self.assertEqual(task.abyss_play_station(), done)
+        task.abyss_walk_until_combat.assert_not_called()
+
+    def test_unreadable_half_stops_with_a_reason_instead_of_idling(self):
+        task = FakeStationTask([ax.AbyssHud(12, None, (0, 1))], [])
+        with patch("src.utils.clock.now", side_effect=range(0, 1000, 20)):
+            with self.assertRaises(ax.AbyssAbort):
+                task.abyss_play_station()
 
     def test_starting_in_the_lower_half_does_not_reset_it(self):
         lower = ax.AbyssHud(10, ax.HALF_LOWER, (1, 1))
         task = FakeStationTask([lower, lower], [True], cleared=[False, True])
         self.assertEqual(task.abyss_play_station(), lower)
-        task.abyss_reset_lower_half.assert_not_called()
+        task.abyss_reset_half.assert_not_called()
 
     def test_failed_reset_fights_on_instead_of_stopping_the_task(self):
         task = object.__new__(ax.AbyssTaskMixin)
@@ -324,7 +370,7 @@ class TestAbyssStationLoop(unittest.TestCase):
         task.log_info = Mock()
         task.log_warning = Mock()
         task.abyss_restart_half = Mock(side_effect=ax.AbyssAbort("menu"))
-        task.abyss_reset_lower_half()
+        task.abyss_reset_half()
         task.log_warning.assert_called_once()
 
     def test_restart_budget_is_per_half_and_aborts_when_exceeded(self):
@@ -615,7 +661,7 @@ class TestAbyssRetargetInterrupt(unittest.TestCase):
                 task._abyss_half = ax.HALF_UPPER
                 task._abyss_last_half_check = 0.0
                 self.assertTrue(getattr(task, entry)())
-                self.assertTrue(task._abyss_lower_entered)
+                self.assertEqual(task._abyss_next_half, ax.HALF_LOWER)
 
     def test_upper_half_fight_goes_on_and_reads_the_title_sparingly(self):
         task = self.make_task(checked=False)

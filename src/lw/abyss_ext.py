@@ -8,6 +8,7 @@ from src.lw.abyss_preset import AbyssPresetMixin
 from src.utils import clock
 
 HALF_UPPER = "上行线"
+HALF_MIDDLE = "中行线"  # the last station has three halves (seen 2026-12-25)
 HALF_LOWER = "下行线"
 FULL_STARS = 3
 # The last station is labelled "终点站" instead of "第十二站"; sort it after every number.
@@ -28,7 +29,7 @@ GO_RE = re.compile(r"前往")
 TAB_RE = re.compile(r"轨外之境")
 START_RE = re.compile(r"开始挑战")
 POPUP_RE = re.compile(r"点击空白区域关闭")
-RESTART_HALF_RE = re.compile(r"重启当前半场")
+RESTART_HALF_RE = re.compile(r"重启当前")  # not "重置本关进度", which drops every half
 FAILURE_RE = re.compile(r"挑战失败")
 CONTINUE_RE = re.compile(r"继续挑战")
 TRAVEL_RE = re.compile(r"^传送$")
@@ -104,7 +105,7 @@ def parse_hud(texts, frame_height=None) -> AbyssHud | None:
     """Parse the top-left stage HUD, e.g. "第八站 下行线" and "怪物波次 1/1"."""
     joined = "".join(_compact(text) for text in texts or [])
     station = station_number(STATION_RE.search(joined))
-    half = HALF_UPPER if "上行" in joined else HALF_LOWER if "下行" in joined else None
+    half = next((h for h in (HALF_UPPER, HALF_MIDDLE, HALF_LOWER) if h[:2] in joined), None)
     if station is None and half is None:
         return None
     wave = None
@@ -261,9 +262,10 @@ def select_station(cards) -> StationCard | None:
 HUD_TITLE_Y = 0.292
 HUD_CHECK_ROW_OFFSETS = (0.104, 0.151, 0.198)
 HUD_CHECK_ROWS = tuple(HUD_TITLE_Y + offset for offset in HUD_CHECK_ROW_OFFSETS)
-HUD_CHECK_X = (0.135, 0.205)
+# The marks follow the text: "三关剩余时间均大于150秒" ends 0.04 right of the two-half wording.
+HUD_CHECK_X = (0.135, 0.250)
 HUD_CHECK_HALF_H = 0.018
-HUD_CHECK_THRESHOLD = 0.015
+HUD_CHECK_THRESHOLD = 0.009  # the same mark size as 0.015 of the former 0.070 wide row
 
 
 def pink_ratio(patch_bgr) -> float:
@@ -395,10 +397,12 @@ class AbyssTaskMixin(AbyssPresetMixin):
     # Seconds between station title reads in an upper-half fight; faster once a new team shows.
     HALF_CHECK_INTERVAL = 2.0
     HALF_CHECK_CANDIDATE_INTERVAL = 0.3
+    HALF_UNREAD_TIMEOUT = 60
 
-    # The half being fought, and whether the lower half was just entered from the upper one.
+    # The half being fought, the ones already played, and the one just entered from another.
     _abyss_half = None
-    _abyss_lower_entered = False
+    _abyss_played_halves = ()
+    _abyss_next_half = None
     _abyss_last_half_check = 0.0
 
     def configure_abyss(self):
@@ -611,26 +615,34 @@ class AbyssTaskMixin(AbyssPresetMixin):
         self.wait_until(
             lambda: self.is_in_team() or self.abyss_failure_visible(), time_out=10
         )
-        if self._abyss_check_lower_entered():
-            return  # restarting this half; the loaded team is still the upper one
+        if self._abyss_check_next_half():
+            return  # restarting this half; the loaded team is still the previous one
         # The next half or station starts with Zankou (user 2026-12-19).
         switch = getattr(self, "lw_switch_to_zankou_before_combat", None)
         if callable(switch):
             switch("after the fight")
 
-    def _abyss_check_lower_entered(self, hud=None) -> bool:
-        """Note that the upper half ended and the game moved on to the lower one."""
-        if self._abyss_half == HALF_UPPER and not self._abyss_lower_entered:
+    def _abyss_set_half(self, half: str):
+        self._abyss_half = half
+        self._abyss_played_halves = (*self._abyss_played_halves, half)
+
+    def _abyss_check_next_half(self, hud=None) -> bool:
+        """Note that a half ended and the game moved on to one not played yet.
+
+        The lower half is the last one. The order of the other two is not assumed: the first
+        recorded entry of the last station started in the middle half.
+        """
+        if self._abyss_half in (HALF_UPPER, HALF_MIDDLE) and not self._abyss_next_half:
             hud = hud or self.abyss_read_hud()
-            if hud is not None and hud.half == HALF_LOWER:
-                self._abyss_lower_entered = True
-        return self._abyss_lower_entered
+            if hud and hud.half and hud.half not in (self._abyss_half, *self._abyss_played_halves):
+                self._abyss_next_half = hud.half
+        return self._abyss_next_half is not None
 
     def lw_combat_abort_reason(self) -> str | None:
-        """Leave an upper-half fight once the lower half is up, instead of fighting on there."""
+        """Leave a fight once the next half is up, instead of fighting on there."""
         if reason := super().lw_combat_abort_reason():
             return reason
-        if self._abyss_half != HALF_UPPER:
+        if self._abyss_half not in (HALF_UPPER, HALF_MIDDLE):
             return None
         interval = (
             self.HALF_CHECK_CANDIDATE_INTERVAL
@@ -641,17 +653,17 @@ class AbyssTaskMixin(AbyssPresetMixin):
         if now - self._abyss_last_half_check < interval:
             return None
         self._abyss_last_half_check = now
-        return "已进入下行线" if self._abyss_check_lower_entered() else None
+        return f"已进入{self._abyss_next_half}" if self._abyss_check_next_half() else None
 
-    def abyss_reset_lower_half(self):
-        """Restart the lower half right after entering it (user 2026-12-25): the camera and
+    def abyss_reset_half(self):
+        """Restart a half right after entering it (user 2026-12-25): the camera and
         position are the fixed start ones again, and the new team is loaded from scratch."""
-        self.log_info("从上行线进入下行线, 重开下半场复位站位和朝向")
+        self.log_info(f"进入{self._abyss_half}, 重开这一层复位站位和朝向")
         self.wait_in_team(time_out=10, raise_if_not_found=False)  # ESC is dead mid-transition
         try:
             self.abyss_restart_half()
         except AbyssAbort as e:
-            self.log_warning(f"下半场复位失败, 直接开打: {e}")
+            self.log_warning(f"{self._abyss_half}复位失败, 直接开打: {e}")
 
     def lw_retarget_interrupt(self) -> bool:
         # Lost target plus a checked defeat-all objective means the half is won; skip turning.
@@ -661,8 +673,8 @@ class AbyssTaskMixin(AbyssPresetMixin):
         hud = self.abyss_read_hud(frame)
         if hud is None:
             return False
-        if self._abyss_check_lower_entered(hud):
-            self.log_info("已进入下行线, 跳过转身索敌")
+        if self._abyss_check_next_half(hud):
+            self.log_info(f"已进入{self._abyss_next_half}, 跳过转身索敌")
             return True
         if not hud_check_marks(frame, hud.title_y)[0]:
             return False
@@ -729,7 +741,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
         ))
 
     def abyss_play_station(self) -> AbyssHud:
-        """Fight both halves until the lower half reports all waves cleared."""
+        """Fight every half until the lower one reports all waves cleared."""
         max_restarts = self._abyss_int(self.CONF_MAX_RESTARTS, 3, 0, 20)
         combat_wait = self._abyss_combat_wait()
         restarts = 0
@@ -738,8 +750,10 @@ class AbyssTaskMixin(AbyssPresetMixin):
         no_team_since = None
         record_shown = False
         self._abyss_record_stars = 0
+        unread_since = None
         self._abyss_half = None
-        self._abyss_lower_entered = False
+        self._abyss_played_halves = ()
+        self._abyss_next_half = None
         while True:
             if self.abyss_failure_visible():
                 no_team_since = None
@@ -748,23 +762,25 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 self.abyss_restart_half()
                 continue
             self.abyss_close_popup()
-            if self._abyss_lower_entered:
-                self._abyss_lower_entered = False
-                self._abyss_half = current_half = HALF_LOWER
+            if self._abyss_next_half:
+                current_half = self._abyss_next_half
+                self._abyss_next_half = None
+                self._abyss_set_half(current_half)
                 restarts = 0
                 upper_done_since = None
-                self.info_set("当前站点", HALF_LOWER)
-                self.abyss_reset_lower_half()
+                self.info_set("当前站点", current_half)
+                self.abyss_reset_half()
                 continue
             if self.in_combat():
-                if self._abyss_half is None and (hud := self.abyss_read_hud()):
-                    self._abyss_half = hud.half
+                if self._abyss_half is None and (hud := self.abyss_read_hud()) and hud.half:
+                    self._abyss_set_half(hud.half)
                 self.abyss_fight()
                 upper_done_since = None
+                unread_since = None
                 continue
             if not self.is_in_team():
                 if self.abyss_handle_record_prompt():
-                    # The prompt only follows a won lower half.
+                    # The prompt only follows a won station.
                     record_shown = True
                     no_team_since = None
                     continue
@@ -788,22 +804,30 @@ class AbyssTaskMixin(AbyssPresetMixin):
             frame = self.frame
             hud = self.abyss_read_hud(frame)
             if hud is None or hud.half is None:
+                # Never idle silently: an unknown half name left the task standing for 3 minutes.
+                unread_since = unread_since or clock.now()
+                if clock.now() - unread_since > self.HALF_UNREAD_TIMEOUT:
+                    raise AbyssAbort("左上角没读出上行线/中行线/下行线")
                 self.sleep(0.5)
                 continue
-            if self._abyss_check_lower_entered(hud):
+            unread_since = None
+            if self._abyss_check_next_half(hud):
                 continue
             if hud.half != current_half:
-                self._abyss_half = current_half = hud.half
+                current_half = hud.half
+                self._abyss_set_half(current_half)
                 restarts = 0
                 self.info_set("当前站点", f"{station_label(hud.station)} {hud.half}")
-            if station_cleared(hud, frame) or (record_shown and hud.half == HALF_LOWER):
+            if station_cleared(hud, frame) or record_shown:
                 return hud
             if hud_check_marks(frame, hud.title_y)[0]:
                 upper_done_since = upper_done_since or clock.now()
                 if clock.now() - upper_done_since < self.UPPER_TRANSITION_TIMEOUT:
                     self.sleep(0.3)
                     continue
-                self.log_warning("上半场已完成但未进入下半场")
+                self.log_warning(f"{hud.half}已完成但未进入下一层")
+                if hud.station == TERMINAL_STATION:
+                    return hud  # "三关均击败所有敌人" is checked: whichever half came last
             upper_done_since = None
             if self.abyss_walk_until_combat(combat_wait):
                 self.abyss_fight()
@@ -949,7 +973,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
         if not self.is_in_team():
             return False
         hud = self.abyss_read_hud()
-        if hud is None or hud.half != HALF_UPPER:
+        if hud is None or hud.half not in (HALF_UPPER, HALF_MIDDLE):
             return False
         if choice == EXIT_NEXT:
             return old_station is None or hud.station != old_station
