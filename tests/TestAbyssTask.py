@@ -211,6 +211,8 @@ class FakeStationTask(ax.AbyssTaskMixin):
         self.abyss_fight = Mock()
         self.abyss_restart_half = Mock()
         self.abyss_reset_half = Mock()
+        self.abyss_read_lines = Mock(return_value=[])
+        self._abyss_attendant_near = Mock(return_value=False)
         self.abyss_close_popup = Mock(return_value=False)
         self.abyss_failure_visible = Mock(return_value=False)
         self.in_combat = Mock(return_value=False)
@@ -391,7 +393,7 @@ class TestAbyssStationLoop(unittest.TestCase):
         task.log_info = Mock()
 
         self.assertEqual(task.abyss_play_station(), done)
-        task.operate_click.assert_called_once_with(start, action_name="abyss_start", interval=2)
+        task.operate_click.assert_called_once_with(start)
 
     def test_cleared_upper_half_waits_for_transition_without_walking(self):
         task = FakeStationTask(
@@ -963,6 +965,7 @@ class StartTask(ax.AbyssTaskMixin):
         self.config[self.CONF_PRESET_ENABLE] = preset_enabled
         self.events = []
         self.start_visible = True
+        self.abyss_read_lines = Mock(return_value=[])
         self.ensure_preset_formation = Mock(
             side_effect=lambda: self.events.append("preset") or preset_ok
         )

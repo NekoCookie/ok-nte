@@ -4,12 +4,16 @@ import re
 from dataclasses import dataclass, field
 
 import numpy as np
+from src.lw.abyss_lines import (
+    HALF_LOWER,
+    HALF_MIDDLE,
+    HALF_UPPER,
+    HALVES,
+    AbyssLinesMixin,
+)
 from src.lw.abyss_preset import AbyssPresetMixin
 from src.utils import clock
 
-HALF_UPPER = "上行线"
-HALF_MIDDLE = "中行线"  # the last station has three halves (seen 2026-12-25)
-HALF_LOWER = "下行线"
 FULL_STARS = 3
 # The last station is labelled "终点站" instead of "第十二站"; sort it after every number.
 TERMINAL_STATION = 99
@@ -105,7 +109,7 @@ def parse_hud(texts, frame_height=None) -> AbyssHud | None:
     """Parse the top-left stage HUD, e.g. "第八站 下行线" and "怪物波次 1/1"."""
     joined = "".join(_compact(text) for text in texts or [])
     station = station_number(STATION_RE.search(joined))
-    half = next((h for h in (HALF_UPPER, HALF_MIDDLE, HALF_LOWER) if h[:2] in joined), None)
+    half = next((h for h in HALVES if h[:2] in joined), None)
     if station is None and half is None:
         return None
     wave = None
@@ -347,7 +351,7 @@ class AbyssAbort(Exception):
     """The abyss run cannot recover automatically and must stop."""
 
 
-class AbyssTaskMixin(AbyssPresetMixin):
+class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     """[lw] Screen-driven Off-Track Realm workflow built on RU navigation and combat."""
 
     # Halves can swap the team without leaving combat: watch for it here only.
@@ -441,6 +445,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
     def abyss_run(self):
         self._abyss_station_count = 0
         self._abyss_cleared = 0
+        self._abyss_reset_lines()
         self.info_set("完成站点", 0)
         self.abyss_prepare_start()
         if not self.abyss_in_stage() and not self.abyss_failure_visible():
@@ -453,9 +458,15 @@ class AbyssTaskMixin(AbyssPresetMixin):
         replays = 0
         while True:
             hud = self.abyss_play_station()
+            if hud is None:  # the last station's page has no line left to start
+                self._abyss_cleared += 1
+                self.info_set("完成站点", self._abyss_cleared)
+                self.ensure_main()
+                break
             stars = self.abyss_read_stars()
             self.log_info(f"{station_label(hud.station)}通关, 星数 {stars}/{FULL_STARS}")
             choice = self.abyss_leave_station(hud, stars, replays)
+            self._abyss_reset_lines()
             if choice == EXIT_REPLAY:
                 replays += 1
                 continue
@@ -558,7 +569,11 @@ class AbyssTaskMixin(AbyssPresetMixin):
             settle_time=0.5,
         ))
 
-    def abyss_enter_first_unfinished_station(self) -> bool:
+    def abyss_abort(self, reason: str):
+        raise AbyssAbort(reason)
+
+    def abyss_enter_first_unfinished_station(self, number: int | None = None) -> bool:
+        """Start the first station short of full stars, or the given one."""
         if not self._abyss_wait_station_page():
             raise AbyssAbort("未识别到站点列表")
         self.abyss_claim_seal_rewards()
@@ -570,7 +585,10 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 self.log_info(
                     "站点星数: " + ", ".join(f"{station_label(c.number)}:{c.stars}" for c in cards)
                 )
-                if card := select_station(cards):
+                card = select_station(cards) if number is None else next(
+                    (card for card in cards if card.number == number), None
+                )
+                if card:
                     self.log_info(f"选择{station_label(card.number)}, 当前星数 {card.stars}")
                     self.operate_click(card.box)
                     return self.abyss_start_challenge()
@@ -585,12 +603,15 @@ class AbyssTaskMixin(AbyssPresetMixin):
         )
         if not buttons:
             raise AbyssAbort("未识别到开始挑战按钮")
-        if not self.abyss_apply_preset_team():
+        if self.abyss_read_lines():
+            if self.config.get(self.CONF_PRESET_ENABLE, False):
+                self.log_warning("终点站有三队, 预设编队只支持两队, 沿用游戏里已配好的队伍")
+        elif not self.abyss_apply_preset_team():
             raise AbyssAbort("预设编队套用或头像核对失败")
         buttons = self._abyss_ocr(self.START_ROI, START_RE) or buttons
         self.wait_until(
             lambda: not self._abyss_ocr(self.START_ROI, START_RE),
-            pre_action=lambda: self.operate_click(buttons[0], interval=2),
+            pre_action=lambda: self.abyss_press_start(buttons[0]),
             time_out=15,
         )
         self.wait_in_team(time_out=60)
@@ -740,8 +761,62 @@ class AbyssTaskMixin(AbyssPresetMixin):
             settle_time=0.3,
         ))
 
-    def abyss_play_station(self) -> AbyssHud:
-        """Fight every half until the lower one reports all waves cleared."""
+    def _abyss_begin_stage(self):
+        self._abyss_half = None
+        self._abyss_played_halves = ()
+        self._abyss_next_half = None
+
+    def _abyss_attendant_near(self) -> bool:
+        """The attendant only stands in a won stage; far away only her distance shows."""
+        if self.find_interac() or self.abyss_find_npc():
+            return True
+        self.rotate_and_find(self.abyss_find_npc, self.find_interac)
+        return bool(self.find_interac() or self.abyss_find_npc())
+
+    def _abyss_finish_line(self, hud: AbyssHud) -> bool:
+        """After a won half: True when the station is done, else the next line is running."""
+        if self._abyss_line_done(hud.half) or not self._abyss_lines_left:
+            return True
+        self.abyss_next_line(hud)
+        self._abyss_begin_stage()
+        return False
+
+    def abyss_next_line(self, hud: AbyssHud):
+        """Leave a won line of the last station and start the next one."""
+        self.log_info(f"{station_label(hud.station)}{hud.half}已打赢, 去打下一条线")
+        self.screenshot("abyss_line_won")
+        options = self.abyss_talk_to_npc()
+        # Ending the trip always works: the station is entered again from the entrance.
+        choice = next(key for key in (EXIT_NEXT, EXIT_END, EXIT_REPLAY) if key in options)
+        self.log_info(f"乘务员选项: {choice} (可选 {', '.join(options)})")
+        self.wait_until(
+            lambda: not self.abyss_read_dialog_options(),
+            pre_action=lambda: self.operate_click(options[choice], interval=2),
+            time_out=10,
+        )
+        if choice == EXIT_END:
+            self.wait_in_team(time_out=60, raise_if_not_found=False)
+            if not self.abyss_enter_first_unfinished_station(TERMINAL_STATION):
+                raise AbyssAbort("没有回到终点站")
+        elif not self.wait_until(
+            lambda: self._abyss_left_line(hud.half),
+            pre_action=self.abyss_handle_record_prompt,
+            time_out=self.LEAVE_TIMEOUT,
+            settle_time=0.5,
+        ):
+            raise AbyssAbort("选择乘务员选项后未进入下一条线")
+
+    def _abyss_left_line(self, old_half: str) -> bool:
+        if self._abyss_ocr(self.START_ROI, START_RE):
+            return True
+        hud = self.abyss_read_hud() if self.is_in_team() else None
+        return bool(hud and hud.half and hud.half != old_half)
+
+    def abyss_play_station(self) -> AbyssHud | None:
+        """Fight every half until the lower one reports all waves cleared.
+
+        None when the last station's detail page is back with every line played.
+        """
         max_restarts = self._abyss_int(self.CONF_MAX_RESTARTS, 3, 0, 20)
         combat_wait = self._abyss_combat_wait()
         restarts = 0
@@ -751,9 +826,9 @@ class AbyssTaskMixin(AbyssPresetMixin):
         record_shown = False
         self._abyss_record_stars = 0
         unread_since = None
-        self._abyss_half = None
-        self._abyss_played_halves = ()
-        self._abyss_next_half = None
+        start_since = None
+        fought = False
+        self._abyss_begin_stage()
         while True:
             if self.abyss_failure_visible():
                 no_team_since = None
@@ -763,6 +838,8 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 continue
             self.abyss_close_popup()
             if self._abyss_next_half:
+                self._abyss_line_done(self._abyss_half)
+                fought = False
                 current_half = self._abyss_next_half
                 self._abyss_next_half = None
                 self._abyss_set_half(current_half)
@@ -775,6 +852,8 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 if self._abyss_half is None and (hud := self.abyss_read_hud()) and hud.half:
                     self._abyss_set_half(hud.half)
                 self.abyss_fight()
+                fought = True
+                start_since = None
                 upper_done_since = None
                 unread_since = None
                 continue
@@ -787,7 +866,15 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 # "去下一站" opens the next station's detail page instead of loading it.
                 if start := self._abyss_ocr(self.START_ROI, START_RE):
                     self.log_info("站点详情页, 点击开始挑战")
-                    self.operate_click(start[0], action_name="abyss_start", interval=2)
+                    if fought and self._abyss_half:
+                        self._abyss_line_done(self._abyss_half)  # back on the page after a win
+                    current_half, fought, record_shown = None, False, False
+                    self._abyss_begin_stage()
+                    if not self.abyss_press_start(start[0]):
+                        return None
+                    start_since = start_since or clock.now()
+                    if clock.now() - start_since > self.START_PAGE_TIMEOUT:
+                        raise AbyssAbort("一直停在站点详情页, 请检查队伍是否配齐")
                     no_team_since = None
                     self.sleep(0.5)
                     continue
@@ -801,6 +888,7 @@ class AbyssTaskMixin(AbyssPresetMixin):
                     self.sleep(0.5)
                 continue
             no_team_since = None
+            start_since = None
             frame = self.frame
             hud = self.abyss_read_hud(frame)
             if hud is None or hud.half is None:
@@ -819,7 +907,10 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 restarts = 0
                 self.info_set("当前站点", f"{station_label(hud.station)} {hud.half}")
             if station_cleared(hud, frame) or record_shown:
-                return hud
+                if self._abyss_finish_line(hud):
+                    return hud
+                current_half, fought, record_shown = None, False, False
+                continue
             if hud_check_marks(frame, hud.title_y)[0]:
                 upper_done_since = upper_done_since or clock.now()
                 if clock.now() - upper_done_since < self.UPPER_TRANSITION_TIMEOUT:
@@ -827,10 +918,15 @@ class AbyssTaskMixin(AbyssPresetMixin):
                     continue
                 self.log_warning(f"{hud.half}已完成但未进入下一层")
                 if hud.station == TERMINAL_STATION:
-                    return hud  # "三关均击败所有敌人" is checked: whichever half came last
+                    # "三关均击败所有敌人" is checked: whichever half came last
+                    if self._abyss_finish_line(hud):
+                        return hud
+                    current_half, fought, upper_done_since = None, False, None
+                    continue
             upper_done_since = None
             if self.abyss_walk_until_combat(combat_wait):
                 self.abyss_fight()
+                fought = True
                 continue
             if self.abyss_failure_visible():
                 continue
@@ -842,6 +938,20 @@ class AbyssTaskMixin(AbyssPresetMixin):
                 or hud_check_marks(frame, latest_hud.title_y)[0]
             ):
                 continue
+            # "三关均击败所有敌人" can stay unchecked while other lines are open: the last wave
+            # was fought and nobody is left, so look for the attendant before fighting again.
+            if (
+                fought and latest_hud and latest_hud.station == TERMINAL_STATION
+                and latest_hud.wave and latest_hud.wave[0] == latest_hud.wave[1]
+                and self._abyss_attendant_near()
+            ):
+                if self._abyss_lines_left is None:  # started inside a line: the page knows
+                    self._abyss_lines_left = set(HALVES)
+                if self._abyss_finish_line(latest_hud):
+                    return latest_hud
+                current_half, fought = None, False
+                continue
+            fought = False
             self.log_warning(f"{hud.half} {combat_wait:.0f}s 内未进入战斗")
             restarts = self._abyss_count_restart(restarts, max_restarts)
             self.abyss_restart_half()
