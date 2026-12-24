@@ -75,6 +75,7 @@ class CityDeliverySpeedTest(unittest.TestCase):
             driver_close = "tab"  # 哪个按钮能关掉司机面板
             need_self = ()
             special = ()
+            finished = ()
             title_at, tag_delay = 0.0, 0.3
 
             def __init__(self):
@@ -96,6 +97,8 @@ class CityDeliverySpeedTest(unittest.TestCase):
                     if self.title and clock.t - self.title_at >= self.tag_delay:
                         special = self.title in self.special
                         found.append(_Box("特殊订单" if special else "货运订单", 0.80, 0.186))
+                    if self.title in self.finished:
+                        found.append(_Box("已完成", 0.83, 0.87))
                     if self.in_transit:
                         found.append(_Box("派遣中", 0.83, 0.87))
                 if self.toast:
@@ -247,7 +250,7 @@ class CityDeliverySpeedTest(unittest.TestCase):
         self.assertEqual(task.entered, 1)
         self.assertEqual(task.clicks.count("同城派送"), 2)
 
-    def orders_task(self, listed, *, visible=3):
+    def orders_task(self, listed, *, visible=3, done="已完成的单"):
         """真实的 _cd_pick, 假的列表: 一次露出 visible 行, 滚一下走 2 行。"""
         flow = self.flow
         self.assertTrue(cdp.patch_plugin_task(self.Task()))
@@ -255,22 +258,28 @@ class CityDeliverySpeedTest(unittest.TestCase):
         class Task(flow.CityDeliveryMixin):
             top, _cd_scrolled, _cd_refresh_used = 0, False, 0
             log_info = log_debug = lambda *_: None
+            scrolled_down = 0
 
             def scroll_relative(self, _x, _y, count):
                 move = 2 if count < 0 else -3
+                self.scrolled_down += count < 0
                 self.top = min(max(self.top + move, 0), max(len(listed) - visible, 0))
 
             def sleep(self, _seconds):
                 pass
 
-        def read_orders(_self):
+        def read_list(_self, _flow):
+            _self._lw_cd_done_seen = any(name == done for name, _ in listed[_self.top:_self.top + visible])
             shown = listed[_self.top:_self.top + visible]
-            return [flow.OrderRow(i, name, 200, 400 + i, stars, False)
+            end = next((i for i, (name, _) in enumerate(listed) if name == done), len(listed))
+            return [flow.OrderRow(i, name, 200, 400 + i, stars, _self.top + i >= end)
                     for i, (name, stars) in enumerate(shown)]
 
         from src.lw import city_delivery_orders as orders
 
-        Task.read_orders = orders.wrap_read_orders(read_orders, flow)
+        fake = patch.object(orders, "read_list", read_list)
+        fake.start()
+        self.addCleanup(fake.stop)
         task = Task()
         task._cd_skip = set()
         orders._reset(task)
@@ -287,6 +296,21 @@ class CityDeliverySpeedTest(unittest.TestCase):
             names.append(row.name)
             listed.remove((row.name, row.stars))
         self.assertEqual(names, ["戊运送", "丁运送", "甲运送", "乙运送"])
+
+    def test_scan_stops_at_the_first_finished_order(self):
+        listed = [("甲运送", 3), ("乙运送", 3), ("丙运送", 4), ("丁运送", 1), ("已完成的单", 3),
+                  ("戊运送", 5), ("己运送", 5)]
+        task = self.orders_task(listed)
+        self.assertEqual(task._cd_pick().name, "丙运送")
+        self.assertEqual(task.scrolled_down, 1)
+        listed.pop(2)
+        self.assertEqual(task._cd_pick().name, "甲运送")
+
+    def test_finished_order_that_slipped_through_is_skipped(self):
+        task, _ = self.run_once(1, patched=True, finished=("订单甲",))
+        self.assertEqual(task.done, {"订单乙"})
+        self.assertEqual(task.clicks.count("派遣"), 1)
+        self.assertTrue(any("跳过 订单甲（已完成）" in line for line in task.logs))
 
     def test_skipped_order_stays_skipped_after_rows_shift(self):
         # 2026-12-23 21:54: 跳过的「救护车服务」换了行, 又被选中。
@@ -308,23 +332,46 @@ class CityDeliverySpeedTest(unittest.TestCase):
         self.assertEqual(task.entered, 2)
         self.assertEqual(task.done, {"订单乙"})
 
-    def test_all_order_names_get_their_own_stars(self):
-        # 2026-12-22 22:11 的列表: 「农产品运输」没被认出, 它的 4 星算给了 1 星的「自行车运送」。
+    def read(self, listed, texts=()):
+        """listed: (名字, 左边界, 名字中心 y, 画几颗金星); 坐标取自 2560x1440 现场图。"""
         core = importlib.import_module("city_delivery.core")
         self.assertTrue(cdp.patch_plugin_task(self.Task()))
-        listed = (("自行车运送", 422, 1), ("农产品运输", 579, 4), ("生鲜运送", 732, 2),
-                  ("食品饮料快送", 887, 2), ("没见过的名字", 1041, 3), ("高价值物品派送", 1196, 5))
         frame = np.zeros((1440, 2560, 3), np.uint8)
-        rects = []
-        for name, cy, stars in listed:
-            rects.append(core.Rect(name, 188, cy - 20, 190, 40))
+        rects = [core.Rect(name, x, cy - 13, 100, 26) for name, x, cy in texts]
+        for name, x, cy, stars in listed:
+            rects.append(core.Rect(name, x, cy - 25, 180 + 41 * 7 - x, 50))
+            frame[cy + 40:cy + 82, 95:160] = (30, 170, 250)  # 左边金色箱子图标
             for i in range(stars):
                 frame[cy + 48:cy + 74, 186 + 37 * i:208 + 37 * i] = (30, 170, 250)
+        return self.flow.read_rows(rects, frame)
 
-        rows = {row.name: row.stars for row in self.flow.read_rows(rects, frame)}
+    def test_every_order_is_read_with_its_own_stars(self):
+        # 12-22「农产品运输」、12-24「日用品采购」没被认出; 12-24 图标拼成「中」, 3 星算成 4 星。
+        rows = self.read((("自行车运送", 180, 267, 1), ("农产品运输", 180, 422, 4),
+                          ("日用品采购", 181, 577, 4), ("没见过的名字", 179, 732, 2),
+                          ("中高价值物品派送", 100, 887, 3), ("高价值物品派送", 180, 1041, 5)))
 
-        self.assertEqual(rows, {name: stars for name, _, stars in listed if name != "没见过的名字"})
-        self.assertEqual(self.flow.pick_row(self.flow.read_rows(rects[:4], frame)).name, "农产品运输")
+        self.assertEqual([row.stars for row in rows], [1, 4, 4, 2, 3, 0])
+        self.assertEqual(rows[4].name, "高价值物品派送")
+        self.assertEqual(self.flow.pick_row(rows).name, "农产品运输")
+
+    def test_nothing_from_the_first_finished_order_down_is_picked(self):
+        # 2026-12-24 23:32: 最下面的「救护车服务」被切掉半截, 「已完成」没露出来, 点进去后失败。
+        rows = self.read(
+            (("鲜花派送", 180, 377, 2), ("神秘货物运送", 178, 531, 1), ("家具运送", 177, 685, 3),
+             ("救护车服务", 179, 840, 4)),
+            (("4天后刷新", 73, 612), ("已完成", 487, 614), ("已完成", 507, 767)),
+        )
+
+        self.assertEqual([row.taken for row in rows], [False, True, True, True])
+        self.assertEqual(self.flow.pick_row(rows).name, "鲜花派送")
+
+    def test_countdown_marks_the_order_in_transit(self):
+        rows = self.read(
+            (("高价值物品派送", 180, 346, 3), ("拍卖物派送", 180, 501, 5), ("鲜花派送", 180, 655, 1)),
+            (("27分钟23秒", 470, 425), ("1小时49分钟", 466, 580)),
+        )
+        self.assertEqual([row.taken for row in rows], [True, True, False])
 
     def test_same_name_order_waits_full_time(self):
         self.assertTrue(cdp.patch_plugin_task(self.Task()))

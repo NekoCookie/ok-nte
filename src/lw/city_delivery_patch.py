@@ -70,7 +70,7 @@ PLUS_RECLICKS = 2
 
 
 # 插件漏掉的订单名结尾。
-EXTRA_ORDER_SUFFIXES = ("运输", "快送")
+EXTRA_ORDER_SUFFIXES = ("运输", "快送", "采购")
 ROW_PITCH_TOLERANCE = 0.1
 
 
@@ -207,6 +207,7 @@ def wrap_enter_city_delivery(original, flow):
 def wrap_skip_row(original):
     @wraps(original)
     def skip_row(self, row, reason):
+        reason = self.__dict__.pop("_lw_cd_skip_reason", None) or reason
         result = original(self, row, reason)
         self.info_set(f"跳过 {row.name} ({row.stars}星)", reason)
         return result
