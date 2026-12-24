@@ -212,7 +212,7 @@ class FakeStationTask(ax.AbyssTaskMixin):
         self.abyss_restart_half = Mock()
         self.abyss_reset_half = Mock()
         self.abyss_read_lines = Mock(return_value=[])
-        self._abyss_attendant_near = Mock(return_value=False)
+        self._abyss_line_won = Mock(return_value=False)
         self.abyss_close_popup = Mock(return_value=False)
         self.abyss_failure_visible = Mock(return_value=False)
         self.in_combat = Mock(return_value=False)
@@ -849,6 +849,8 @@ class TestAbyssRecordPrompt(unittest.TestCase):
 
 
 class NpcTask(ax.AbyssTaskMixin):
+    frame = None
+
     def __init__(self, texts):
         self.texts = texts
 

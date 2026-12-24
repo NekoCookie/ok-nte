@@ -21,6 +21,7 @@ LINE_STATUS_MIN_X = 0.80
 LINE_ROW_TOLERANCE = 0.03
 # The free card area between the avatars and the "+" button, below the line name.
 LINE_CLICK_X = 0.731
+LINE_STATUS_NAMES = {True: "通关", False: "未通关", None: "未读出"}
 LINE_CLICK_DY = 0.0995
 
 
@@ -92,7 +93,11 @@ class AbyssLinesMixin:
             line = self._abyss_choose_line(lines)
             if line is None:
                 return False
-            self.log_info(f"终点站选择{line.half}")
+            status = ", ".join(
+                f"{item.half}{LINE_STATUS_NAMES[item.cleared]}"
+                for item in lines
+            )
+            self.log_info(f"终点站选择{line.half} ({status})")
             self.operate_click(LINE_CLICK_X, line.y + LINE_CLICK_DY, after_sleep=0.6)
         self.operate_click(start)
         self._abyss_start_pressed = clock.now()

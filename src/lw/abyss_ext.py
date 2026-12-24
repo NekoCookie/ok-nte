@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 import numpy as np
+from src.lw.abyss_door import find_door_marker
 from src.lw.abyss_lines import (
     HALF_LOWER,
     HALF_MIDDLE,
@@ -12,6 +13,7 @@ from src.lw.abyss_lines import (
     AbyssLinesMixin,
 )
 from src.lw.abyss_preset import AbyssPresetMixin
+from src.lw.hunter_treasure import turn_key
 from src.utils import clock
 
 FULL_STARS = 3
@@ -35,6 +37,7 @@ START_RE = re.compile(r"开始挑战")
 POPUP_RE = re.compile(r"点击空白区域关闭")
 RESTART_HALF_RE = re.compile(r"重启当前")  # not "重置本关进度", which drops every half
 FAILURE_RE = re.compile(r"挑战失败")
+WIN_BANNER_RE = re.compile(r"挑战成功|挑战完成|挑战胜利|战斗胜利")
 CONTINUE_RE = re.compile(r"继续挑战")
 TRAVEL_RE = re.compile(r"^传送$")
 NPC_RE = re.compile(r"浮游小姐")
@@ -398,6 +401,10 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     NO_TEAM_TIMEOUT = 60
     LEAVE_TIMEOUT = 60
     NPC_ATTEMPTS = 3
+    # Where the banner of a won fight can show; its exact place in this mode is unmeasured.
+    WIN_BANNER_ROI = (0.25, 0.10, 0.75, 0.45)
+    WIN_SIGN_TIMEOUT = 4
+    DOOR_TURN_LIMIT = 4
     # Seconds between station title reads in an upper-half fight; faster once a new team shows.
     HALF_CHECK_INTERVAL = 2.0
     HALF_CHECK_CANDIDATE_INTERVAL = 0.3
@@ -766,12 +773,40 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
         self._abyss_played_halves = ()
         self._abyss_next_half = None
 
-    def _abyss_attendant_near(self) -> bool:
-        """The attendant only stands in a won stage; far away only her distance shows."""
-        if self.find_interac() or self.abyss_find_npc():
-            return True
-        self.rotate_and_find(self.abyss_find_npc, self.find_interac)
-        return bool(self.find_interac() or self.abyss_find_npc())
+    def _abyss_line_won(self, hud: AbyssHud, fought: bool) -> bool:
+        """Whether this line of the last station is won although its objective is unchecked.
+
+        "三关均击败所有敌人" waits for all three lines. The attendant's door icon shows only in
+        a won stage and stays there; the banner right after the fight is gone in seconds.
+        """
+        if hud.station != TERMINAL_STATION or not hud.wave or hud.wave[0] != hud.wave[1]:
+            return False
+        seen = set()
+
+        def won():
+            if find_door_marker(self.frame):
+                self.log_info("看到乘务员的门图标, 本条线已打赢")
+                return True
+            if not fought:
+                return False
+            names = [_compact(text) for text in self._abyss_ocr(self.WIN_BANNER_ROI)]
+            seen.update(names)
+            if banner := next((name for name in names if WIN_BANNER_RE.search(name)), None):
+                self.log_info(f"看到结算横幅: {banner}")
+                return True
+            return False
+
+        if not fought:
+            return won()
+        result = False
+        deadline = clock.now() + self.WIN_SIGN_TIMEOUT
+        while not (result := won()) and clock.now() < deadline:
+            if self.lw_enemy_in_sight():  # combat only seemed over
+                return False
+            self.sleep(0.2)
+            self.next_frame()
+        self.log_info(f"战斗结束后画面中上部的文字: {sorted(seen)}")
+        return result
 
     def _abyss_finish_line(self, hud: AbyssHud) -> bool:
         """After a won half: True when the station is done, else the next line is running."""
@@ -924,6 +959,13 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
                     current_half, fought, upper_done_since = None, False, None
                     continue
             upper_done_since = None
+            if self._abyss_line_won(hud, fought):
+                if self._abyss_lines_left is None:  # started inside a line: the page knows
+                    self._abyss_lines_left = set(HALVES)
+                if self._abyss_finish_line(hud):
+                    return hud
+                current_half, fought = None, False
+                continue
             if self.abyss_walk_until_combat(combat_wait):
                 self.abyss_fight()
                 fought = True
@@ -938,19 +980,8 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
                 or hud_check_marks(frame, latest_hud.title_y)[0]
             ):
                 continue
-            # "三关均击败所有敌人" can stay unchecked while other lines are open: the last wave
-            # was fought and nobody is left, so look for the attendant before fighting again.
-            if (
-                fought and latest_hud and latest_hud.station == TERMINAL_STATION
-                and latest_hud.wave and latest_hud.wave[0] == latest_hud.wave[1]
-                and self._abyss_attendant_near()
-            ):
-                if self._abyss_lines_left is None:  # started inside a line: the page knows
-                    self._abyss_lines_left = set(HALVES)
-                if self._abyss_finish_line(latest_hud):
-                    return latest_hud
-                current_half, fought = None, False
-                continue
+            if latest_hud and self._abyss_line_won(latest_hud, False):
+                continue  # the door icon came late: the next round leaves by it
             fought = False
             self.log_warning(f"{hud.half} {combat_wait:.0f}s 内未进入战斗")
             restarts = self._abyss_count_restart(restarts, max_restarts)
@@ -1008,12 +1039,31 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     # ---------- station exit ----------
 
     def abyss_find_npc(self):
-        """Prefer the attendant's name; fall back to its distance marker when far away."""
+        """The attendant's name up close, else her door icon, else her distance marker."""
         texts = self._abyss_ocr(self.NPC_ROI)
-        for pattern in (NPC_RE, DISTANCE_MARKER_RE):
-            if found := [t for t in texts if pattern.search(_compact(t))]:
-                return found[0]
-        return None
+        if found := next((t for t in texts if NPC_RE.search(_compact(t))), None):
+            return found
+        if door := find_door_marker(self.frame):
+            return door
+        return next((t for t in texts if DISTANCE_MARKER_RE.search(_compact(t))), None)
+
+    def abyss_face_door(self) -> bool:
+        """Turn by the triangle beside the door icon until the attendant is in view."""
+        for _ in range(self.DOOR_TURN_LIMIT):
+            door = find_door_marker(self.frame)
+            if door is None:
+                return False
+            key = None if door.direction is None else turn_key(door.direction)
+            if key in (None, "w"):
+                return True
+            self.log_info(f"乘务员在画面外(箭头 {door.direction:.0f}°), 按 {key} 转身")
+            self.send_key(key, down_time=0.1)
+            self.sleep(0.3)
+            self.middle_click()
+            self.sleep(1)
+            self.next_frame()
+        # Walking works too: the icon at the edge keeps showing the side to go to.
+        return find_door_marker(self.frame) is not None
 
     def abyss_read_dialog_options(self) -> dict:
         return parse_dialog_options(self._abyss_ocr(self.DIALOG_ROI))
@@ -1021,7 +1071,8 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     def abyss_talk_to_npc(self) -> dict:
         for attempt in range(self.NPC_ATTEMPTS):
             if not self.find_interac():
-                self.rotate_and_find(self.abyss_find_npc, self.find_interac)
+                if not self.abyss_face_door():
+                    self.rotate_and_find(self.abyss_find_npc, self.find_interac)
                 self.walk_to_box(
                     self.abyss_find_npc,
                     time_out=20,
@@ -1033,7 +1084,11 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
                 self.send_key("f", after_sleep=1)
                 options = self.wait_until(self.abyss_read_dialog_options, time_out=5)
                 if options:
-                    return options
+                    # The options fade in one by one, so a first read can miss some.
+                    self.sleep(0.6)
+                    texts = self._abyss_ocr(self.DIALOG_ROI)
+                    self.log_info(f"乘务员对话文字: {[_compact(text) for text in texts]}")
+                    return {**options, **parse_dialog_options(texts)}
             self.log_warning(f"第{attempt + 1}次寻找乘务员失败")
         raise AbyssAbort("未能与乘务员对话")
 
