@@ -1499,6 +1499,23 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
     # 0.3s on top of the combat check and once took an ultimate's glow for a new team.
     LW_TEAM_RELOAD_DURING_COMBAT = False
     TEAM_RELOAD_WAIT_INTERVAL = 0.2
+    # Longest wait for a new team to be confirmed before acting on the known one again.
+    TEAM_SIGNATURE_HOLD_TIMEOUT = 2.0
+
+    def _lw_hold_for_new_team(self) -> bool:
+        """Only attack while a new team awaits confirmation: a character's perform() can last
+        8s and would press the old team's skills on the new one (abyss, 2026-12-25)."""
+        if not self._roster_monitor().has_signature_candidate:
+            self._team_signature_hold_since = None
+            return False
+        now = clock.now()
+        if self._team_signature_hold_since is None:
+            self._team_signature_hold_since = now
+        if now - self._team_signature_hold_since >= self.TEAM_SIGNATURE_HOLD_TIMEOUT:
+            return False
+        self.click(action_name="team_confirm_attack", interval=0.2)
+        time.sleep(0.05)
+        return True
 
     def lw_combat_run(self):
         """Run the upstream combat session with LW team-reload recovery."""
@@ -1511,6 +1528,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
             return
 
         self._last_team_recheck = 0.0
+        self._team_signature_hold_since = None
         try:
             self.combat_session.use_ultimate = self.config.get(self.CONF_USE_ULT, True)
             # Opening actions can lose combat too; their session must be cleaned up.
@@ -1529,6 +1547,8 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
                             if abort_reason := self.lw_combat_abort_reason():
                                 self.log_info(f"战斗中止: {abort_reason}")
                                 break
+                            if watch and self._lw_hold_for_new_team():
+                                continue
                             current_char = self.get_current_char()
                             if current_char is None:
                                 self.log_info("current char missing during combat, reload chars")

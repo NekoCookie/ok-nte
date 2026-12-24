@@ -75,6 +75,39 @@ class TestUseUltimateConfig(unittest.TestCase):
         t._reload_combat_team.assert_called_once_with(change)
         t.combat_end.assert_called_once_with()
 
+    def test_new_team_candidate_holds_the_old_characters_actions(self):
+        # 2026-12-25: a candidate was seen, then Iroi's 8s perform() ran on Zankou.
+        t = make_run_task(True)
+        t.LW_TEAM_RELOAD_DURING_COMBAT = True
+        t.in_combat = mock.MagicMock(side_effect=[True, True, True, True, False])
+        t.click = mock.MagicMock()
+        change = TeamRosterChange(kind="signature", expected_count=4, observed_count=4)
+        monitor = t._roster_monitor()
+        checks = iter(["candidate", "pending", "confirmed"])
+
+        def check():
+            status = next(checks)
+            monitor._signature_candidate = None if status == "confirmed" else ("new", 0)
+            if status == "confirmed":
+                raise TeamReloadRequested(change)
+            return True
+
+        t._reload_if_team_size_changed = check
+        t._reload_combat_team = mock.MagicMock(return_value=True)
+        t.run()
+        t.get_current_char.return_value.perform.assert_not_called()
+        self.assertEqual(t.click.call_count, 2)
+        t._reload_combat_team.assert_called_once_with(change)
+
+    def test_unconfirmed_candidate_does_not_hold_forever(self):
+        t = make_run_task(True)
+        t.LW_TEAM_RELOAD_DURING_COMBAT = True
+        t.TEAM_SIGNATURE_HOLD_TIMEOUT = 0
+        t.click = mock.MagicMock()
+        t._roster_monitor()._signature_candidate = ("flicker", 0)
+        t.run()
+        t.get_current_char.return_value.perform.assert_called()
+
     def test_roster_reload_monitor_starts_after_one_shot_combat_opening(self):
         t = make_run_task(True)
         t.LW_TEAM_RELOAD_DURING_COMBAT = True  # the abyss task's mid-combat team watch
