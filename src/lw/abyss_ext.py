@@ -14,6 +14,7 @@ from src.lw.abyss_lines import (
 )
 from src.lw.abyss_preset import AbyssPresetMixin
 from src.lw.hunter_treasure import turn_key
+from src.lw.red_badge import has_red_badge
 from src.utils import clock
 
 FULL_STARS = 3
@@ -47,6 +48,7 @@ RECORD_TITLE_RE = re.compile(r"确认记录|是否覆盖")
 RECORD_CONFIRM_RE = re.compile(r"^确认$")
 RECORD_CANCEL_RE = re.compile(r"^取消$")
 ROUTE_NAME_RE = re.compile(r"^(?!全日路线|特别路线).{2,8}线$")
+SPECIAL_ROUTE_RE = re.compile(r"特别路线")
 REWARD_PANEL_RE = re.compile(r"累计获得")
 CLAIM_RE = re.compile(r"^领取$")
 OPTION_RES = {
@@ -388,6 +390,9 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     SEAL_COUNT_ROI = (0.83, 0.10, 0.97, 0.23)
     REWARD_ICON_DY = 0.052
     REWARD_ICON_FALLBACK = (0.902, 0.147)
+    # Around the book icon's upper right corner, relative to the icon center.
+    REWARD_BADGE_AREA = (-0.005, -0.050, 0.032, 0.015)
+    REWARD_BADGE_TIMEOUT = 1.5
     REWARD_PANEL_ROI = (0.15, 0.18, 0.90, 0.88)
     REWARD_CLOSE = (0.8735, 0.137)
     REWARD_OVERLAY_DISMISS = (0.5, 0.95)
@@ -530,9 +535,9 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
         if route is None:
             # Full seals can still have unclaimed milestone rewards.
             self.log_info("所有路线印鉴已满, 检查未领取的印鉴奖励")
-            self.operate_click(routes[0].go_button)
+            self.operate_click(routes[-1].go_button)  # the special route, below the one-off one
             if self._abyss_wait_station_page():
-                self.abyss_claim_all_route_rewards()
+                self.abyss_claim_special_route_rewards()
             self.ensure_main()
             self.log_info("所有路线印鉴已满, 无需挑战", notify=True)
             return None
@@ -1177,17 +1182,26 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
         if not opened:
             self.log_warning("未在入口处打开轨外之境, 跳过领取印鉴奖励")
             return
-        self.abyss_claim_all_route_rewards()
+        if not self.abyss_claim_special_route_rewards():
+            self.screenshot("abyss_no_reward")  # shows whether a badge was overlooked
         self.ensure_main()
 
-    def abyss_claim_all_route_rewards(self) -> int:
-        """Switch through every route card on the station page and claim its rewards."""
-        names = self._abyss_ocr(self.ROUTE_LIST_ROI, ROUTE_NAME_RE)
+    def abyss_claim_special_route_rewards(self) -> int:
+        """Claim the rewards of the cards under "特别路线", the only ones that refresh.
+
+        "全日路线" above them is played once per account and never has new rewards.
+        """
+        texts = self._abyss_ocr(self.ROUTE_LIST_ROI)
+        names = sorted(
+            (t for t in texts if ROUTE_NAME_RE.search(_compact(t))), key=lambda t: t.y
+        )
+        header = next((t for t in texts if SPECIAL_ROUTE_RE.search(_compact(t))), None)
+        names = [t for t in names if t.y > header.y] if header else names[-1:]
         if not names:
             return self.abyss_claim_seal_rewards()
         claimed = 0
         for name in names:
-            self.log_info(f"检查路线印鉴奖励: {_compact(name)}")
+            self.log_info(f"检查特别路线印鉴奖励: {_compact(name)}")
             self.operate_click(name, after_sleep=1.5)
             claimed += self.abyss_claim_seal_rewards()
         return claimed
@@ -1195,7 +1209,7 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     def _abyss_reward_panel_open(self) -> bool:
         return bool(self._abyss_ocr(self.REWARD_PANEL_ROI, REWARD_PANEL_RE))
 
-    def _abyss_click_reward_icon(self):
+    def _abyss_reward_icon_pos(self) -> tuple[float, float]:
         counts = [
             t for t in self._abyss_ocr(self.SEAL_COUNT_ROI) if parse_seal_fraction(_compact(t))
         ]
@@ -1204,10 +1218,28 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
             y = (counts[0].y + counts[0].height / 2) / self.height - self.REWARD_ICON_DY
         else:
             x, y = self.REWARD_ICON_FALLBACK
-        self.operate_click(x, y, action_name="abyss_reward_icon", interval=2)
+        return x, y
+
+    def _abyss_click_reward_icon(self):
+        self.operate_click(
+            *self._abyss_reward_icon_pos(), action_name="abyss_reward_icon", interval=2
+        )
+
+    def _abyss_reward_badge_visible(self) -> bool:
+        x, y = self._abyss_reward_icon_pos()
+        dx0, dy0, dx1, dy1 = self.REWARD_BADGE_AREA
+        return has_red_badge(self.frame, (x + dx0, y + dy0, x + dx1, y + dy1))
 
     def abyss_claim_seal_rewards(self) -> int:
-        """Claim every available seal milestone of the current route; never fatal."""
+        """Claim every available seal milestone of the current route; never fatal.
+
+        The book icon carries a red badge while a reward is waiting; without it stay out.
+        """
+        if not self.wait_until(
+            self._abyss_reward_badge_visible, time_out=self.REWARD_BADGE_TIMEOUT
+        ):
+            self.log_info("印鉴奖励图标没有感叹号, 没有可领的奖励")
+            return 0
         if not self.wait_until(
             self._abyss_reward_panel_open,
             pre_action=self._abyss_click_reward_icon,

@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from src.combat.CombatCheck import CombatCheck
@@ -874,10 +875,17 @@ class TestAbyssFindNpc(unittest.TestCase):
         self.assertIsNone(NpcTask([text("08:31", 0.505, 0.156)]).abyss_find_npc())
 
 
+def draw_badge(frame, x, y):
+    """The red disc with a white exclamation mark, sized as on the 1440p main screen."""
+    cv2.circle(frame, (x, y), 14, (27, 23, 219), -1)
+    cv2.rectangle(frame, (x - 2, y - 9), (x + 2, y + 2), (255, 255, 255), -1)
+    cv2.rectangle(frame, (x - 2, y + 5), (x + 2, y + 8), (255, 255, 255), -1)
+
+
 class RewardTask(ax.AbyssTaskMixin):
     width, height = W, H
 
-    def __init__(self, claimable=3, overlay_after_claim=False, panel_opens=True):
+    def __init__(self, claimable=3, overlay_after_claim=False, panel_opens=True, badge=True):
         self.claimable = claimable
         self.overlay_after_claim = overlay_after_claim
         self.panel_opens = panel_opens
@@ -886,6 +894,9 @@ class RewardTask(ax.AbyssTaskMixin):
         self.clicks = []
         self.log_info = Mock()
         self.log_warning = Mock()
+        self.frame = np.full((H, W, 3), 40, dtype=np.uint8)
+        if badge:
+            draw_badge(self.frame, 1828, 148)
 
     def _abyss_ocr(self, roi, match=None, frame=None):
         if roi == self.SEAL_COUNT_ROI:
@@ -950,10 +961,22 @@ class TestAbyssSealRewards(unittest.TestCase):
         self.assertEqual(task.abyss_claim_seal_rewards(), 0)
         task.log_warning.assert_called_once()
 
-    def test_every_route_card_is_visited_and_headers_are_ignored(self):
+    def test_book_without_a_badge_is_never_opened(self):
+        task = RewardTask(badge=False)
+        self.assertEqual(task.abyss_claim_seal_rewards(), 0)
+        self.assertEqual(task.clicks, [])
+
+    def test_red_scenery_is_not_a_badge(self):
+        task = RewardTask(badge=False)
+        cv2.circle(task.frame, (1828, 148), 14, (27, 23, 219), -1)  # no exclamation mark
+        self.assertFalse(task._abyss_reward_badge_visible())
+        self.assertTrue(RewardTask()._abyss_reward_badge_visible())
+
+    def test_only_special_routes_are_visited(self):
+        # 全日路线 is played once per account; only 特别路线 refreshes (user 2026-12-25).
         task = RewardTask(claimable=1)
-        task.abyss_claim_all_route_rewards()
-        self.assertIn("节理环线", task.clicks)
+        task.abyss_claim_special_route_rewards()
+        self.assertNotIn("节理环线", task.clicks)
         self.assertIn("星流环线", task.clicks)
         self.assertNotIn("全日路线", task.clicks)
         self.assertNotIn("特别路线", task.clicks)
