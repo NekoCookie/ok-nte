@@ -8,7 +8,16 @@ from unittest.mock import Mock, patch
 import numpy as np
 from ok import TaskDisabledException
 
-from src.lw.dsd_loot import CONF_DRY, CONF_TRACE, DropCounter, LootMonitor, _drop_lines, _read_balance, add_loot_config
+from src.lw.dsd_loot import (
+    CONF_DRY,
+    CONF_TRACE,
+    DropTracker,
+    LootMonitor,
+    _read_balance,
+    _read_row,
+    _read_rows,
+    add_loot_config,
+)
 from src.tasks.mixin.RoundMixin import RoundState
 from src.tasks.onetime.DSDFarmTask import DSDFarmTask
 
@@ -18,37 +27,84 @@ def coins(*amounts):
 
 
 def boxes(*lines):
-    return [SimpleNamespace(name=text, x=0, y=y * 58, height=36) for y, text in enumerate(lines)]
+    return [SimpleNamespace(name=text, x=0, y=y * 58 + 20, height=36) for y, text in enumerate(lines)]
 
 
 class TestDsdLoot(unittest.TestCase):
-    def test_fast_scroll_fade_ocr_miss_and_duplicate_amounts(self):
-        counter = DropCounter()
-        counter.observe(["沃伦金币×1,872", "神秘纽扣 x 50", *coins(366)], 1)
-        self.assertEqual(counter.dry, 1)
-        for rows in ([], ["获得道具"], coins(1872, 366), coins(366)):
-            self.assertFalse(counter.observe(rows, 1))
-        counter.observe(["神秘纽扣×50", *coins(366, 371, 371, 335)], 1)
-        self.assertEqual(counter.dry, 4)
-        counter.observe([*coins(371, 371, 335, 1613), "神秘纽扣×72"], 1)
-        self.assertEqual((counter.dry, counter.last_button_round), (0, 1))
-        counter.observe(["其他道具×100"], 2)
-        self.assertEqual(counter.dry, 1)
-        counter.observe(["神秘纽扣×?"], 2)
-        self.assertEqual((counter.dry, counter.last_button_round), (0, 2))
+    def _track(self, *frames):
+        """frames 为 (毫秒, {行号: 文字}) 或 (毫秒, [从首行起的文字])。"""
+        tracker = DropTracker()
+        for ms, rows in frames:
+            rows = rows if isinstance(rows, dict) else dict(enumerate(rows))
+            reads = {int(row): _read_row(text) for row, text in rows.items()}
+            tracker.observe(ms, {row: read for row, read in reads.items() if read})
+        return tracker
 
-    def test_rapid_batch_append_with_missing_old_row(self):
-        counter = DropCounter()
-        counter.observe(coins(1, 2, 3), 1)
-        counter.observe(coins(1, 3, 4, 5, 6), 1)
-        self.assertEqual(counter.dry, 6)
+    def _amounts(self, tracker):
+        return [drop.amount for drop in tracker.drops]
 
-    def test_button_recovered_before_known_row_resets_streak_once(self):
-        counter = DropCounter(dry=29)
-        counter.observe(coins(371), 1)
-        for _ in range(2):
-            counter.observe(["神秘纽扣x72", *coins(371)], 1)
-        self.assertEqual((counter.dry, counter.last_button_round), (0, 1))
+    def test_recorded_rounds_match_bag(self):
+        """实机两轮的识别文字, 含遮挡, 淡出, 伤害数字和残缺数量, 合计须等于背包差值。"""
+        path = Path(__file__).parent / "assets" / "dsd_loot_rounds.json"
+        for number, data in json.loads(path.read_text(encoding="utf-8")).items():
+            with self.subTest(round=number):
+                tracker = self._track(*data["frames"])
+                buttons = tracker.buttons
+                self.assertEqual(len(tracker.drops), data["drops"])
+                self.assertNotIn(None, buttons)
+                self.assertEqual(sum(buttons), data["gained"])
+
+    def test_misread_amount_is_not_a_new_drop(self):
+        tracker = self._track(
+            (0, [*coins(2360), "神秘纽扣050"]),
+            (400, [*coins(2360), "神秘纽扣x55"]),
+            (800, [*coins(2360), "神秘纽扣x50"]),
+            (1200, ["沃伦金币", "神秘纽"]),
+            (1600, [*coins(2360), "神秘纽扣x50"]),
+            (2000, {1: "神秘72"}),
+        )
+        self.assertEqual(self._amounts(tracker), [2360, 50])
+        self.assertEqual(tracker.buttons, [50])
+
+    def test_damage_digits_over_amount_are_outvoted(self):
+        rows = [(0, coins(328)), (500, coins(328)), (2280, coins(3156196)), (2500, coins(328))]
+        self.assertEqual(self._amounts(self._track(*rows)), [328])
+
+    def test_scroll_with_hidden_rows_and_equal_amounts(self):
+        tracker = self._track(
+            (0, coins(1, 2, 3)),
+            (3000, {1: coins(3)[0], 2: "神秘纽扣x50"}),
+            (3300, [*coins(3), "神秘纽扣x50", "神秘纽扣x50"]),
+            (5000, ["神秘纽扣x50", "神秘纽扣x50", "神秘纽扣x50"]),
+        )
+        self.assertEqual(self._amounts(tracker), [1, 2, 3, 50, 50, 50])
+
+    def test_same_drop_after_expiry_is_counted_again(self):
+        self.assertEqual(self._track((0, ["神秘纽扣x50"]), (3000, ["神秘纽扣x50"])).buttons, [50])
+        self.assertEqual(self._track((0, ["神秘纽扣x50"]), (6000, ["神秘纽扣x50"])).buttons, [50, 50])
+
+    def test_unreadable_button_is_reported_not_dropped(self):
+        task = self._task(30)
+        self._round(task, boxes(*coins(1), "神秘纽扣×?"))
+        self.assertEqual(task.info["最后掉纽扣轮次"], 1)
+        self.assertIn("1 条数量没读清", task.info["纽扣核对"])
+
+    def test_total_is_checked_against_bag(self):
+        for gained, expected in [(75, "与背包一致"), (100, "对不上")]:
+            task = self._task(30)
+            with patch("src.lw.dsd_loot._read_balance", side_effect=[1000, 1000 + gained]):
+                task.begin_round()
+
+                def combat():
+                    task.lw_check_buttons(initial=True)
+                    task.lw_check_buttons()
+                    return True
+
+                task.ocr.return_value = boxes("神秘纽扣×50", *coins(7), "神秘纽扣×25")
+                task._lw_loot._keep_sample(0, np.zeros((30, 150, 3), np.uint8), [False])
+                task.lw_run_round(combat)
+            self.assertIn("掉落条 75 (2 条)", task.info["纽扣核对"])
+            self.assertIn(expected, task.info["纽扣核对"])
 
     def test_capture_filters_blank_and_repeated_frames(self):
         monitor = LootMonitor(30, False)
@@ -77,20 +133,20 @@ class TestDsdLoot(unittest.TestCase):
         task.start_rounds()
         return task
 
-    def _round(self, task, *results):
+    def _round(self, task, *results, step=200):
         self.assertTrue(task.begin_round())
         task.ocr.side_effect = results
 
         def combat():
             for i in range(len(results)):
-                task._lw_loot._keep_sample(i * 200, np.zeros((30, 150, 3), np.uint8), [False])
+                task._lw_loot._keep_sample(i * step, np.zeros((30, 150, 3), np.uint8), [False])
             return True
 
         task.lw_run_round(combat)
 
     def test_threshold_checked_after_last_batch_and_across_rounds(self):
         task = self._task()
-        self._round(task, boxes(*coins(1, 2, 3)), boxes("神秘纽扣×25", *coins(4)))
+        self._round(task, boxes(*coins(1, 2, 3)), boxes("神秘纽扣×25", *coins(4)), step=5000)
         self._round(task, [], boxes("不可读"))
         self._round(task, boxes(*coins(5, 6)))
         self.assertFalse(task.begin_round())
@@ -104,9 +160,9 @@ class TestDsdLoot(unittest.TestCase):
         monitor = task._lw_loot
         task.begin_round()
         for i in range(240):
-            monitor._keep_sample(150 * i, np.zeros((30, 150, 3), np.uint8), [False])
+            monitor._keep_sample(5000 * i, np.zeros((30, 150, 3), np.uint8), [False])
         self.assertEqual(len(monitor.samples), 80)
-        self.assertEqual(monitor.samples[-1][0], 239 * 150)
+        self.assertEqual(monitor.samples[-1][0], 239 * 5000)
         task.ocr.side_effect = [boxes(*coins(ms)) for ms, _, _ in monitor.samples]
         task.lw_run_round(lambda: True)
         self.assertFalse(task.begin_round())
@@ -117,7 +173,7 @@ class TestDsdLoot(unittest.TestCase):
         monitor = task._lw_loot
         task.begin_round()
         for i in range(180):
-            monitor._keep_sample(150 * i, np.zeros((30, 150, 3), np.uint8), [i == 178])
+            monitor._keep_sample(5000 * i, np.zeros((30, 150, 3), np.uint8), [i == 178])
         task.ocr.side_effect = [
             boxes("神秘纽扣×50") if any(pattern) else boxes(*coins(ms))
             for ms, _, pattern in monitor.samples
@@ -129,7 +185,7 @@ class TestDsdLoot(unittest.TestCase):
     def test_faded_prefix_and_split_ocr_do_not_recount_old_rows(self):
         task = self._task(30)
         partial = boxes("仑金币x1,765", "沃伦金币", "神秘纽扣x50", *coins(349))
-        partial.append(SimpleNamespace(name="2,243", y=60, x=130, height=33))
+        partial.append(SimpleNamespace(name="2,243", y=80, x=130, height=33))
         self._round(task, boxes(*coins(1765, 2243), "神秘纽扣×50"), partial,
                     boxes(*coins(2243), "神秘纽扣×50", *coins(349, 424)))
         self.assertEqual(task.info["最后掉纽扣轮次"], 1)
@@ -138,7 +194,7 @@ class TestDsdLoot(unittest.TestCase):
     def test_damage_text_is_not_appended_to_button_amount(self):
         rows = boxes("沃伦金币x1,880", "神秘纽扣x72")
         rows.append(SimpleNamespace(name="2", y=76, x=187, height=189))
-        self.assertEqual(_drop_lines(rows), ["沃伦金币x1,880", "神秘纽扣x72"])
+        self.assertEqual(_read_rows(rows), {0: "沃伦金币x1,880", 1: "神秘纽扣x72"})
 
     def test_missing_initial_balance_never_counts_existing_stash(self):
         task = self._task()
@@ -170,7 +226,12 @@ class TestDsdLoot(unittest.TestCase):
         task.ocr.side_effect = None
         task.ocr.return_value = boxes("其他")
         self.assertIsNone(_read_balance(task))
-        self.assertEqual([c.args[0] for c in task.send_key.call_args_list], ["b"])
+        self.assertEqual([c.args[0] for c in task.send_key.call_args_list], ["b", "b"])
+
+    def test_bag_reopened_once_after_failed_read(self):
+        with patch("src.lw.dsd_loot._read_balance_once", side_effect=[None, 645]) as read:
+            self.assertEqual(_read_balance(Mock()), 645)
+        self.assertEqual(read.call_count, 2)
 
     def test_balance_deltas_and_missing_round(self):
         task = self._task(1)
@@ -238,7 +299,7 @@ class TestDsdLoot(unittest.TestCase):
             self.assertEqual(len(list(root.glob("*.jpg"))), 3)
             self.assertEqual(len(list(root.glob("*.json"))), 3)
             records = [json.loads(p.read_text(encoding="utf-8")) for p in root.glob("*.json")]
-            self.assertTrue(any(r["round"] == 2 and r["dry"] == 2 for r in records))
+            self.assertTrue(any(r["round"] == 2 and r["total"] == 2 for r in records))
             self.assertEqual(sum(r["round"] == 1 for r in records), 1)
 
     def test_captures_only_in_999_combat_and_reads_after_round(self):

@@ -1,10 +1,10 @@
-"""999 掉落条: 战斗时只缓存变化的小图, 轮末按出现顺序 OCR。"""
+"""999 掉落条: 战斗时只缓存变化的小图, 轮末 OCR 并按行位跟踪滚动, 逐条计数。"""
 
 import json
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import datetime
-from difflib import SequenceMatcher
 
 import cv2
 from ok import TaskDisabledException
@@ -17,21 +17,46 @@ CONF_TRACE = "记录纽扣掉落截图"
 DEFAULT_DRY = 30
 _ITEM = re.compile(r"([\u4e00-\u9fff]{2,10})[×xX*](\d{1,8})")
 _BUTTON = "神秘纽扣"
+_COIN = "沃伦金币"
+# 归一化小图里六行的位置固定: 新掉落接在最下面, 顶行淡出后整体上移。
+_ROWS = 6
+_ROW_CENTER = 37.5
+_ROW_PITCH = 58.4
+# 实测每条显示约 3.3 秒 (2.3-3.6)。只用于打分, 不当硬性条件。
+_MIN_STAY_MS = 2300
+_MAX_STAY_MS = 4000
 _BLUE = image_utils.HSVRange((99, 125, 75), (132, 255, 255))
 _GOLD = image_utils.HSVRange((12, 130, 100), (34, 255, 255))
 
 
-def _drop_lines(boxes):
-    """名称和数量有时被 OCR 拆成两个框, 在归一化的 58px 行内合并。"""
-    lines = []
-    for box in sorted(boxes, key=lambda b: b.y):
-        # 伤害数字可能盖住掉落区, 不把跨行的大字拼进物品数量。
-        if box.height > 58:
-            continue
-        if not lines or box.y - lines[-1][0].y > 22:
-            lines.append([])
-        lines[-1].append(box)
-    return ["".join(b.name for b in sorted(line, key=lambda b: b.x)) for line in lines]
+def _read_row(text):
+    """返回 (物品名, 可信数量或 None, 残缺数字), 无法判断是掉落时返回 None。"""
+    text = re.sub(r"[\s,，.]", "", text)
+    match = _ITEM.fullmatch(text)
+    if "纽" in text or re.fullmatch(r"神秘\D?扣?\D?\d*", text):
+        name = _BUTTON
+    elif "金币" in text or "沃伦" in text or "伦金" in text:
+        name = _COIN
+    elif match:
+        name = match[1]
+    else:
+        return None
+    digits = re.findall(r"\d+", text)
+    amount = int(match[2]) if match else 0
+    return name, amount or None, digits[-1] if digits else ""
+
+
+def _read_rows(boxes):
+    """按固定行位合并 OCR 框, 返回 {行号: 文字}。伤害数字太高或不在行位上, 不拼进数量。"""
+    rows = {}
+    for box in boxes:
+        offset = box.y + box.height / 2 - _ROW_CENTER
+        row = round(offset / _ROW_PITCH)
+        if box.height <= 58 and 0 <= row < _ROWS and abs(offset - row * _ROW_PITCH) <= 16:
+            rows.setdefault(row, []).append(box)
+    return {
+        row: "".join(b.name for b in sorted(rows[row], key=lambda b: b.x)) for row in sorted(rows)
+    }
 
 
 def add_loot_config(task, *, store):
@@ -47,50 +72,88 @@ def add_loot_config(task, *, store):
 
 
 @dataclass
-class DropCounter:
-    dry: int = 0
-    last_button_round: int = 0
-    previous: tuple = ()
+class Drop:
+    """列表里的一条掉落。同一条会出现在多张图里, 名称和数量取多数。"""
 
-    def observe(self, texts, number):
-        rows = []
-        for text in texts:
-            clean = re.sub(r"[\s,，.]", "", text)
-            match = _ITEM.fullmatch(clean)
-            if "纽扣" in clean or "神秘纽" in clean:
-                # 数量读不清也不能据此判满。
-                rows.append((_BUTTON, int(match[2]) if match else 0))
-            elif match and int(match[2]) > 0:
-                rows.append((match[1], int(match[2])))
+    since: int
+    names: Counter = field(default_factory=Counter)
+    amounts: Counter = field(default_factory=Counter)
+
+    @property
+    def name(self):
+        return self.names.most_common(1)[0][0] if self.names else None
+
+    @property
+    def amount(self):
+        return self.amounts.most_common(1)[0][0] if self.amounts else None
+
+    def match(self, name, amount, digits):
+        if not self.names:
+            return 0
+        if name != self.name:
+            return -4
+        if not self.amounts:
+            return 0.5
+        known = str(self.amount)
+        if amount is None:
+            return 1 if digits and (digits in known or known in digits) else 0
+        if amount in self.amounts:
+            return 3
+        text = str(amount)
+        one_digit_off = len(text) == len(known) and sum(a != b for a, b in zip(text, known)) == 1
+        return -1 if one_digit_off else -3
+
+
+class DropTracker:
+    """还原一轮的掉落顺序: 每帧是这个序列上的一个连续窗口, 只会往后移。"""
+
+    def __init__(self):
+        self.drops = []
+        self.top = 0
+
+    def observe(self, ms, rows):
+        """rows 为 {行号: _read_row 结果}。选最合理的上移行数, 只有窗口超出末尾才算新掉落。"""
         if not rows:
-            return ()
-        rows = tuple(rows)
-        # 列表从上向下追加, 顶部逐条淡出。漏读或淡出只剩旧行时保留原窗口。
-        old = self.previous
-        # 淡出时首行会残缺, 中间也会漏行。按最后一段匹配对齐, 只追加它后面的行。
-        blocks = SequenceMatcher(None, old, rows, autojunk=False).get_matching_blocks()
-        overlap = 0
-        if len(blocks) > 1:  # 最后一项是空哨兵
-            anchor = blocks[-2]
-            overlap = anchor.b + anchor.size
-        # 上帧漏识别的纽扣可能出现在锚点之前。宁可少算连续条数, 也不忽略这次掉落。
-        recovered = ()
-        if not any(name == _BUTTON for name, _ in old):
-            recovered = tuple(row for row in rows[:overlap] if row[0] == _BUTTON)
-        if overlap == len(rows) and not recovered:
-            return ()
-        new = recovered + rows[overlap:]
-        self.previous = rows
-        for name, _ in new:
-            if name == _BUTTON:
-                self.dry = 0
-                self.last_button_round = number
-            else:
-                self.dry += 1
-        return new
+            return
+        drops = self.drops
+        height = max(rows) + 1
+
+        def score(top):
+            total = -0.2 * (top - self.top) - max(0, top + height - len(drops))
+            total -= 3 * sum(ms - d.since < _MIN_STAY_MS for d in drops[self.top:top])
+            total -= 5 * sum(ms - d.since > _MAX_STAY_MS for d in drops[top:top + height])
+            return total + sum(
+                drops[top + row].match(*read)
+                for row, read in rows.items()
+                if top + row < len(drops)
+            )
+
+        # 同分时取上移最少的, 即新增最少的。
+        self.top = max(range(self.top, len(drops) + 1), key=score)
+        while len(drops) < self.top + height:
+            drops.append(Drop(ms))
+        for row, (name, amount, _) in rows.items():
+            drop = drops[self.top + row]
+            drop.names[name] += 1
+            if amount is not None:
+                drop.amounts[amount] += 1
+
+    @property
+    def buttons(self):
+        """每条纽扣的数量, 始终读不清的为 None。"""
+        return [d.amount for d in self.drops if d.name == _BUTTON]
 
 
 def _read_balance(task):
+    """没读到时回到主界面重开一次。刚进 999 的第一次打开容易失败。"""
+    for _ in range(2):
+        balance = _read_balance_once(task)
+        if balance is not None:
+            return balance
+    return None
+
+
+def _read_balance_once(task):
     """仅在确认背包后读取粉色纽扣右侧数字, 排除相邻金币。"""
     task.lw_perform_input(task.send_key, "b", after_sleep=0.35)
     opened = False
@@ -129,7 +192,8 @@ class LootMonitor:
 
     def __init__(self, limit, trace, root=None):
         self.limit = limit
-        self.counter = DropCounter()
+        self.dry = 0
+        self.last_button_round = 0
         self.root = (root or APP_DIR / "logs" / "dsd_loot") if trace else None
         self.run = datetime.now().astimezone().isoformat(timespec="seconds")
         self.sequence = 0
@@ -158,7 +222,7 @@ class LootMonitor:
         if value is not None:
             if self.last_balance is not None and self.last_round == number - 1:
                 delta = value - self.last_balance
-                self.gained = delta > 0
+                self.delta = delta
             if self.baseline is None:
                 self.baseline = value
                 self.baseline_round = number
@@ -173,8 +237,7 @@ class LootMonitor:
         task.log_info(f"999 第 {number} 轮背包纽扣 {value}, 本轮新增 {delta}, 累计新增 {total}")
 
     def reset_round(self):
-        self.gained = False
-        self.counter.previous = ()
+        self.delta = None
         self.samples = []
         self.last_mask = None
         self.last_check = clock.UNSET
@@ -265,24 +328,49 @@ class LootMonitor:
             self.root = None
             task.log_warning("掉落截图写入失败, 本次仅统计")
 
+    def _check_total(self, task, buttons):
+        """掉落条合计和背包差值互相核对, 对不上时留下告警。"""
+        total = sum(amount or 0 for amount in buttons)
+        unread = buttons.count(None)
+        text = f"{total} ({len(buttons)} 条{f', {unread} 条数量没读清' if unread else ''})"
+        if self.delta is None:
+            result = f"掉落条 {text}, 背包未核实"
+        elif total == self.delta and not unread:
+            result = f"掉落条 {text}, 与背包一致"
+        else:
+            result = f"掉落条 {text}, 背包 {self.delta}, 对不上"
+            task.log_warning(f"999 第 {task.current_round} 轮纽扣核对: {result}")
+        task.info_set("纽扣核对", result)
+        return result
+
     def finish(self, task):
         number = task.current_round
-        count = self.counter
+        tracker = DropTracker()
         for ms, crop, _pattern in self.samples:
             task.lw_wait_until_input_allowed()
-            boxes = task.ocr(frame=crop[:, 69:].copy(), threshold=0.8)
-            texts = _drop_lines(boxes)
-            new = count.observe(texts, number)
-            self._record(task, crop, dict(round=number, ms=ms, texts=texts, new=new, dry=count.dry))
-        if self.gained:
-            count.last_button_round = number
-            count.dry = 0
-        task.info_set("最后掉纽扣轮次", count.last_button_round or "未识别到")
-        task.info_set("连续无纽扣", f"{count.dry}/{self.limit}")
+            texts = _read_rows(task.ocr(frame=crop[:, 69:].copy(), threshold=0.8))
+            reads = {row: _read_row(text) for row, text in texts.items()}
+            tracker.observe(ms, {row: read for row, read in reads.items() if read})
+            # top 和 total 是本图对齐后的首行序号和累计条数, 供离线核对。
+            self._record(task, crop, dict(
+                round=number, ms=ms, rows=texts, top=tracker.top, total=len(tracker.drops)
+            ))
+        for drop in tracker.drops:
+            if drop.name == _BUTTON:
+                self.dry = 0
+                self.last_button_round = number
+            elif drop.name:
+                self.dry += 1
+        if self.delta:
+            self.last_button_round = number
+            self.dry = 0
+        task.info_set("最后掉纽扣轮次", self.last_button_round or "未识别到")
+        task.info_set("连续无纽扣", f"{self.dry}/{self.limit}")
         task.log_info(
             f"999 第 {number} 轮掉落: 检查 {self.checked} 帧, 精简 {self.thinned} 张, OCR {len(self.samples)} 张, "
-            f"最后掉落轮次 {count.last_button_round}, 连续无纽扣 {count.dry}"
+            f"共 {len(tracker.drops)} 条, {self._check_total(task, tracker.buttons)}, "
+            f"最后掉落轮次 {self.last_button_round}, 连续无纽扣 {self.dry}"
         )
-        if count.dry >= self.limit:
+        if self.dry >= self.limit:
             task.info_set("疑似刷满轮次", number)
-            task.stop_rounds(f"第 {number} 轮连续 {count.dry} 条掉落无纽扣, 疑似刷满")
+            task.stop_rounds(f"第 {number} 轮连续 {self.dry} 条掉落无纽扣, 疑似刷满")
