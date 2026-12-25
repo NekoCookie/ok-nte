@@ -19,6 +19,7 @@ from src.lw.coaxis import (
     coordinated_axis_partner,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.early_heavy import release_early_heavy
 from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_zankou_combat_axis,
@@ -115,7 +116,12 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         clear_coaxis_handoff(self)
         super().switch_out()
 
+    def click_ultimate(self, *args, **kwargs):
+        release_early_heavy(self, "ultimate goes first")
+        return super().click_ultimate(*args, **kwargs)
+
     def switch_next_char(self, post_action=None, free_intro=False):
+        release_early_heavy(self, "leaving without the heavy")
         super().switch_next_char(post_action=post_action, free_intro=free_intro)
         if self.is_current_char:
             clear_coaxis_handoff(self)
@@ -274,6 +280,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         her Q1 goes first (user 2026-12-26)."""
 
         return self.ultimate_ready_in_round() and not self._opening_q1_goes_first()
+
+    def leaves_to_opening_q1(self) -> bool:
+        return self._opening_q1_goes_first()
 
     def _opening_q1_goes_first(self) -> bool:
         from src.lw.blackbird_sub_dps import team_blackbird

@@ -18,6 +18,7 @@ from src.lw.coaxis import (
     partner_switch_in_ready,
     sleep_to_beat,
 )
+from src.lw.early_heavy import take_early_heavy
 from src.utils import clock
 
 if TYPE_CHECKING:
@@ -1106,8 +1107,11 @@ def run_coaxis_heavy_until_sound_dodge(
         dodged, dodge_at, dodge_outcome = _sound_dodge_since(char, dodge_at)
         return dodged, dodge_at, dodge_outcome
 
-    deadline = char.now() + max(0.0, duration)
-    mouse_down()
+    held_at = take_early_heavy(char)
+    if held_at is None:
+        held_at = char.now()
+        mouse_down()
+    deadline = held_at + max(0.0, duration)
     char._coaxis_heavy_held = True
     try:
         while char.now() < deadline:

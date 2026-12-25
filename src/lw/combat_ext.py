@@ -15,6 +15,7 @@ from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
 from src.lw import current_char_number, field_element
+from src.lw.early_heavy import EarlyHeavyMixin
 from src.lw.long_press_diag import LongPressDiagMixin
 from src.lw.pre_combat_zankou import PreCombatZankouMixin
 from src.lw.task_preempt import trigger_yield_reason
@@ -78,7 +79,9 @@ def _diag_switch_side(char) -> bool:
     return _state_redraws_portrait(char) or isinstance(char, BlackbirdSubDps)
 
 
-class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
+class CombatExtMixin(
+    PreCombatZankouMixin, EarlyHeavyMixin, LongPressDiagMixin, _TaskProxy
+):
     # 999 的队员编号相对模板右移 21~33px (2560 宽), 不同场景不能共用固定偏移。
     LW_CHAR_TEXT_VARIANCE = 0.016
 
@@ -519,6 +522,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         if callable(switch_in_started):
             switch_in_started()
         self.lw_long_press_switch_begin(current_char, switch_to)
+        self.lw_early_heavy_arm(current_char, switch_to)
         return self.lw_switch_diag_start(current_char, switch_to)
 
     # Diagnostic logs 2026-10-17/18: a frame whose health bar changed one frame before the
@@ -727,6 +731,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
     def prepare_current_char_for_sound_dodge(self):
         """Let the current character release an input before an accepted sound dodge."""
 
+        self.lw_release_early_heavy("sound dodge")
         char = self.get_current_char(raise_exception=False)
         prepare = getattr(char, "prepare_for_sound_dodge", None)
         if not callable(prepare):
@@ -1225,6 +1230,8 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         (the health bar changed); later normals would land on the incoming partner.
         """
 
+        if self.lw_early_heavy_held():
+            return None  # a click would end Zankou's hold
         attack_at = getattr(self, "_lw_opening_switch_attack_at", None)
         if isinstance(attack_at, (int, float)):
             # The opening's switch to Zankou: attacks only while it is slow to show.
@@ -1712,8 +1719,10 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
                                 if not self._reload_combat_team():
                                     time.sleep(self.TEAM_RELOAD_WAIT_INTERVAL)
                                 continue
+                            self.lw_early_heavy_settle(current_char)
                             current_char.perform()
                         except TeamReloadRequested as e:
+                            self.lw_release_early_heavy("team reload")
                             logger.info(
                                 "auto_combat_task_team_changed "
                                 f"{int(clock.now() - self.combat_session.combat_start)} {e}"
@@ -1727,6 +1736,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
                 f"{int(clock.now() - self.combat_session.combat_start)} {e}"
             )
         finally:
+            self.lw_release_early_heavy("combat loop ended")
             if ret:
                 self.combat_end()
 

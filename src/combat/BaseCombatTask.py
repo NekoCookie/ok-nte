@@ -551,6 +551,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
                 switch_to_name = switch_to.ufn_name
                 frame = self.next_frame()
                 self.lw_switch_diag_wait(diag, frame)  # [lw]
+                self.lw_early_heavy_tick(switch_to, switch_key_sent_at, frame)  # [lw]
 
                 if self.is_in_team(frame=frame):
                     self.check_combat()
