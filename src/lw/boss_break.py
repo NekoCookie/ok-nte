@@ -47,10 +47,10 @@ STANDING_WHITE = 0.5
 STANDING_FOR = 1.5
 
 # Daffodill's Q marks the boss for 45s; a break inside that time takes an extra hit of hers
-# (battle reports). The mark lands about 1.4s after the switch decision and the bar falls
-# 2-4% a second: below the low end she is too late (live 05:55:22), from the high end down
-# Zankou's flame and ultimate would be.
-NEARLY_BROKEN = (0.06, 0.30)
+# (battle reports). The mark is on about 0.7s after the switch and her Q then takes 7% of the
+# bar itself, so the last few percent are still worth it; from the high end down the boss can
+# break during Zankou's flame and ultimate.
+NEARLY_BROKEN = 0.30
 WHITE_FALL = 0.05  # below its last top: hit down, not refilling
 WHITE_REFILL = 0.04  # above its last low: the boss broke, a new bar fills
 WHITE_FRESH = 5.0
@@ -157,16 +157,12 @@ class BossBreakState:
         return self.white is not None and 0 <= now - self.white_at <= WHITE_FRESH
 
     def heads_for_break(self, now: float) -> bool:
-        """The white bar is being hit down and there is still time to mark the boss."""
+        """The white bar is being hit down, not refilling."""
 
-        return (
-            self.white_known(now)
-            and self.white > NEARLY_BROKEN[0]
-            and self.white_top - self.white >= WHITE_FALL
-        )
+        return self.white_known(now) and self.white_top - self.white >= WHITE_FALL
 
     def nearly_broken(self, now: float) -> bool:
-        return self.heads_for_break(now) and self.white <= NEARLY_BROKEN[1]
+        return self.heads_for_break(now) and self.white <= NEARLY_BROKEN
 
     def mark_is_useful(self, now: float) -> bool:
         """Whether Daffodill's Q now is likely followed by a break within its 45s."""
