@@ -26,6 +26,28 @@ class CharExtMixin(_CharProxy):
         super().__init__(*args, **kwargs)
         self.lw_entry_started_at = -1.0
 
+    TEAM_HUD_CONFIRM_CHECKS = 5
+    TEAM_HUD_CONFIRM_INTERVAL = 0.02
+
+    def lw_team_hud_back(self, animated: bool) -> bool:
+        """Whether the team HUD shows; ending a cutscene takes about 0.1s of it.
+
+        A picture inside a cutscene can pass for the HUD for a moment. Live 2026-12-26
+        00:22:49 (and 12-25 06:04:53) Sakiri's Q counted as over 1.2s early: her E went into
+        the cutscene, every off-field ultimate read as not ready, and a ring reaction took
+        the switch that was Blackbird's.
+        """
+
+        if not self.task.is_in_team():
+            return False
+        if animated:
+            for _ in range(self.TEAM_HUD_CONFIRM_CHECKS):
+                self.sleep(self.TEAM_HUD_CONFIRM_INTERVAL, checks=self.SleepChecks.NONE)
+                if not self.task.is_in_team():
+                    self.logger.info("team hud flashed inside a cutscene; still waiting")
+                    return False
+        return True
+
     def lw_ultimate_held_for_test(self) -> bool:
         """Blackbird overlap test switch: teammates read their ultimates as not ready."""
 
