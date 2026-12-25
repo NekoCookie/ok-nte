@@ -82,12 +82,16 @@ ROUND_SETUP = "黯星最多等(s)"
 RENAMED_KEYS = {"黯星轮准备最长(s)": ROUND_SETUP}
 ZANKOU_FLAME = "残虹大招前先拿蓄焰(2觉)"
 WITCH_FIELD_LIMIT = "黑羽魔女形态站场上限(s)"
-KEYS = [MODE, DARK_STAR_HOLD, ROUND_SETUP, ZANKOU_FLAME, WITCH_FIELD_LIMIT]
+OPENING_Q1_FIRST = "开局黑羽先开大再残虹大招"
+KEYS = [
+    MODE, OPENING_Q1_FIRST, DARK_STAR_HOLD, ROUND_SETUP, ZANKOU_FLAME, WITCH_FIELD_LIMIT,
+]
 GROUP = "黑羽副C与黯星协作"
 # 黑羽副C配置的唯一默认值来源: 界面默认值和读不到配置时的兜底都读这里。
 DEFAULTS = {
     GROUP: False,
     MODE: MODE_ZANKOU_OPENING_WITCH,
+    OPENING_Q1_FIRST: True,
     DARK_STAR_HOLD: 10.0,
     ROUND_SETUP: 12.0,
     ZANKOU_FLAME: True,
@@ -108,6 +112,10 @@ def configure_blackbird_sub_dps(task):
             "带着魔女形态离场, 下次上场先Q2; "
             "残虹黄E起手受'开局残虹黄E后切辅助'和'黄E入场小怪也触发'开关控制, "
             "'开局残虹起手方式'选重击时打一轮合轴的重击+普攻, 不等黄E"
+        ),
+        OPENING_Q1_FIRST: (
+            "开=开局黑羽先开大, 再切残虹放大招(黑羽大招辅助残虹); "
+            "关=残虹先放大招, 黑羽之后再开大; 只影响开局这一次, 且要黑羽参与合轴"
         ),
         WITCH_FIELD_LIMIT: "E+魔女强化E: 魔女形态里放出1发强化E就走, 放不出来时最多站场这么久",
         DARK_STAR_HOLD: (
@@ -940,12 +948,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         Only her first turn of the combat, with her Q1 ready and Zankou's ultimate the next
         thing to go. Whatever still comes before his ultimate (stored flame, Sakiri's Q, a
-        Dark Star that can open now) keeps its own order.
+        Dark Star that can open now) keeps its own order. OPENING_Q1_FIRST off: his ultimate
+        goes first, as before 2026-12-26 (user wants to compare both).
         """
 
         zankou = self.team_zankou()
         return (
             not self.opening_turn_complete
+            and config_enabled(self._lw_config(), OPENING_Q1_FIRST)
             and not getattr(self, "is_dead", False)
             and zankou is not None
             and bool(coordinated_axis_partners(self))

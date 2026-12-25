@@ -21,6 +21,7 @@ from src.lw.blackbird_sub_dps import (
     MODE,
     MODE_ZANKOU_OPENING,
     MODE_ZANKOU_OPENING_WITCH,
+    OPENING_Q1_FIRST,
     SetupStep,
     setup_relay,
     perform_setup_relay,
@@ -1072,7 +1073,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
         def later_round(team):
             team.blackbird.opening_turn_complete = True
 
-        for change in (q1_cooling, later_round):
+        def switched_off(team):
+            team.blackbird._lw_config()[OPENING_Q1_FIRST] = False
+
+        for change in (q1_cooling, later_round, switched_off):
             with self.subTest(change.__name__):
                 team, _casts, planner = self.opening_after_sakiri()
                 change(team)
