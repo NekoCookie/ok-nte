@@ -524,6 +524,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             # User 2026-12-26: her Q1 supports Zankou's ultimate, so it goes right before it.
             opening = "" if self.opening_turn_complete else "opening "
             self.logger.info(f"blackbird {opening}Q1 goes before zankou's ultimate")
+            # E first when it is ready: coming back for it costs more (user 2026-12-26).
+            if (context is None or context.is_action_allowed(self, skill)) and (yield skill):
+                self.dark_star_after_heavy = True  # the ring it filled waits for his ultimate
             opened = yield from witch_q1()
             self.opening_turn_complete = True
             if opened:
@@ -1062,8 +1065,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     def goes_before_zankou(self) -> bool:
         """What may still go before that ultimate: Sakiri's buff, Blackbird's Q1 outside the
-        Witch form (its time stop costs no game time) and Daffodill's Q on a nearly broken
-        boss (user 2026-12-26)."""
+        Witch form (its time stop costs no game time) and Daffodill's Q right before a
+        break (user 2026-12-26)."""
 
         return (
             self.sakiri_q_before_zankou()
@@ -1076,6 +1079,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             not getattr(self, "is_dead", False)
             and bool(coordinated_axis_partners(self))
             and self.zankou_ultimate_next()
+            and not self.daffodill_breaks_boss()
             and self.q1_goes_now()
         )
 
@@ -1159,7 +1163,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         has_route = getattr(planner, "has_strict_route", None)
         if callable(has_route) and has_route(self):
             return False
-        if not self.witch_q2_due() or self.sakiri_q_goes_now():
+        if not self.witch_q2_due() or self.sakiri_q_goes_now() or self.daffodill_breaks_boss():
             return False
         # Zankou's ultimate goes next and her Witch form supports it: Q2 would close it.
         return self._sakiri_buff_short() or not self.zankou_ultimate_next()

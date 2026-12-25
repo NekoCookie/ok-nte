@@ -103,12 +103,26 @@ class TestBossBreakState(unittest.TestCase):
             now = self.follow(state, [BossBars(0.8, w) for w in whites], step=0.5)
             return state.nearly_broken(now - 0.5 + late)
 
-        self.assertTrue(after(0.4, 0.2, 0.12))
-        self.assertFalse(after(0.4, 0.3, 0.2))  # Daffodill's Q and E would not break it
-        self.assertFalse(after(0.4, 0.2, 0.04))  # broken, or the next hit does it
-        self.assertFalse(after(0.4, 0.04, 0.05, 0.08, 0.12))  # refilling after the break
+        self.assertTrue(after(0.5, 0.4, 0.28))
+        self.assertTrue(after(0.4, 0.2, 0.08))  # live 05:55:17
+        self.assertFalse(after(0.6, 0.5, 0.4))
+        self.assertFalse(after(0.4, 0.2, 0.03))  # the mark would land after the break
+        self.assertFalse(after(0.4, 0.01, 0.10, 0.12))  # refilling after the break
         self.assertFalse(after(0.4, 0.2, 0.12, late=6.0))  # too old
         self.assertFalse(BossBreakState().nearly_broken(100.0))
+
+    def test_a_break_mark_is_kept_while_the_white_bar_refills(self):
+        def useful(*whites, spent=True):
+            state = BossBreakState(spent=spent)
+            now = self.follow(state, [BossBars(0.8, w) for w in whites], step=0.5)
+            return state.mark_is_useful(now - 0.5)
+
+        self.assertTrue(useful(0.7, 0.6, 0.5))
+        self.assertFalse(useful(0.4, 0.2, 0.02))
+        self.assertFalse(useful(0.2, 0.01, 0.10, 0.30, 0.60))
+        self.assertTrue(useful(0.01, 0.10, 0.60, 0.78, 0.70))  # hit down again
+        self.assertTrue(useful(1.0, 1.0, spent=False))  # Zankou's gold E breaks it
+        self.assertTrue(BossBreakState().mark_is_useful(100.0))  # no white bar to go by
 
     def test_a_rise_without_a_gold_skill_is_someone_elses_break(self):
         state = BossBreakState()

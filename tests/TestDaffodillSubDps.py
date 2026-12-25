@@ -108,8 +108,9 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
         blackbird.is_cycle_full = zankou.is_cycle_full = lambda: False
         team.state["ult"] = team.state["skill"] = True
-        self.nearly_broken = False
+        self.nearly_broken, self.mark_useful = False, True
         team.task.lw_boss_nearly_broken = lambda: self.nearly_broken
+        team.task.lw_break_mark_useful = lambda: self.mark_useful
         team.task.cds = {}
         team.task.find_element_reaction_target = lambda source: (
             daffodill if source is zankou and zankou.is_cycle_full() else None
@@ -167,9 +168,13 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         team.zankou.lw_stored_flame = True
         team.put_on_field(team.daffodill)
         team.daffodill.arc_finish = team.daffodill.arc_tick = mock.Mock()
-        team.daffodill.click_ultimate = mock.Mock()
+        team.daffodill.click_ultimate = mock.Mock(return_value=True)
+        self.mark_useful = False
         self.planner.perform_current_char(team.daffodill)
-        team.daffodill.click_ultimate.assert_not_called()
+        team.daffodill.click_ultimate.assert_not_called()  # the white bar refills
+        self.mark_useful = True
+        self.planner.perform_current_char(team.daffodill)
+        team.daffodill.click_ultimate.assert_called_once()  # on field anyway
         decision = self.planner.decide_switch(team.daffodill)
         self.assertIs(decision.target, team.zankou)
         self.assertIn("zankou ultimate due", decision.reason)
@@ -178,6 +183,11 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         team = self.team
         self.nearly_broken = True
         self.assertIs(self.target(team.sakiri), team.daffodill)
+        team.sakiri.last_ultimate_time = -1.0  # her buff is off and her Q ready as well
+        team.sakiri.ultimate_buff_pending = lambda: True
+        self.assertIs(self.target(team.blackbird), team.daffodill)
+        team.sakiri.last_ultimate_time = _Clock.now
+        team.sakiri.ultimate_buff_pending = lambda: False
         team.daffodill._break_paused_until = _Clock.now + 3.0  # her Q did not go out
         self.assertIs(self.target(team.sakiri), team.zankou)
         team.daffodill._break_paused_until = 0.0
@@ -187,6 +197,9 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
     def test_without_his_ultimate_her_q_still_asks_for_the_field(self):
         self.team.state["zankou_ult"] = False
         self.assertEqual(len(self.team.daffodill.lw_zankou_ultimate_claims()), 1)
+        self.mark_useful = False  # just broken: the mark would run out before the next one
+        self.assertEqual(self.team.daffodill.lw_zankou_ultimate_claims(), [])
+        self.mark_useful = True
         self.team.state["zankou_ult"] = True
         self.assertEqual(self.team.daffodill.lw_zankou_ultimate_claims(), [])
 

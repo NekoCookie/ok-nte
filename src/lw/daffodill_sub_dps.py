@@ -72,14 +72,15 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
     def lw_zankou_ultimate_claims(self):
         """RU's Daffodill claim: come in when her Q is ready and Zankou is on the team.
 
-        User 2026-12-26: her Q lowers the boss' white bar and does nothing for Zankou's
-        ultimate. It goes before his only when it breaks the boss, else after it.
+        User 2026-12-26: her Q belongs right before a break. It marks the boss for 45s, and
+        a break in that time takes an extra hit of hers. Nearly broken it goes before Zankou's
+        ultimate, which it does not support otherwise; a refilling bar keeps it.
         """
 
-        if not self.ultimate_available():
+        if not self.ultimate_available() or not self.break_mark_useful():
             return []
         if self.ultimate_breaks_boss():
-            return [FieldClaim.strict(reason="Daffodill ultimate breaks the boss")]
+            return [FieldClaim.strict(reason="Daffodill ultimate before the boss breaks")]
         if self._zankou_ultimate_next():
             return []
         from src.char.Zankou import Zankou
@@ -91,6 +92,16 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
     def _zankou_ultimate_next(self) -> bool:
         blackbird = team_blackbird(self)
         return blackbird is not None and blackbird.zankou_ultimate_next()
+
+    def break_mark_useful(self) -> bool:
+        blackbird = team_blackbird(self)
+        useful = getattr(self.task, "lw_break_mark_useful", None)
+        return (
+            blackbird is None
+            or not blackbird.opening_turn_complete
+            or not callable(useful)
+            or useful()
+        )
 
     def ultimate_breaks_boss(self) -> bool:
         blackbird = team_blackbird(self)
@@ -109,7 +120,9 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         def skills_allowed(_):
             return not self.lw_skills_disabled_for_test()
 
-        ultimate = self.click_ultimate_action(can_execute=skills_allowed)
+        ultimate = self.click_ultimate_action(
+            can_execute=lambda ctx: skills_allowed(ctx) and self.break_mark_useful()
+        )
         skill = self.click_skill_action(can_execute=skills_allowed)
         relay = self.planner_action(
             tags={ActionTag.LEGACY_COMBO},
@@ -128,10 +141,8 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
                 yield relay
                 return
             breaks_boss = self.ultimate_breaks_boss()
-            if self._zankou_ultimate_next() and not breaks_boss:
-                # Here for his stored flame or on the way: her Q and E wait for his ultimate.
-                yield relay
-                return
+            # On field she casts what is ready, also on the way to Zankou's ultimate: another
+            # visit for it costs more (user 2026-12-26).
             self.arc_tick()
             if not self.lw_skills_disabled_for_test():
                 # User 2026-11-07: Q then E right away, no normal attacks in between (RU

@@ -1085,12 +1085,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team, casts, planner = self.opening_after_sakiri()
         blackbird = team.blackbird
         blackbird.opening_turn_complete = True
-        team.state["skill"] = True  # her E would only delay his ultimate
+        team.state["skill"] = True
         self.assertIs(planner.decide_switch(team.sakiri).target, blackbird)
         team.put_on_field(blackbird)
         planner.record_switch(blackbird)
         planner.perform_current_char(blackbird)
-        self.assertEqual(casts, ["Q1"])
+        self.assertEqual(casts, ["E", "Q1"])  # her ready E goes along
+        blackbird.is_cycle_full = lambda: True  # the ring it filled does not go first
         self.assertIs(planner.decide_switch(blackbird).target, team.zankou)
 
     def test_q2_waits_while_zankous_ultimate_goes_next(self):
