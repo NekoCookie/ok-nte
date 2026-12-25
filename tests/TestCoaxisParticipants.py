@@ -826,14 +826,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertAlmostEqual(skill_at, taps[0] + 0.3, delta=0.051)
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
-    def test_an_early_lit_enhanced_skill_in_the_q1_stint_queues_a3(self):
+    def test_a_lit_read_in_the_q1_stint_does_not_hold_her_from_the_overlap(self):
+        # Live 2026-12-26 03:00:52: read lit within Q1's time stop, she stood 4s for an E
+        # that needs A5 instead of leaving with A4 queued.
         char = self.run_q1_stint(1.5, unlock_taps=3)
-        self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
-        self.assertLess(char.clock, 3.15)  # left right after the heavy and the A3 normal
-        self.assertEqual(char.witch_q1_tail_stage, blackbird_coaxis.STAGE_A3_QUEUED)
-        self.assertEqual(
-            blackbird_coaxis.stage_after_q1(char), blackbird_coaxis.STAGE_A3_QUEUED
+        self.assertEqual(set(self.inputs(char)), {"tap"})
+        self.assertAlmostEqual(
+            char.clock, blackbird_coaxis.seconds(char, blackbird_coaxis.Q1_A4) - 1.5
         )
+        self.assertTrue(char.q1_switch_out_pending)
+        self.assertEqual(blackbird_coaxis.stage_after_q1(char), blackbird_coaxis.STAGE_SECOND)
 
     def test_the_a3_normal_goes_0_1s_after_the_heavy(self):
         char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
@@ -1365,7 +1367,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertTrue(setup_allows_switch_in(team.zankou))
         self.assertFalse(setup_allows_switch_in(team.requiem))
         self.assertFalse(setup_allows_switch_in(team.sakiri))
-        # The enhanced E lit in the Q1 stint and was cast there: nothing is queued.
+        # The opening Q1 before Zankou's ultimate: nothing is queued.
         team.blackbird.witch_q1_tail_stage = blackbird_coaxis.STAGE_FIRST
         self.assertIsNone(team.blackbird.a4_partner())
 

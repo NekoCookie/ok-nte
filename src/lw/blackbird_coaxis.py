@@ -304,21 +304,27 @@ def mark_stint_end(char) -> None:
 
 @overlap_stint_scope
 def run_q1_stint(char, since_q1: float) -> bool:
-    intact, tail_stage = _run_inputs(
+    """Normals from the Q1 cutscene to A3 with A4 queued, then out to Zankou.
+
+    The E icon is not read: Q1 goes on at A3 and the enhanced E needs A5, so a lit read here
+    is wrong. Live 2026-12-26 01:02 and 03:00 it read lit within Q1's time stop; at 03:00 she
+    stood 4s waiting for that E and the overlap, the E and the heavy were all lost.
+    """
+
+    intact, _ = _run_inputs(
         char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
-        label=f"q1 stint from {since_q1:.2f}s after Q1",
+        label=f"q1 stint from {since_q1:.2f}s after Q1", cast_when_lit=False,
     )
     mark_stint_end(char)
-    char.witch_q1_tail_stage = tail_stage
-    # A heavy tail ended the stint on its own; otherwise the switch out still needs normals.
-    char.q1_switch_out_pending = tail_stage is None
+    char.witch_q1_tail_stage = None
+    char.q1_switch_out_pending = True  # the switch out still needs normals
     return intact
 
 
 def stage_after_q1(char) -> int:
     tail_stage = getattr(char, "witch_q1_tail_stage", None)
     if tail_stage is not None:
-        return tail_stage  # the enhanced E lit during the Q1 stint and was cast there
+        return tail_stage  # the opening Q1: Zankou's ultimate breaks the queued A4
     return STAGE_SECOND
 
 
@@ -398,10 +404,13 @@ class _NormalLog:
         )
 
 
-def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None]:
+def _run_inputs(
+    char, inputs, dodge_at, label="stint", cast_when_lit=True
+) -> tuple[bool, int | None]:
     """Send one stint. Returns whether the attack string is intact (False as soon as a sound
     dodge breaks it) and, when the enhanced E lit during plain normals and the heavy tail
-    replaced the rest of the stint, the stage after that tail.
+    replaced the rest of the stint, the stage after that tail. ``cast_when_lit`` False keeps
+    the plain normals going whatever the icon shows.
 
     Without a cast enhanced E there is no heavy to follow, so the stint ends there.
     """
@@ -417,7 +426,7 @@ def _run_inputs(char, inputs, dodge_at, label="stint") -> tuple[bool, int | None
                 deadline = char.now() + value
                 while char.now() < deadline:
                     tick = char.now()  # the icon read (a fresh frame) counts in the beat
-                    if tail_stage is None and _lit_during_normals(char, icon):
+                    if cast_when_lit and tail_stage is None and _lit_during_normals(char, icon):
                         char.logger.info(
                             f"blackbird enhanced skill lit after {normals.count} normals; "
                             "casting it here"
