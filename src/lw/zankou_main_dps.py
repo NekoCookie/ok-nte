@@ -58,6 +58,12 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             if not self.lw_stored_flame:
                 self.logger.info(f"zankou stored flame from scorch with {other}")
             self.lw_stored_flame = True
+            # The ring swap broke Blackbird's queued string: no A5 return before his ultimate.
+            from src.lw.blackbird_sub_dps import team_blackbird
+
+            blackbird = team_blackbird(self)
+            if blackbird is not None:
+                blackbird.drop_a4_for_flame()
 
     def lw_can_switch_in(self):
         return setup_allows_switch_in(self)

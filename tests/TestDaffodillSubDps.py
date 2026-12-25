@@ -213,6 +213,22 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         self.assertFalse(setup_allows_switch_in(team.daffodill))
         self.assertIs(self.target(team.zankou), team.blackbird)
 
+    def test_ringing_for_the_flame_ends_the_queued_a4_string(self):
+        """Live 06:53:03: his ring filled during the overlap, not on entry. Back from Daffodill
+        Blackbird took his ready ultimate's turn for an A5 whose string was already broken."""
+
+        team = self.team
+        team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        team.zankou.is_cycle_full = lambda: True
+        self.assertIs(self.target(team.zankou), team.daffodill)
+        team.zankou.lw_on_element_reaction(team.daffodill)
+        team.zankou.is_cycle_full = lambda: False
+        team.put_on_field(team.daffodill)
+        decision = self.planner.decide_switch(team.daffodill)
+        self.assertIs(decision.target, team.zankou)
+        self.assertIn("zankou ultimate due", decision.reason)
+        self.assertEqual(team.blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
     def test_a_nearly_broken_boss_beats_the_queued_a4(self):
         """User 2026-12-26 on live 06:40:52: her Q then ranks above everything."""
 
