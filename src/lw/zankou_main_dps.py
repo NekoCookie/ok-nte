@@ -35,6 +35,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
     # Program guard: after an entry where the round let his ultimate go but it did not
     # (portrait ready, HUD not), the claim below rests instead of pulling him back at once.
     ULTIMATE_CLAIM_PAUSE = 5.0
+    # Every logged cutscene of his took 2.06-3.28s (more than 100 casts).
+    ULTIMATE_CUTSCENE_MIN = 1.5
+    ULTIMATE_CUTSCENE_START_LIMIT = 0.3
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -157,9 +160,19 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         HUD back with Q unavailable and reports "released", which skipped the awakened
         second Q. Q only becomes unavailable after the key was sent, so finish it
         through the normal cast settlement instead.
+
+        That needs the time of a cutscene. Live 2026-12-26 04:25:42 Q read ready right after
+        his switch-in and on cooldown 0.2s after the key: nothing was cast (battle report),
+        yet he waited 3s for the awakened second Q with bare normals.
         """
 
         if result.status is _AvailableActionStatus.RELEASED and result.sent:
+            if (
+                clock.now() - result.action_time < self.ULTIMATE_CUTSCENE_MIN
+                and not self._ultimate_cutscene_starts()
+            ):
+                self.logger.info("zankou ultimate was not ready after all; nothing was cast")
+                return False
             self.logger.warning(
                 "zankou ultimate consumed without an observed animation; treating as cast"
             )
@@ -169,6 +182,15 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
                 animation_start=result.action_time or clock.now(),
             )
         return super()._finish_ultimate_action(result, send_click)
+
+    def _ultimate_cutscene_starts(self) -> bool:
+        timer = self.clock.timer(timeout=self.ULTIMATE_CUTSCENE_START_LIMIT)
+        while self.task.is_in_team():
+            if timer.expired():
+                return False
+            self.sleep(0.05, checks=self.SleepChecks.NONE)
+            self.task.next_frame()
+        return True
 
     def _wait_for_awakened_second_ultimate(self) -> bool:
         """RU Zankou's own second-Q wait (normal attacks meanwhile), so the two stay in step."""

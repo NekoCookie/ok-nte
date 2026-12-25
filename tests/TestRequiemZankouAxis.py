@@ -490,7 +490,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         with mock.patch.object(
             Zankou, "_finish_ultimate_action", return_value=True
-        ) as finish:
+        ) as finish, mock.patch("src.lw.zankou_main_dps.clock.now", return_value=15.3):
             self.assertTrue(zankou._finish_ultimate_action(released, True))
 
         finished = finish.call_args.args[0]
@@ -498,6 +498,22 @@ class TestRequiemZankouAxis(unittest.TestCase):
         self.assertEqual(finished.animation_start, 12.5)
         self.assertTrue(finished.sent)
         self.assertIs(released.status, _AvailableActionStatus.RELEASED)
+
+    def test_zankou_ultimate_back_on_cooldown_at_once_was_not_cast(self):
+        for in_team, cast in ((lambda: True, False), (iter([True, False]).__next__, True)):
+            with self.subTest(cast=cast):
+                _requiem, zankou, _context = make_combat_pair(combat_enabled=True)
+                now = [12.7]
+                zankou.task.is_in_team = in_team
+                zankou.sleep = lambda sec, checks=None: now.__setitem__(0, now[0] + sec)
+                released = _AvailableActionResult(
+                    sent=True, action_time=12.5, status=_AvailableActionStatus.RELEASED
+                )
+                with mock.patch.object(
+                    Zankou, "_finish_ultimate_action", return_value=True
+                ) as finish, mock.patch("src.utils.clock.now", lambda: now[0]):
+                    self.assertIs(zankou._finish_ultimate_action(released, True), cast)
+                self.assertEqual(finish.called, cast)
 
     def test_zankou_unsent_or_animated_ultimate_results_are_unchanged(self):
         _requiem, zankou, _context = make_combat_pair(combat_enabled=True)
