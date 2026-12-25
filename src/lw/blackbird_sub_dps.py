@@ -91,7 +91,7 @@ GROUP = "黑羽副C与黯星协作"
 DEFAULTS = {
     GROUP: False,
     MODE: MODE_ZANKOU_OPENING_WITCH,
-    OPENING_Q1_FIRST: True,
+    OPENING_Q1_FIRST: False,  # user choice 2026-12-26 after comparing both in battle reports
     DARK_STAR_HOLD: 10.0,
     ROUND_SETUP: 12.0,
     ZANKOU_FLAME: True,
@@ -115,7 +115,7 @@ def configure_blackbird_sub_dps(task):
         ),
         OPENING_Q1_FIRST: (
             "开=开局黑羽先开大, 再切残虹放大招(黑羽大招辅助残虹); "
-            "关=残虹先放大招, 黑羽之后再开大; 只影响开局这一次, 且要黑羽参与合轴"
+            "关=残虹先放大招, 黑羽之后再开大(默认); 只影响开局这一次, 且要黑羽参与合轴"
         ),
         WITCH_FIELD_LIMIT: "E+魔女强化E: 魔女形态里放出1发强化E就走, 放不出来时最多站场这么久",
         DARK_STAR_HOLD: (
@@ -991,8 +991,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         Only her first turn of the combat, with her Q1 ready and Zankou's ultimate the next
         thing to go. Whatever still comes before his ultimate (stored flame, Sakiri's Q, a
-        Dark Star that can open now) keeps its own order. OPENING_Q1_FIRST off: his ultimate
-        goes first, as before 2026-12-26 (user wants to compare both).
+        Dark Star that can open now) keeps its own order. OPENING_Q1_FIRST off, the
+        default: his ultimate goes first.
         """
 
         zankou = self.team_zankou()

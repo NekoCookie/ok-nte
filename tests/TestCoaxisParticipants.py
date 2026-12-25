@@ -1021,6 +1021,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         _Clock.now = 100.0
         team, casts = self.witch_team(stage=None)
         blackbird, sakiri = team.blackbird, team.sakiri
+        blackbird._lw_config()[OPENING_Q1_FIRST] = True
         blackbird.opening_turn_complete = False
         blackbird.dark_star_opened = False
         team.state["skill"] = False
@@ -1073,7 +1074,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
         def switched_off(team):
             team.blackbird._lw_config()[OPENING_Q1_FIRST] = False
 
-        for change in (q1_cooling, switched_off):
+        def not_configured(team):  # the default, user choice 2026-12-26
+            del team.blackbird._lw_config()[OPENING_Q1_FIRST]
+
+        for change in (q1_cooling, switched_off, not_configured):
             with self.subTest(change.__name__):
                 team, _casts, planner = self.opening_after_sakiri()
                 change(team)
