@@ -1106,6 +1106,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         step=SetupStep.LATE,
         ultimate_ready=True,
         dodges=(),
+        q1_first=False,
     ):
         config_task = make_config_task(
             **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True}
@@ -1115,6 +1116,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
             side_effect=lambda: daffodill.events.append(("daffodill_turn", daffodill.clock))
         )
         blackbird = FakeCombatChar(config_task, cycle_full=blackbird_full)
+        blackbird.opening_q1_goes_first = lambda: q1_first
 
         def blackbird_skill():
             blackbird.events.append(("skill", blackbird.clock))
@@ -1309,6 +1311,15 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         taps = [event[1] for event in blackbird.events if event[0] == "tap"]
         self.assertGreaterEqual(blackbird.clock - taps[0], 1.0 - 1e-9)
         blackbird.click_skill.assert_not_called()  # she only attacks
+
+    def test_ready_blackbird_q1_takes_over_right_after_the_gold_e(self):
+        # User 2026-12-26: her Q1 supports his ultimate, so she stays for it; no second wait.
+        task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening(q1_first=True)
+
+        self.assertEqual(self.switch_path(task)[-1], self.gold_e_cover(zankou, blackbird)[0])
+        self.assertIs(task.get_current_char(), blackbird)
+        *_, waiting_blackbird = self.daffodill_opening()  # Q1 not ready: she attacks for 1s
+        self.assertAlmostEqual(waiting_blackbird.clock - blackbird.clock, 1.0)
 
     def test_no_gold_e_goes_on_without_leaving(self):
         task, _sakiri, _zankou, _daffodill, _blackbird = self.daffodill_opening(gold_at=None)

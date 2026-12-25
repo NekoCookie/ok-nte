@@ -508,7 +508,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return bool(opened)
 
         def opening_q1_turn():
-            # User 2026-12-26: Sakiri's Q -> Blackbird's Q1 -> Zankou's ultimate.
+            # User 2026-12-26: her Q1 supports Zankou's ultimate, so it goes right before it.
             self.logger.info("blackbird opening Q1 goes before zankou's ultimate")
             opened = yield from witch_q1()
             self.opening_turn_complete = True
@@ -924,20 +924,19 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return sakiri is None or not self.sakiri_ultimate_ready(sakiri)
 
     def opening_q1_goes_first(self) -> bool:
-        """The opening after Sakiri's Q: Blackbird's Q1, then Zankou's ultimate (user 2026-12-26).
+        """The opening: Blackbird's Q1, then Zankou's ultimate, which it supports (user
+        2026-12-26), with or without Sakiri in the team.
 
-        Only her first turn of the combat, with Sakiri's buff on, her Q1 ready and Zankou's
-        ultimate the next thing to go. Whatever still comes before his ultimate (stored
-        flame, a Dark Star that can open now) keeps its own order.
+        Only her first turn of the combat, with her Q1 ready and Zankou's ultimate the next
+        thing to go. Whatever still comes before his ultimate (stored flame, Sakiri's Q, a
+        Dark Star that can open now) keeps its own order.
         """
 
         zankou = self.team_zankou()
         return (
             not self.opening_turn_complete
             and not getattr(self, "is_dead", False)
-            and self.team_sakiri() is not None
             and zankou is not None
-            and not self._sakiri_buff_short()
             and bool(coordinated_axis_partners(self))
             and self.q1_goes_now()
             and zankou.ultimate_ready_in_round()

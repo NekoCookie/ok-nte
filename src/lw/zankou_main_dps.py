@@ -103,7 +103,11 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
     def wait_switch_cd(self):
         """The game only blocks switching back to the char just left; a relay leaves now."""
 
-        if setup_relay(self) or getattr(self, "_coaxis_switch_pending", False):
+        if (
+            setup_relay(self)
+            or getattr(self, "_coaxis_switch_pending", False)
+            or self._opening_q1_goes_first()
+        ):
             return
         super().wait_switch_cd()
 
@@ -224,7 +228,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             claims.append(FieldClaim.strict(source=self, reason="zankou ultimate due"))
 
         def entry():
-            if setup_relay(self):
+            if setup_relay(self) or self._opening_q1_goes_first():
                 yield relay
                 return
             if not self.lw_skills_disabled_for_test():
@@ -267,14 +271,15 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         """User 2026-11-07: a ready ultimate the round lets go is the next switch. It hits 8x
         Requiem's, so it beats ring reactions, Sakiri and Blackbird's Q1 (live 23:55:52: a
         ring switch to Daffodill took the slot inside a running Dark Star). In the opening
-        her Q1 goes first once Sakiri's buff is on (user 2026-12-26)."""
+        her Q1 goes first (user 2026-12-26)."""
 
+        return self.ultimate_ready_in_round() and not self._opening_q1_goes_first()
+
+    def _opening_q1_goes_first(self) -> bool:
         from src.lw.blackbird_sub_dps import team_blackbird
 
-        return (
-            self.ultimate_ready_in_round()
-            and not team_blackbird(self).opening_q1_goes_first()
-        )
+        blackbird = team_blackbird(self)
+        return blackbird is not None and blackbird.opening_q1_goes_first()
 
     def _combat_test_normal_attack_plan(self):
         normal_attack = self.planner_action(

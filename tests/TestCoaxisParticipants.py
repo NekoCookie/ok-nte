@@ -1043,15 +1043,35 @@ class TestBlackbirdOverlap(unittest.TestCase):
         def later_round(team):
             team.blackbird.opening_turn_complete = True
 
-        def no_sakiri(team):
-            team.sakiri.is_dead = True
-
-        for change in (q1_cooling, later_round, no_sakiri):
+        for change in (q1_cooling, later_round):
             with self.subTest(change.__name__):
                 team, _casts, planner = self.opening_after_sakiri()
                 change(team)
                 self.assertFalse(team.blackbird.opening_q1_goes_first())
                 self.assertIs(planner.decide_switch(team.sakiri).target, team.zankou)
+
+    def test_opening_q1_supports_zankou_without_sakiri_too(self):
+        # User 2026-12-26: the order is about her Q1 supporting him, not about Sakiri. He is
+        # on field with his ultimate ready (say the gold E never lit): he leaves for her Q1.
+        team, casts, planner = self.opening_after_sakiri()
+        blackbird, zankou = team.blackbird, team.zankou
+        team.sakiri.is_dead = True
+        zankou.click_ultimate = mock.Mock(return_value=True)
+        zankou.has_intro = False
+        team.put_on_field(zankou)
+        planner.record_switch(zankou)
+        planner.perform_current_char(zankou)
+        zankou.click_ultimate.assert_not_called()
+        self.assertIs(planner.decide_switch(zankou).target, blackbird)
+
+        team.put_on_field(blackbird)
+        planner.record_switch(blackbird)
+        planner.perform_current_char(blackbird)
+        self.assertEqual(casts, ["Q1"])
+        self.assertIs(planner.decide_switch(blackbird).target, zankou)
+
+        team.put_on_field(zankou)
+        self.assertFalse(zankou._opening_q1_goes_first())  # his ultimate goes now
 
     def test_opening_q1_without_effect_does_not_hold_zankou(self):
         team, _casts, planner = self.opening_after_sakiri()

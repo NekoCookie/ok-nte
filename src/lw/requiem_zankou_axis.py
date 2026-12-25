@@ -758,7 +758,9 @@ def _opening_cover_gold_skill(
 
     User 2026-12-25 (tested): the gold E still breaks the boss when Zankou switches out
     after it, while his ultimate cast right after it cuts it off. Blackbird covers: blue
-    and red make no ring reaction. She only attacks, his ultimate goes before her Q1.
+    and red make no ring reaction. Her Q1 supports his ultimate (user 2026-12-26), so with
+    Q1 ready she stays and her own turn casts it at once: battle reports of 2026-12-25 show
+    the break inside a teammate's cutscene all the same. Without Q1 she only attacks.
     """
 
     from src.lw.blackbird_sub_dps import setup_relay, ult_setup_pending
@@ -795,7 +797,12 @@ def _opening_cover_gold_skill(
         return
     arrived = cover.now()
     _consume_opening_intro(cover)
-    _attack_until(cover, arrived + OPENING_GOLD_SKILL_COVER)
+    while cover.now() < arrived + OPENING_GOLD_SKILL_COVER:
+        if cover is blackbird and blackbird.opening_q1_goes_first():
+            return  # her turn casts Q1 and hands over to his ultimate
+        tick = cover.now()
+        cover.normal_attack()
+        sleep_to_beat(cover, tick, deadline=arrived + OPENING_GOLD_SKILL_COVER)
     if not ultimate_ready or ult_setup_pending(zankou):
         return  # nothing to come back for yet: the planner goes on from here
     switch_to_char(
