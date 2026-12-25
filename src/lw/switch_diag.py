@@ -1,7 +1,8 @@
 # [lw] 切人诊断截图: 切出/切入黑羽魔女形态时, 切人等待期间每 0.1 秒存一帧, 确认后再存 0.6 秒,
-# 每帧日志记下在场标记识别结果和血条是否变化, 由用户对照画面判断游戏到底切没切。
-# 黑羽魔女形态的站场段(Q1 段, A1-A4 段, 回场等强化E)也每 0.1 秒存一帧, 日志记技能图标读数。
-# 图片由后台线程写 JPEG, 不阻塞战斗主线程。
+# 由用户对照画面判断游戏到底切没切。
+# 黑羽魔女形态的站场段(Q1 段, A1-A4 段, 回场等强化E)也每 0.1 秒存一帧。
+# 战斗线程只复制画面, 后台线程写 JPEG; 不在这里识别头像或图标(每帧约 0.04 秒, 2026-12-26 拖慢切人
+# 打断合轴), 需要读数时事后从图片算。
 import os
 import queue
 import threading
@@ -62,12 +63,11 @@ def _wall_stamp() -> str:
 class SwitchDiag:
     """Frames of one switch: the wait for confirmation, then a short tail after it."""
 
-    def __init__(self, current_char, switch_to, describe, tail_seconds=TAIL_SECONDS):
+    def __init__(self, current_char, switch_to, tail_seconds=TAIL_SECONDS):
         self.start = clock.now()
         self.folder = os.path.join(
             FOLDER, f"{_wall_stamp()}_{_name(current_char)}_to_{_name(switch_to)}"
         )
-        self.describe = describe
         self.last = -1.0
         self.count = 0
         self.tail_until = None
@@ -79,7 +79,6 @@ class SwitchDiag:
         self.count += 1
         file = f"{self.count:02d}_{elapsed:05.2f}s_{tag}.jpg"
         _submit(os.path.join(self.folder, file), frame)
-        logger.info(f"switch diag {os.path.basename(self.folder)}/{file}: {self.describe(frame)}")
 
     def waiting(self, frame) -> None:
         if frame is None:
@@ -107,11 +106,10 @@ class SwitchDiag:
 class StintDiag:
     """Frames of one on-field stint, every INTERVAL up to STINT_LIMIT."""
 
-    def __init__(self, char, label: str, describe):
+    def __init__(self, char, label: str):
         self.start = clock.now()
         slug = "".join(c if c.isalnum() else "_" for c in label).strip("_")
         self.folder = os.path.join(FOLDER, f"{_wall_stamp()}_{_name(char)}_{slug}")
-        self.describe = describe
         self.last = -1.0
         self.count = 0
 
@@ -125,4 +123,3 @@ class StintDiag:
         self.count += 1
         file = f"{self.count:02d}_{elapsed:05.2f}s_{tag}.jpg"
         _submit(os.path.join(self.folder, file), frame)
-        logger.info(f"stint diag {os.path.basename(self.folder)}/{file}: {self.describe()}")

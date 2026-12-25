@@ -622,7 +622,6 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         return SwitchDiag(
             current_char,
             switch_to,
-            self._switch_diag_describe,
             tail_seconds=A3_TAIL_SECONDS if a3_left else TAIL_SECONDS,
         )
 
@@ -647,21 +646,9 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
 
         if self._requiem_config_value("CONF_SWITCH_DIAG", False) is not True:
             return None
-        describe = getattr(char, "lw_stint_diag_describe", None)
-        if not callable(describe):
-            return None
         from src.lw.switch_diag import StintDiag
 
-        return StintDiag(char, label, describe)
-
-    def _switch_diag_describe(self, frame) -> str:
-        detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
-        scores = ", ".join(f"{score:.3f}" for score in detection.active_scores[: self.team_size])
-        marker = detection.index + 1 if detection.accepted else "none"
-        text = f"marker slot {marker} ({detection.reason}), slot scores [{scores}]"
-        if self.scene.health_snapshot() is not None:
-            text += f", health changed {self.is_health_changed(frame)}"
-        return text
+        return StintDiag(char, label)
 
     def lw_early_entry_ability_input_enabled(self) -> bool:
         """Return whether the Requiem coaxis entry Q/E path is explicitly enabled."""

@@ -6,7 +6,6 @@ import numpy as np
 
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.lw import switch_diag
-from src.utils.current_char_detector import CurrentCharDetection
 
 
 def char(redrawn):
@@ -17,12 +16,10 @@ def diag_task(enabled):
     task = BaseCombatTask.__new__(BaseCombatTask)
     task._requiem_config_value = lambda attr, default=None: enabled
     task.chars = [char(False), char(True), char(False), char(False)]
-    task._detect_current_char_once = lambda frame=None, char_count=None: CurrentCharDetection(
-        index=1, score=0.2, scores=[0.75] * 4, accepted=True, strong=True,
-        reason="active_marker", active_scores=[0.0, 0.3, 0.01, 0.02],
-    )
-    task.scene = SimpleNamespace(health_snapshot=lambda: object())
-    task.is_health_changed = lambda frame: False
+    # Live 2026-12-26: reading the portraits for the log on every saved frame slowed the switch
+    # and broke the overlap; recording must not run any recognition.
+    recognition = mock.Mock(side_effect=AssertionError("the recorder ran a recognition"))
+    task._detect_current_char_once = task.is_health_changed = recognition
     return task
 
 
@@ -68,7 +65,7 @@ class TestSwitchDiag(unittest.TestCase):
         self.assertTrue(names[4].endswith("_after.jpg"))
 
     def test_witch_stint_frames_every_interval_up_to_the_limit(self):
-        stint_char = SimpleNamespace(lw_stint_diag_describe=lambda: "skill icon white 0.000")
+        stint_char = SimpleNamespace()
         self.assertIsNone(diag_task(False).lw_stint_diag_start(stint_char, "q1 stint"))
         frame = np.zeros((4, 4, 3), np.uint8)
         clock = [100.0]

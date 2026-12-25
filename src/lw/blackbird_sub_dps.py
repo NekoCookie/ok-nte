@@ -1357,12 +1357,6 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         task = self.task
         return task.calculate_color_percentage(text_white_color, task.get_box_by_name("box_skill"))
 
-    def lw_stint_diag_describe(self) -> str:
-        return (
-            f"skill icon white {self._skill_icon_white():.3f}, "
-            f"skill on cd {self.lw_skill_on_cd()}"
-        )
-
     DARK_STAR_WAIT_ATTACK_INTERVAL = 0.1
 
     def lw_strict_route_wait(self) -> bool:
