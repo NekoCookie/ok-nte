@@ -1102,6 +1102,9 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         daffodill_full=True,
         blackbird_full=False,
         with_blackbird=True,
+        step=SetupStep.LATE,
+        ultimate_ready=True,
+        dodges=(),
     ):
         config_task = make_config_task(
             **{RequiemCombatConfigTask.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True}
@@ -1119,8 +1122,13 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
 
         blackbird.click_skill = mock.Mock(side_effect=blackbird_skill)
         zankou = FakeCombatChar(
-            config_task, gold_skill_times=(gold_at,), cycle_full=zankou_ring_full
+            config_task,
+            gold_skill_times=() if gold_at is None else (gold_at,),
+            cycle_full=zankou_ring_full,
+            dodge_times=[at for at, _perfect in dodges],
+            dodge_results=[perfect for _at, perfect in dodges],
         )
+        zankou.ultimate_available = lambda: ultimate_ready
         zankou.impl_id = ZANKOU_MAIN_DPS_IMPL_ID
         sakiri = FakeCombatChar(config_task)
         current = zankou if zankou_starts else sakiri
@@ -1128,6 +1136,11 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         task.chars = [sakiri, zankou, daffodill, blackbird]
         blackbird.task = task
         blackbird.is_current_char = False
+        if dodges:
+            task.last_dodge_time = lambda: zankou._last_dodge_time
+            task.last_sound_dodge_outcome = lambda: zankou._last_dodge_outcome
+            task.mouse_down = zankou._mouse_down
+            task.mouse_up = zankou._mouse_up
         # Ring order red-purple-blue: Zankou-Daffodill and Daffodill-Blackbird only.
         adjacent = {(zankou, daffodill), (daffodill, zankou), (daffodill, blackbird),
                     (blackbird, daffodill)}
@@ -1135,7 +1148,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
             side_effect=lambda current, target, full: bool(full) and (current, target) in adjacent
         )
         patches = (
-            mock.patch("src.lw.blackbird_sub_dps.team_setup_step", return_value=SetupStep.FLAME),
+            mock.patch("src.lw.blackbird_sub_dps.team_setup_step", return_value=step),
             mock.patch("src.lw.requiem_zankou_axis._team_daffodill", return_value=daffodill),
             mock.patch("src.lw.requiem_zankou_axis.coordinated_axis_partner", return_value=sakiri),
             mock.patch(
@@ -1146,6 +1159,14 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         with patches[0], patches[1], patches[2], patches[3]:
             self.assertTrue(run_zankou_opening_gold_skill(task))
         return task, sakiri, zankou, daffodill, blackbird
+
+    @staticmethod
+    def gold_e_cover(zankou, blackbird):
+        """User 2026-12-25: his ultimate right after the gold E cuts it off, so he leaves."""
+        return [
+            (zankou, blackbird, False, "lw opening zankou gold skill cover"),
+            (blackbird, zankou, False, "lw opening back to zankou for his ultimate"),
+        ]
 
     @staticmethod
     def switch_path(task):
@@ -1165,6 +1186,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
                 (zankou, daffodill, True, "lw opening zankou ring to daffodill"),
                 (daffodill, blackbird, True, "lw opening daffodill to blackbird"),
                 (blackbird, zankou, False, "lw opening blackbird back to zankou"),
+                *self.gold_e_cover(zankou, blackbird),
             ],
         )
         daffodill.perform_opening_turn.assert_called_once_with()
@@ -1190,6 +1212,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
                 (daffodill, blackbird, False, "lw opening daffodill to blackbird"),
                 (blackbird, daffodill, True, "lw opening blackbird back to daffodill"),
                 (daffodill, zankou, False, "lw opening daffodill back to zankou"),
+                *self.gold_e_cover(zankou, blackbird),
             ],
         )
         blackbird.click_skill.assert_called_once_with()
@@ -1269,6 +1292,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
                 (zankou, daffodill, False, "lw opening zankou switch to daffodill"),
                 (daffodill, blackbird, True, "lw opening daffodill to blackbird"),
                 (blackbird, zankou, False, "lw opening blackbird back to zankou"),
+                *self.gold_e_cover(zankou, blackbird),
             ],
         )
         daffodill.perform_opening_turn.assert_called_once_with()
@@ -1276,6 +1300,63 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
         self.assertEqual(kinds[-2:], ["hold", "gold_skill"])
         self.assertIs(task.get_current_char(), zankou)
+
+    def test_gold_e_plays_out_off_field_before_the_ultimate(self):
+        task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening()
+
+        self.assertEqual(self.switch_path(task)[-2:], self.gold_e_cover(zankou, blackbird))
+        taps = [event[1] for event in blackbird.events if event[0] == "tap"]
+        self.assertGreaterEqual(blackbird.clock - taps[0], 1.0 - 1e-9)
+        blackbird.click_skill.assert_not_called()  # she only attacks
+
+    def test_no_gold_e_goes_on_without_leaving(self):
+        task, _sakiri, _zankou, _daffodill, _blackbird = self.daffodill_opening(gold_at=None)
+
+        self.assertEqual(self.switch_path(task)[-1][3], "lw opening blackbird back to zankou")
+
+    def test_sakiri_round_is_left_to_the_planner(self):
+        # Without her buff he passes on at once: Sakiri's Q covers the gold E by itself.
+        task, *_ = self.daffodill_opening(step=SetupStep.SAKIRI)
+
+        self.assertEqual(self.switch_path(task)[-1][3], "lw opening blackbird back to zankou")
+
+    def test_zankou_stays_off_field_when_his_ultimate_is_not_ready(self):
+        task, _sakiri, _zankou, _daffodill, blackbird = self.daffodill_opening(
+            ultimate_ready=False
+        )
+
+        self.assertEqual(self.switch_path(task)[-1][3], "lw opening zankou gold skill cover")
+        self.assertIs(task.get_current_char(), blackbird)
+
+    def test_ordinary_dodge_replays_the_heavy_until_the_gold_e(self):
+        # Live 2026-12-25 06:22, 18:31, 18:32: a dodge broke the heavy, no gold E came and
+        # Zankou cast his ultimate.
+        task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening(
+            zankou_starts=True, gold_at=1.2, dodges=[(0.3, False)]
+        )
+
+        kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
+        self.assertEqual(kinds, ["hold", "hold", "gold_skill"])
+        self.assertEqual(self.switch_path(task)[-2:], self.gold_e_cover(zankou, blackbird))
+
+    def test_perfect_dodge_counter_is_covered_too(self):
+        task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening(
+            zankou_starts=True, gold_at=0.7, dodges=[(0.3, True)]
+        )
+
+        casts = [event[2] for event in zankou.events if event[0] == "gold_skill"]
+        self.assertEqual(casts, ["zankou_opening_counter_gold_skill"])
+        self.assertEqual(self.switch_path(task)[-2:], self.gold_e_cover(zankou, blackbird))
+
+    def test_dodges_in_a_row_give_up_after_two_more_heavies(self):
+        task, _sakiri, zankou, _daffodill, _blackbird = self.daffodill_opening(
+            zankou_starts=True,
+            gold_at=None,
+            dodges=[(0.3, False), (0.6, False), (0.9, False), (1.2, False)],
+        )
+
+        self.assertEqual([event[0] for event in zankou.events].count("hold"), 3)
+        self.assertEqual(self.switch_path(task)[-1][3], "lw opening blackbird back to zankou")
 
     def test_axis_keeps_the_first_gold_skill(self):
         config_task = make_config_task(

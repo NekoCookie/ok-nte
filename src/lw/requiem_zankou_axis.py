@@ -30,6 +30,9 @@ GOLD_SKILL_CONFIRM_TIMEOUT = 0.35
 GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
+OPENING_DODGE_HEAVY_RETRIES = 2  # heavies repeated after ordinary dodges broke them
+# Zankou stays away this long after the opening's gold E, so that it plays out off field.
+OPENING_GOLD_SKILL_COVER = 1.0
 OPENING_HEAVY_MAX_RESTARTS = 2  # program guard for the heavy opening's dodge restarts
 # Daffodill's ring read before the switch back to Zankou: her Q/E/R effects make a single
 # frame unreliable (live 00:57:24: read as not full, the ring entry ate Zankou's heavy).
@@ -598,12 +601,13 @@ def run_zankou_opening_gold_skill(task) -> bool:
         return _opening_daffodill_turn(
             task, planner, zankou, daffodill, switch_to_char, get_current_char, ring=ring
         )
-    elif settings.opening_zankou_heavy_only:
+    gold_skill_cast = False
+    if settings.opening_zankou_heavy_only:
         _run_opening_heavy_axis(zankou, settings)
         if callable(log_info):
             log_info("combat opening zankou heavy axis done; gold skill not waited for")
     else:
-        _opening_heavy_then_gold_skill(zankou, settings)
+        gold_skill_cast = _opening_heavy_then_gold_skill(zankou, settings)
 
     if dark_star_team:
         ring_target = _opening_ring_target(task, planner, zankou)
@@ -620,6 +624,8 @@ def run_zankou_opening_gold_skill(task) -> bool:
                 log_prefix="lw opening zankou gold skill ring",
                 send_switch_attack=False,
             )
+        elif gold_skill_cast:
+            _opening_cover_gold_skill(task, planner, zankou, switch_to_char, get_current_char)
         return True
 
     # Zankou-started openings only need to leave Zankou; the Requiem fallback
@@ -689,24 +695,43 @@ def _team_daffodill(zankou: "BaseChar") -> "BaseChar | None":
 
 def _opening_heavy_then_gold_skill(
     zankou: "BaseChar", settings: CoordinatedAxisSettings, heavies: int = 1
-):
+) -> bool:
     """The gold E opening: a heavy brings the gold E, which is cast once it lights; with
-    ``heavies`` > 1 a heavy that brought none is tried again.
+    ``heavies`` > 1 a heavy that brought none is tried again. Returns whether it was cast.
 
     A sound dodge in the heavy recovers as in the overlap and casts the counter, itself a
-    gold E (user 2026-11-07).
+    gold E (user 2026-11-07). An ordinary dodge has no counter: the heavy it broke is played
+    again (user 2026-12-25: Zankou went on to his ultimate without the gold E).
     """
 
     log_info = getattr(getattr(zankou, "logger", None), "info", None)
-    for heavy in range(1, heavies + 1):
+    find_one = None
+    heavy = dodge_retries = 0
+    while heavy < heavies:
         dodged, dodge_at, outcome = run_coaxis_heavy_until_sound_dodge(
             zankou, settings.zankou_hold_duration, last_sound_dodge_time(zankou)
         )
         if dodged:
-            _opening_dodge_counter(
-                zankou, settings, dodge_at, outcome, keep_first_for_dark_star=False
-            )
-            return
+            perfect = bool(getattr(outcome, "perfect_dodge", False))
+            if _opening_dodge_counter(
+                zankou,
+                settings,
+                dodge_at,
+                outcome,
+                keep_first_for_dark_star=False,
+                detect_timeout=OPENING_GOLD_SKILL_DETECT_TIMEOUT if perfect else 0.0,
+            ):
+                return True
+            if dodge_retries >= OPENING_DODGE_HEAVY_RETRIES:
+                return False
+            dodge_retries += 1
+            if callable(log_info):
+                log_info(
+                    "combat opening zankou heavy broken by a dodge without a gold skill; "
+                    f"heavy again {dodge_retries}/{OPENING_DODGE_HEAVY_RETRIES}"
+                )
+            continue
+        heavy += 1
         find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
         if find_one is not None:
             break
@@ -717,13 +742,71 @@ def _opening_heavy_then_gold_skill(
             log_info(
                 "combat opening zankou gold skill was not detected; returning to ordinary opening"
             )
-        return
-    _send_zankou_gold_skill_until_confirmed(
+        return False
+    return _send_zankou_gold_skill_until_confirmed(
         zankou,
         find_one,
         phase_deadline=zankou.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
         action_name="zankou_opening_gold_skill",
     )
+
+
+def _opening_cover_gold_skill(
+    task, planner, zankou: "BaseChar", switch_to_char, get_current_char
+) -> None:
+    """Leave right after the opening's gold E, then come back for his ultimate.
+
+    User 2026-12-25 (tested): the gold E still breaks the boss when Zankou switches out
+    after it, while his ultimate cast right after it cuts it off. Blackbird covers: blue
+    and red make no ring reaction. She only attacks, his ultimate goes before her Q1.
+    """
+
+    from src.lw.blackbird_sub_dps import setup_relay, ult_setup_pending
+
+    if setup_relay(zankou):
+        return  # the round needs someone else first (Sakiri's Q): he leaves by himself
+    log_info = getattr(getattr(task, "logger", None), "info", None)
+    blackbird = _team_blackbird(zankou)
+    mates = [blackbird, *(getattr(task, "chars", None) or ())]
+    cover = next(
+        (
+            mate
+            for mate in mates
+            if mate is not None and mate is not zankou and not getattr(mate, "is_dead", False)
+        ),
+        None,
+    )
+    if cover is None:
+        if callable(log_info):
+            log_info("combat opening gold skill has no teammate to cover it")
+        return
+    # Read on field: his off-field icon is not reliable this early in a combat.
+    ultimate_ready = bool(zankou.ultimate_available())
+    if callable(log_info):
+        log_info(f"combat opening {cover} covers zankou's gold skill before his ultimate")
+    switch_to_char(
+        cover,
+        current_char=zankou,
+        has_intro=_opening_switch_has_intro(planner, zankou, cover),
+        log_prefix="lw opening zankou gold skill cover",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is not cover:
+        return
+    arrived = cover.now()
+    _consume_opening_intro(cover)
+    _attack_until(cover, arrived + OPENING_GOLD_SKILL_COVER)
+    if not ultimate_ready or ult_setup_pending(zankou):
+        return  # nothing to come back for yet: the planner goes on from here
+    switch_to_char(
+        zankou,
+        current_char=cover,
+        has_intro=_opening_switch_has_intro(planner, cover, zankou),
+        log_prefix="lw opening back to zankou for his ultimate",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is zankou:
+        _consume_opening_intro(zankou)
 
 
 def _opening_daffodill_turn(
@@ -736,7 +819,7 @@ def _opening_daffodill_turn(
     *,
     ring: bool = True,
 ) -> bool:
-    """Daffodill's Q, E and R, Blackbird's Dark Star, then Zankou's gold E.
+    """Daffodill's Q, E and R, Blackbird's Dark Star, Zankou's gold E, covered off field.
 
     With ``ring`` Zankou rings into her (Scorch, stored flame); otherwise the switch to her
     is an ordinary one.
@@ -778,7 +861,8 @@ def _opening_daffodill_turn(
     _consume_opening_intro(zankou)
     # This gold E is the one that breaks the boss (user 2026-11-07): a heavy lost to an
     # unnoticed entry gets one more try.
-    _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou), heavies=2)
+    if _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou), heavies=2):
+        _opening_cover_gold_skill(task, planner, zankou, switch_to_char, get_current_char)
     return True
 
 
@@ -915,6 +999,7 @@ def _opening_dodge_counter(
     outcome: "SoundDodgeOutcome | None",
     *,
     keep_first_for_dark_star: bool,
+    detect_timeout: float = OPENING_GOLD_SKILL_DETECT_TIMEOUT,
 ) -> bool:
     """A sound dodge in the opening: the overlap's dodge recovery (a perfect dodge taps
     twice, which brings the counter gold E), then that gold E if it lights. Returns whether
@@ -925,7 +1010,7 @@ def _opening_dodge_counter(
     _run_zankou_dodge_recovery(zankou, settings, dodge_at, outcome)
     if keep_first_for_dark_star and _gold_skill_held_for_dark_star(zankou):
         return False
-    find_one = _wait_for_zankou_gold_skill(zankou, OPENING_GOLD_SKILL_DETECT_TIMEOUT)
+    find_one = _wait_for_zankou_gold_skill(zankou, detect_timeout)
     log_info = getattr(getattr(zankou, "logger", None), "info", None)
     if find_one is None:
         if callable(log_info):
