@@ -3,6 +3,7 @@
 # 接线: class BaseCombatTask(CombatExtMixin, CombatCheck)。
 import time
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from statistics import median
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from ok import Logger, safe_get
 from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
+from src.lw import current_char_number
 from src.lw.long_press_diag import LongPressDiagMixin
 from src.lw.pre_combat_zankou import PreCombatZankouMixin
 from src.lw.task_preempt import trigger_yield_reason
@@ -25,6 +27,7 @@ from src.lw.team_roster import (
 from src.sound_trigger.SoundCombatContext import SoundCombatContext
 from src.utils import game_filters as gf
 from src.utils import clock
+from src.utils.current_char_detector import normalize_char_count
 
 if TYPE_CHECKING:
     from src.combat.BaseCombatTask import BaseCombatTask
@@ -159,6 +162,55 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         if self._lw_team_shift:
             return shifted.copy(x_offset=self._lw_team_shift)
         return shifted
+
+    def _detect_current_char_once(self, frame=None, char_count=None):
+        """Two slots with an on-field ring: the slot with the dimmed number is on field."""
+
+        frame = self.frame if frame is None else frame
+        detection = super()._detect_current_char_once(frame=frame, char_count=char_count)
+        slots = current_char_number.rival_slots(
+            detection.active_scores, normalize_char_count(char_count)
+        )
+        if frame is None or len(slots) < 2:
+            return detection
+        index = current_char_number.dimmest_slot(
+            slots, lambda slot: self._lw_slot_number_brightness(frame, slot)
+        )
+        if index is None or (detection.accepted and index == detection.index):
+            return detection
+        self.run_with_interval(
+            lambda: logger.info(
+                f"on-field ring on slots {[slot + 1 for slot in slots]} "
+                f"{[round(float(detection.active_scores[slot]), 3) for slot in slots]}; "
+                f"the dimmed number says slot {index + 1}"
+            ),
+            0.5,
+            action_name="lw_current_char_by_number",
+        )
+        score = max(0.0, self._CURRENT_CHAR.accept_score - detection.active_scores[index])
+        return replace(
+            detection,
+            index=index,
+            score=score,
+            scores=self._build_current_char_scores(index, score, accepted=True),
+            accepted=True,
+            strong=True,
+            reason="dimmed_number",
+        )
+
+    def _lw_slot_number_brightness(self, frame, index):
+        box = self._get_char_text_box(index)
+        # The number moves sideways between scenes (999: 21-33px right on 2560).
+        side = round(self.width * self.LW_CHAR_TEXT_VARIANCE)
+        margin = round(self.height * 0.005)
+        search = box.copy(
+            x_offset=-side,
+            y_offset=-margin,
+            width_offset=2 * side,
+            height_offset=2 * margin,
+        ).crop_frame(frame)
+        template = self.get_feature_by_name(f"char_{index + 1}_text").mat
+        return current_char_number.number_brightness(search, template)
 
     def lw_add_freeze_duration(self, start, duration=-1.0, freeze_time=0.1, cause=""):
         """Record LW diagnostic context without changing the RU freeze tuple contract."""
