@@ -1235,6 +1235,67 @@ class TestBlackbirdOverlap(unittest.TestCase):
             _run_entry(blackbird)
         self.assertEqual(casts[0], "Q2")
 
+    def sakiri_ready_from(self, team, casts, after):
+        """Sakiri's Q lights once ``after`` was cast (None: from the start)."""
+
+        team.sakiri.ultimate_buff_pending = lambda: after is None or after in casts
+
+    def heavy_turn(self, sakiri_after):
+        team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        team.state["main_ult"] = False
+        blackbird = team.blackbird
+        blackbird.witch_field_used = 0.0
+        blackbird.witch_heavy_rounds = 1
+
+        def click_ultimate():
+            casts.append("Q2" if blackbird.in_ult else "Q1")
+            team.state["ult"] = blackbird.in_ult  # Q1 refilled while the form was on
+            return True
+
+        def heavy_stint(char, _context):
+            char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+            char.witch_heavy_rounds += 1
+            return True
+
+        blackbird.click_ultimate = click_ultimate
+        if sakiri_after != "never":
+            self.sakiri_ready_from(team, casts, sakiri_after)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", heavy_stint):
+            _run_entry(blackbird)
+        return team, casts
+
+    def test_a_ready_sakiri_q_ends_her_turn_between_heavy_q2_e_and_q1(self):
+        # User 2026-12-26; live 05:29:27: heavy -> Q2 -> E -> Q1 kept her on field for 12s.
+        for after, expected in (
+            ("never", ["Q2", "E", "Q1"]), (None, []), ("Q2", ["Q2"]), ("E", ["Q2", "E"]),
+        ):
+            with self.subTest(sakiri_ready_after=after):
+                _team, casts = self.heavy_turn(after)
+                self.assertEqual(casts, expected)
+
+    def test_sakiri_comes_in_for_that_q_and_the_due_q2_stays_due(self):
+        team, casts = self.heavy_turn(None)
+        blackbird, sakiri = team.blackbird, team.sakiri
+        sakiri.index, team.task.cds = 3, {}
+        sakiri.resource_cache_confirmed, sakiri.last_resource_probe = False, 0.0
+        team.task.find_element_reaction_target = lambda _char: None
+        for char in team.task.chars:
+            char.last_perform, char.last_switch_time = 0, -1
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        # Zankou's ultimate is ready too: it waits for the buff, and goes first while it is on.
+        self.assertTrue(team.zankou.ultimate_available())
+        self.assertIs(planner.decide_switch(blackbird).target, team.zankou)
+        sakiri.last_ultimate_time = _Clock.now - 30.0
+        self.assertIs(planner.decide_switch(blackbird).target, sakiri)
+        self.assertTrue(blackbird.witch_q2_wanted())
+        self.assertEqual(casts, [])
+
+    def test_a_queued_a4_is_not_dropped_for_sakiris_q(self):
+        team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        self.sakiri_ready_from(team, casts, None)
+        self.assertFalse(team.blackbird.sakiri_q_goes_now())
+
     def test_a_queued_a4_never_takes_the_on_the_spot_q2(self):
         team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_FIRST)
         team.state["main_ult"] = False

@@ -496,6 +496,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 # Overlap keeps the Witch form long: E is back long before Q2, so a full
                 # cycle does not hold it (user rule).
                 self.stint_opens_dark_star = True
+            if coaxis_enabled and not self.in_ult and self.sakiri_q_goes_now():
+                self.logger.info("sakiri's ready ultimate goes before blackbird's Q1")
+                return
             if not self.in_ult and (yield from witch_q1()) and not coaxis_enabled:
                 self.perform_in_ult(context, skill)
 
@@ -577,6 +580,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 )
                 yield close_witch
                 self.end_witch_axis()
+                if self.sakiri_q_goes_now():
+                    self.logger.info("sakiri's ready ultimate goes before blackbird's E and Q1")
+                    yield relay
+                    return
                 # Out of the Witch form her plain E can open Dark Star right away now.
                 opens_dark_star = opens_dark_star or self.setup_step() is SetupStep.OPEN
                 if not opens_dark_star and not self.ultimate_available():
@@ -942,6 +949,28 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         sakiri = self.team_sakiri()
         return sakiri is None or not self.sakiri_ultimate_ready(sakiri)
 
+    def sakiri_q_goes_now(self) -> bool:
+        """Sakiri's Q is ready and nothing of Blackbird's is queued: her turn ends for it.
+
+        User 2026-12-26: a ready Sakiri Q goes at once, only a running overlap string holds
+        it. Blackbird's heavy -> Q2 -> E -> Q1 is one turn (live 05:29:27, 12s on field), so
+        Sakiri's own request for the field was not heard until it was over.
+        """
+
+        sakiri = self.team_sakiri()
+        return (
+            sakiri is not None
+            and self.a4_partner() is None
+            and setup_allows_switch_in(sakiri)
+            and bool(sakiri.ultimate_buff_pending())
+        )
+
+    def sakiri_q_before_zankou(self) -> bool:
+        """Zankou's ultimate would only wait for the buff Sakiri can give right now. The
+        setup step does not show it while Blackbird is on field."""
+
+        return self._sakiri_buff_short() and self.sakiri_q_goes_now()
+
     def opening_q1_goes_first(self) -> bool:
         """The opening: Blackbird's Q1, then Zankou's ultimate, which it supports (user
         2026-12-26), with or without Sakiri in the team.
@@ -1067,7 +1096,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         has_route = getattr(planner, "has_strict_route", None)
         if callable(has_route) and has_route(self):
             return False
-        return self.witch_q2_due()
+        return self.witch_q2_due() and not self.sakiri_q_goes_now()
 
     def witch_q2_wanted(self) -> bool:
         """Q2 by the Witch form's own clock (rounds or lead).

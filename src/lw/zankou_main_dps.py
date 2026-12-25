@@ -299,9 +299,16 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         """User 2026-11-07: a ready ultimate the round lets go is the next switch. It hits 8x
         Requiem's, so it beats ring reactions, Sakiri and Blackbird's Q1 (live 23:55:52: a
         ring switch to Daffodill took the slot inside a running Dark Star). In the opening
-        her Q1 goes first (user 2026-12-26)."""
+        her Q1 goes first, and so does a ready Sakiri Q while her buff is off (user
+        2026-12-26)."""
 
-        return self.ultimate_ready_in_round() and not self._opening_q1_goes_first()
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        return (
+            self.ultimate_ready_in_round()
+            and not self._opening_q1_goes_first()
+            and not team_blackbird(self).sakiri_q_before_zankou()
+        )
 
     def leaves_to_opening_q1(self) -> bool:
         return self._opening_q1_goes_first()

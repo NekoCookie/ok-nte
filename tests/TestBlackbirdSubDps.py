@@ -172,6 +172,8 @@ def _team():
     sakiri = _mate(SakiriBuffSupport, task, Element.RED)
     sakiri.is_current_char = True
     sakiri.last_ultimate_time = _Clock.now  # her buff just started
+    sakiri.last_resource_use = 0.0  # __init__ is skipped
+    sakiri.ultimate_available = lambda check_color=True: False  # just cast
     requiem = _mate(Requiem, task, Element.PURPLE)
     zankou = _mate(ZankouMainDps, task, Element.RED)
     zankou.lw_stored_flame = False
@@ -953,6 +955,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
         zankou.ultimate_available = lambda check_color=True: True
         blackbird = mock.Mock(witch_axis_stage=None)
         blackbird.opening_q1_goes_first.return_value = False
+        blackbird.sakiri_q_before_zankou.return_value = False
         patches = [
             mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird),
             mock.patch("src.lw.zankou_main_dps.team_setup_step", return_value=SetupStep.LATE),
