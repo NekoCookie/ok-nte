@@ -237,12 +237,13 @@ def _gold_skill_lit(char: "BaseChar", find_one) -> bool:
 
 def _gold_skill_spent(char: "BaseChar", settings: CoordinatedAxisSettings) -> bool:
     """User 2026-12-26: one gold E per boss health bar breaks it; more in the overlap only cost
-    Zankou the queued normal after his heavy. Sakiri's second ultimate still brings its own."""
+    Zankou the queued normal after his heavy. That goes for the one after Sakiri's second
+    ultimate too: live 06:40:53 it took the last of the white bar before Daffodill's mark."""
 
     if not settings.zankou_gold_skill_once_per_bar:
         return False
     spent = getattr(getattr(char, "task", None), "lw_gold_skill_spent", None)
-    return callable(spent) and spent() is True and not gold_skill_due_after_sakiri(char)
+    return callable(spent) and spent() is True
 
 
 def gold_skill_due_after_sakiri(char: "BaseChar") -> bool:

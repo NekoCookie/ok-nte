@@ -199,9 +199,10 @@ class TestGoldSkillOncePerBar(unittest.TestCase):
         self.assertFalse(cast)
         self.assertGreater(sum(event[0] == "tap" for event in zankou.events), 2)
 
-    def test_the_switch_off_and_sakiris_second_ultimate_cast_it_anyway(self):
+    def test_only_the_switch_off_casts_it_again(self):
         self.assertTrue(self.run_axis(spent=True, once=False)[0])
-        self.assertTrue(self.run_axis(spent=True, sakiri_due=True)[0])
+        self.assertFalse(self.run_axis(spent=True, sakiri_due=True)[0])  # live 06:40:53
+        self.assertTrue(self.run_axis(spent=False, sakiri_due=True)[0])
 
 
 class TestGoldIconWhileCooling(unittest.TestCase):
