@@ -59,6 +59,7 @@ class CoordinatedAxisSettings:
     zankou_switch_delay: float
     zankou_intro_wait_duration: float
     zankou_gold_skill_interrupt: bool
+    zankou_gold_skill_once_per_bar: bool
     opening_zankou_gold_skill: bool
     opening_zankou_gold_skill_non_boss: bool
     opening_zankou_heavy_only: bool
@@ -123,6 +124,9 @@ def axis_settings_from_config(config_task) -> CoordinatedAxisSettings:
         zankou_switch_delay=number(Conf.CONF_COAXIS_ZANKOU_SWITCH_DELAY),
         zankou_intro_wait_duration=number(Conf.CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION),
         zankou_gold_skill_interrupt=boolean(Conf.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT),
+        zankou_gold_skill_once_per_bar=boolean(
+            Conf.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR
+        ),
         opening_zankou_gold_skill=boolean(Conf.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL),
         opening_zankou_gold_skill_non_boss=boolean(
             Conf.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS
@@ -208,6 +212,21 @@ def _gold_skill_held_for_dark_star(char: "BaseChar") -> bool:
 
 def _note_gold_skill_cast(char: "BaseChar") -> None:
     char.lw_gold_skill_cast_at = clock.now()  # same clock as last_ultimate_time
+    task = getattr(char, "task", None)
+    note = getattr(task, "lw_note_gold_skill", None)
+    nullable_frame = getattr(getattr(task, "executor", None), "nullable_frame", None)
+    if callable(note) and callable(nullable_frame):
+        note(nullable_frame())
+
+
+def _gold_skill_spent(char: "BaseChar", settings: CoordinatedAxisSettings) -> bool:
+    """User 2026-12-26: one gold E per boss health bar breaks it; more in the overlap only cost
+    Zankou the queued normal after his heavy. Sakiri's second ultimate still brings its own."""
+
+    if not settings.zankou_gold_skill_once_per_bar:
+        return False
+    spent = getattr(getattr(char, "task", None), "lw_gold_skill_spent", None)
+    return callable(spent) and spent() is True and not gold_skill_due_after_sakiri(char)
 
 
 def gold_skill_due_after_sakiri(char: "BaseChar") -> bool:
@@ -258,6 +277,11 @@ def _try_zankou_gold_skill_interrupt(
     now = char.now()
     if not attempt.attempted:
         if not find_one(Labels.zankou_skill_gold) or _gold_skill_held_for_dark_star(char):
+            return False
+        if _gold_skill_spent(char, settings):
+            attempt.finished = True
+            if callable(log_info := getattr(logger, "info", None)):
+                log_info("zankou gold skill kept: it already broke the boss on this health bar")
             return False
         attempt.attempted = True
         attempt.confirmation_deadline = min(now + GOLD_SKILL_CONFIRM_TIMEOUT, phase_deadline)

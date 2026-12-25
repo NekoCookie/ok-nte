@@ -145,6 +145,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_SWITCH_DELAY], 0.3)
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION], 1.3)
         self.assertFalse(task.default_config[task.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT])
+        self.assertTrue(task.default_config[task.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR])
         self.assertTrue(task.default_config[task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL])
         self.assertTrue(task.default_config[task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS])
         self.assertEqual(
@@ -199,6 +200,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
             task.config_type[task.CONF_GROUP_ZANKOU_GOLD_SKILL]["sub_configs"][True],
             [
                 task.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT,
+                task.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR,
                 task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL,
             ],
         )

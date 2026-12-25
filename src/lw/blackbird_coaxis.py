@@ -485,7 +485,10 @@ def _lit_during_normals(char, icon: "_IconWatch") -> bool:
 def _skill_icon_ratio(char) -> float:
     next_frame = getattr(getattr(char, "task", None), "next_frame", None)
     if callable(next_frame):
-        next_frame()
+        frame = next_frame()
+        watch_boss = getattr(char.task, "lw_boss_break_tick", None)
+        if callable(watch_boss):
+            watch_boss(frame)
     return float(char.lw_skill_icon_ratio())
 
 

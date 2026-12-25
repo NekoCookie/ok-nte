@@ -183,6 +183,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
     CONF_COAXIS_ZANKOU_SWITCH_DELAY = "切到残虹后等待(s)"
     CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION = "残虹环合静默等待(s)"
     CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT = "残虹强化E打断合轴"
+    CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR = "合轴强化E每条血只放一次"
     CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL = "开局残虹黄E后切辅助"
     CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS = "黄E入场小怪也触发"
     CONF_COAXIS_OPENING_ZANKOU_STYLE = "开局残虹起手方式"
@@ -269,6 +270,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_COAXIS_ZANKOU_SWITCH_DELAY: 0.3,
         CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: 1.3,
         CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: False,
+        CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: True,
         CONF_COAXIS_OPENING_ZANKOU_STYLE: OPENING_ZANKOU_GOLD_SKILL,
@@ -390,6 +392,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 ]),
                 self.CONF_GROUP_ZANKOU_GOLD_SKILL: config_group([
                     self.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT,
+                    self.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR,
                     self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL,
                 ]),
                 self.CONF_GROUP_COAXIS_KEY_TEST: config_group([
@@ -537,6 +540,11 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: (
                     "开=合轴中识别到残虹黄色强化E时中断当前动作, "
                     "成功释放后请求切人; 关=合轴中忽略强化E; 闪避后的强化E和开局强化E不受此开关影响"
+                ),
+                self.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR: (
+                    "开=强化E把Boss打进倾陷后, 这条血的合轴不再放强化E, 保住残虹重击后的预输入普攻; "
+                    "没打进倾陷会再放, Boss换新血条后重新放一次; 看不到Boss血条时照放; "
+                    "关=合轴中每次亮起都放。仅在“残虹强化E打断合轴”开启时有效"
                 ),
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: (
                     "开=开局先切残虹释放黄色强化E, 随后立刻切往原开局目标; "

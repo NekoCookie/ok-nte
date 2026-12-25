@@ -83,6 +83,7 @@ class EarlyHeavyMixin:
     def lw_early_heavy_tick(self, switch_to, key_sent_at, frame) -> None:
         """One switch loop round, before the switch is read."""
 
+        self.lw_boss_break_tick(frame)
         state = self._lw_early_heavy
         if state is None or not key_sent_at:
             return

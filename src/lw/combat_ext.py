@@ -15,6 +15,7 @@ from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
 from src.lw import current_char_number, field_element
+from src.lw.boss_break import BossBreakMixin
 from src.lw.early_heavy import EarlyHeavyMixin
 from src.lw.long_press_diag import LongPressDiagMixin
 from src.lw.pre_combat_zankou import PreCombatZankouMixin
@@ -80,7 +81,7 @@ def _diag_switch_side(char) -> bool:
 
 
 class CombatExtMixin(
-    PreCombatZankouMixin, EarlyHeavyMixin, LongPressDiagMixin, _TaskProxy
+    PreCombatZankouMixin, EarlyHeavyMixin, BossBreakMixin, LongPressDiagMixin, _TaskProxy
 ):
     # 999 的队员编号相对模板右移 21~33px (2560 宽), 不同场景不能共用固定偏移。
     LW_CHAR_TEXT_VARIANCE = 0.016
@@ -477,8 +478,12 @@ class CombatExtMixin(
 
         Also called where RU waits without a combat check (the switch loop off the team
         screen, the end-of-combat retarget): the dialog hides the team bar, so those were
-        where it waited out their own 3-5s timeouts instead (live 2026-10-19)."""
+        where it waited out their own 3-5s timeouts instead (live 2026-10-19). Every combat
+        check passes here, so the boss' bars are followed on its frame too."""
 
+        nullable_frame = getattr(getattr(self, "executor", None), "nullable_frame", None)
+        if self._in_combat and callable(nullable_frame):
+            self.lw_boss_break_tick(nullable_frame())
         if self.lw_restart_dialog_seen():
             self.raise_not_in_combat("restart dialog seen; this combat ends here")
 
