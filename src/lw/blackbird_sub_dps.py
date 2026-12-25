@@ -432,6 +432,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         ):
             # A4 is queued: the next switch decision, after one partner stint, is hers.
             claims.append(FieldClaim.strict(reason="blackbird A4 queued, back for A5"))
+        elif not self.is_current_char and self.opening_q1_goes_first():
+            claims.append(FieldClaim.strict(reason="blackbird opening Q1 before zankou"))
         elif (
             coaxis_enabled
             and not self.is_current_char
@@ -486,22 +488,37 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 # Overlap keeps the Witch form long: E is back long before Q2, so a full
                 # cycle does not hold it (user rule).
                 self.stint_opens_dark_star = True
-            if not self.in_ult:
-                # An overlap Q1 sends its scheme's attacks in place of RU's unfreeze attacks.
-                self.witch_q1_pending = coaxis_enabled
-                self.witch_q1_casting = True  # the portrait changes before in_ult is set
-                try:
-                    opened = yield ultimate.repeat_for_entry()
-                finally:
-                    self.witch_q1_casting = False
-                    self.witch_q1_pending = False
-                if opened:
-                    self.in_ult = True
-                    if coaxis_enabled:
-                        # The Witch form is spent in overlap stints instead of one long stand.
-                        self.start_witch_axis()
-                    else:
-                        self.perform_in_ult(context, skill)
+            if not self.in_ult and (yield from witch_q1()) and not coaxis_enabled:
+                self.perform_in_ult(context, skill)
+
+        def witch_q1():
+            # An overlap Q1 sends its scheme's attacks in place of RU's unfreeze attacks.
+            self.witch_q1_pending = coaxis_enabled
+            self.witch_q1_casting = True  # the portrait changes before in_ult is set
+            try:
+                opened = yield ultimate.repeat_for_entry()
+            finally:
+                self.witch_q1_casting = False
+                self.witch_q1_pending = False
+            if opened:
+                self.in_ult = True
+                if coaxis_enabled:
+                    # The Witch form is spent in overlap stints instead of one long stand.
+                    self.start_witch_axis()
+            return bool(opened)
+
+        def opening_q1_turn():
+            # User 2026-12-26: Sakiri's Q -> Blackbird's Q1 -> Zankou's ultimate.
+            self.logger.info("blackbird opening Q1 goes before zankou's ultimate")
+            opened = yield from witch_q1()
+            self.opening_turn_complete = True
+            if opened:
+                self.opening_q1_at = self._stamp()
+                if self.witch_q1_tail_stage is None:
+                    # His ultimate breaks the string A4 was queued for: no A5 return, her
+                    # next stint starts at A1.
+                    self.witch_q1_tail_stage = blackbird_coaxis.STAGE_FIRST
+            yield coaxis
 
         def entry():
             if (
@@ -519,6 +536,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if self.setup_step() is SetupStep.SAKIRI and not q1_now and not in_witch_overlap:
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
+                return
+            if self.opening_q1_goes_first():
+                yield from opening_q1_turn()
                 return
             if (
                 coaxis_enabled
@@ -903,6 +923,37 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         sakiri = self.team_sakiri()
         return sakiri is None or not self.sakiri_ultimate_ready(sakiri)
 
+    def opening_q1_goes_first(self) -> bool:
+        """The opening after Sakiri's Q: Blackbird's Q1, then Zankou's ultimate (user 2026-12-26).
+
+        Only her first turn of the combat, with Sakiri's buff on, her Q1 ready and Zankou's
+        ultimate the next thing to go. Whatever still comes before his ultimate (stored
+        flame, a Dark Star that can open now) keeps its own order.
+        """
+
+        zankou = self.team_zankou()
+        return (
+            not self.opening_turn_complete
+            and not getattr(self, "is_dead", False)
+            and self.team_sakiri() is not None
+            and zankou is not None
+            and not self._sakiri_buff_short()
+            and bool(coordinated_axis_partners(self))
+            and self.q1_goes_now()
+            and zankou.ultimate_ready_in_round()
+        )
+
+    def _zankou_follows_opening_q1(self) -> bool:
+        """Her opening Q1 is out and Zankou has not cast the ultimate it goes before."""
+
+        zankou = self.team_zankou()
+        return (
+            self.opening_q1_at >= 0
+            and zankou is not None
+            and getattr(zankou, "last_ultimate_time", -1.0) < self.opening_q1_at
+            and self._elapsed(self.opening_q1_at) < self.SETUP_GUARD
+        )
+
     def sakiri_ultimate_ready(self, sakiri) -> bool:
         """Sakiri's off-field Q, kept ready from a ready read until she casts it.
 
@@ -1116,6 +1167,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return SetupStep.WINDOW
         if elapsed >= config_seconds(config, ROUND_SETUP) or self._round_missed_its_window(config):
             return SetupStep.LATE
+        if self._zankou_follows_opening_q1():
+            return SetupStep.LATE  # no further Dark Star between her Q1 and his ultimate
         # Dark Star last, and only when it can open right away: Blackbird's E fills her
         # ring, or a ring already known full (on field, or hers kept for after the heavy).
         # The opening round too (user 2026-12-19: Dark Star never holds Zankou's ultimate;
@@ -1403,6 +1456,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         "a3_left_at",
         "in_ult",
         "opening_turn_complete",
+        "opening_q1_at",
         "witch_axis_stage",
         "witch_field_used",
         "witch_heavy_rounds",
@@ -1448,6 +1502,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.q1_retry_after = -1.0
         self.q1_switch_out_pending = False
         self.opening_turn_complete = False
+        self.opening_q1_at = -1.0
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
         self.witch_heavy_rounds = 0

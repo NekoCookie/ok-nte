@@ -952,6 +952,7 @@ class TestMainDpsHoldWiring(unittest.TestCase):
         zankou.lw_skills_disabled_for_test = lambda: False
         zankou.ultimate_available = lambda check_color=True: True
         blackbird = mock.Mock(witch_axis_stage=None)
+        blackbird.opening_q1_goes_first.return_value = False
         patches = [
             mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird),
             mock.patch("src.lw.zankou_main_dps.team_setup_step", return_value=SetupStep.LATE),

@@ -403,7 +403,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 _Clock.now = 100.0
                 team = blackbird_team(enabled=enabled)
                 team.blackbird._lw_config().update({MODE: mode})
-                team.state["main_ult"] = main_ult
+                team.state["main_ult"] = team.state["zankou_ult"] = main_ult
                 team.zankou.lw_stored_flame = True
                 team.sakiri.last_ultimate_time = -1
                 team.put_on_field(team.requiem)
@@ -983,6 +983,86 @@ class TestBlackbirdOverlap(unittest.TestCase):
         blackbird.click_skill = lambda **_: casts.append("E") or True
         blackbird.perform_in_ult = lambda *_: casts.append("enhanced E stand")
         return team, casts
+
+    def opening_after_sakiri(self):
+        """Live 2026-12-25 19:28: the opening's Dark Star and gold E are done, Blackbird's E
+        cools down, Sakiri just cast her Q; both Q1 and Zankou's ultimate are ready."""
+
+        _Clock.now = 100.0
+        team, casts = self.witch_team(stage=None)
+        blackbird, sakiri = team.blackbird, team.sakiri
+        blackbird.opening_turn_complete = False
+        blackbird.dark_star_opened = False
+        team.state["skill"] = False
+        sakiri.last_ultimate_time = _Clock.now
+        sakiri.index, team.task.cds = 3, {}
+        team.task.find_element_reaction_target = lambda _char: None
+        for char in team.task.chars:
+            char.last_perform, char.last_switch_time = 0, -1
+        for char in (sakiri, team.requiem):
+            char.combat_plan = char.plan  # nothing of their own to do
+            char.skill_available = lambda: False
+            char.ultimate_available = lambda check_color=True: False
+        sakiri.is_cycle_full = team.zankou.is_cycle_full = lambda: False
+        team.zankou.skill_available = lambda: False
+        team.zankou.lw_skills_disabled_for_test = lambda: False
+        team.put_on_field(sakiri)
+        planner = CombatPlanner(team.task)
+        planner.reset(team.task.chars)
+        return team, casts, planner
+
+    def test_opening_goes_sakiri_q_then_blackbird_q1_then_zankou_ultimate(self):
+        # User 2026-12-26. Her ring is not full; a ring reaction elsewhere must not cut in.
+        team, casts, planner = self.opening_after_sakiri()
+        blackbird = team.blackbird
+        self.assertIs(blackbird.setup_step(), SetupStep.LATE)
+
+        self.assertIs(planner.decide_switch(team.sakiri).target, blackbird)
+        team.put_on_field(blackbird)
+        planner.record_switch(blackbird)
+        planner.perform_current_char(blackbird)
+
+        self.assertEqual(casts, ["Q1"])
+        # A4 is not kept waiting: his ultimate may go at once and she starts over at A1.
+        self.assertEqual(blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+        self.assertFalse(blackbird_coaxis.a5_stint_pending(blackbird))
+        blackbird.is_cycle_full = lambda: True  # Q1 filled her ring: no Dark Star detour
+        self.assertIs(blackbird.setup_step(), SetupStep.LATE)
+        decision = planner.decide_switch(blackbird)
+        self.assertIs(decision.target, team.zankou)
+        self.assertIn("zankou ultimate due", decision.reason)
+
+        team.zankou.last_ultimate_time = _Clock.now + 0.1
+        _Clock.now += 1.0
+        self.assertFalse(blackbird._zankou_follows_opening_q1())
+
+    def test_zankou_ultimate_stays_first_outside_that_opening(self):
+        def q1_cooling(team):
+            team.state["ult"] = False
+
+        def later_round(team):
+            team.blackbird.opening_turn_complete = True
+
+        def no_sakiri(team):
+            team.sakiri.is_dead = True
+
+        for change in (q1_cooling, later_round, no_sakiri):
+            with self.subTest(change.__name__):
+                team, _casts, planner = self.opening_after_sakiri()
+                change(team)
+                self.assertFalse(team.blackbird.opening_q1_goes_first())
+                self.assertIs(planner.decide_switch(team.sakiri).target, team.zankou)
+
+    def test_opening_q1_without_effect_does_not_hold_zankou(self):
+        team, _casts, planner = self.opening_after_sakiri()
+        blackbird = team.blackbird
+        blackbird.click_ultimate = lambda: False
+        team.put_on_field(blackbird)
+        planner.record_switch(blackbird)
+        planner.perform_current_char(blackbird)
+
+        self.assertIsNone(blackbird.witch_axis_stage)
+        self.assertIs(planner.decide_switch(blackbird).target, team.zankou)
 
     def test_portrait_counts_as_redrawn_from_the_witch_q1_press(self):
         team, casts = self.witch_team(stage=None)

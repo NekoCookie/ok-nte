@@ -256,15 +256,24 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             and not blackbird_coaxis.a5_stint_pending(blackbird)
         )
 
-    def ultimate_due_in_round(self) -> bool:
-        """User 2026-11-07: a ready ultimate the round lets go is the next switch. It hits 8x
-        Requiem's, so it beats ring reactions, Sakiri and Blackbird's Q1 (live 23:55:52: a
-        ring switch to Daffodill took the slot inside a running Dark Star)."""
-
+    def ultimate_ready_in_round(self) -> bool:
         return (
             clock.now() >= getattr(self, "_ultimate_claim_paused_until", 0.0)
             and self._round_lets_ultimate_go()
             and bool(self.ultimate_available())
+        )
+
+    def ultimate_due_in_round(self) -> bool:
+        """User 2026-11-07: a ready ultimate the round lets go is the next switch. It hits 8x
+        Requiem's, so it beats ring reactions, Sakiri and Blackbird's Q1 (live 23:55:52: a
+        ring switch to Daffodill took the slot inside a running Dark Star). In the opening
+        her Q1 goes first once Sakiri's buff is on (user 2026-12-26)."""
+
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        return (
+            self.ultimate_ready_in_round()
+            and not team_blackbird(self).opening_q1_goes_first()
         )
 
     def _combat_test_normal_attack_plan(self):
