@@ -674,7 +674,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_q1_ending_inside_the_cutscene_still_sends_one_normal(self):
         # Live 2026-10-18: Q1_A4 3.0s with the cutscene over at 3.27s sent no normal, so no
         # A3 came out and the game held the switch.
-        q1 = self.run_q1_stint(5.0)
+        q1 = self.run_q1_stint(blackbird_coaxis.DEFAULTS[blackbird_coaxis.Q1_A4] + 0.3)
         self.assertEqual(self.inputs(q1), ["tap"])
         self.assertTrue(q1.q1_switch_out_pending)
 
