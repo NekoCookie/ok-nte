@@ -4,7 +4,6 @@ from unittest import mock
 
 from src.lw import long_press_diag
 from src.lw.long_press_diag import LongPressDiagMixin
-from src.utils.current_char_detector import CurrentCharDetection
 
 
 class _Base:
@@ -19,18 +18,10 @@ class _Base:
 
 
 class _Task(LongPressDiagMixin, _Base):
-    def __init__(self, marker_index=2, believed_index=3):
+    def __init__(self, believed_index=3):
         super().__init__()
         self.chars = [SimpleNamespace(index=i, ufn_name=f"c{i}") for i in range(4)]
-        self.team_size = 4
-        self.executor = SimpleNamespace(nullable_frame=lambda: object())
         self._believed = self.chars[believed_index]
-        self._detect_current_char_once = lambda frame=None, char_count=None: (
-            CurrentCharDetection(
-                index=marker_index, score=0.1, scores=[0.75] * 4, accepted=True,
-                strong=True, reason="active_marker", active_scores=[0.0] * 4,
-            )
-        )
 
     def get_current_char(self, raise_exception=False):
         return self._believed
@@ -52,14 +43,17 @@ class TestLongPressDiag(unittest.TestCase):
             task.inputs, [("down", "left"), ("up", "left"), ("down", "right"), ("up", "right")]
         )
 
-    def test_long_hold_on_another_slot_is_flagged(self):
-        task = _Task(marker_index=2, believed_index=3)
-        with mock.patch.object(long_press_diag.logger, "warning") as warning:
+    def test_a_hold_on_requiem_is_flagged_without_reading_the_screen(self):
+        task = _Task()  # no frame and no portrait reader: a read would fail and log an error
+        with mock.patch.object(long_press_diag, "_is_requiem", return_value=True), (
+            mock.patch.object(long_press_diag.logger, "warning")
+        ) as warning, mock.patch.object(long_press_diag.logger, "error") as error:
             self._hold(task, 0.85)
         warning.assert_called_once()
+        error.assert_not_called()
 
     def test_short_tap_is_not_logged(self):
-        task = _Task(marker_index=2, believed_index=3)
+        task = _Task()
         with mock.patch.object(long_press_diag.logger, "warning") as warning, mock.patch.object(
             long_press_diag.logger, "info"
         ) as info:
@@ -70,10 +64,10 @@ class TestLongPressDiag(unittest.TestCase):
     def test_diagnostic_failure_does_not_block_input(self):
         task = _Task()
 
-        def broken(frame=None, char_count=None):
-            raise RuntimeError("marker")
+        def broken(raise_exception=False):
+            raise RuntimeError("no current char")
 
-        task._detect_current_char_once = broken
+        task.get_current_char = broken
         with mock.patch.object(long_press_diag.logger, "error"):
             self._hold(task, 0.85)
         self.assertEqual(task.inputs, [("down", "left"), ("up", "left")])

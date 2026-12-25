@@ -2,8 +2,8 @@
 # Requiem's held left click copies a nearby monster's skill and replaces her real skill;
 # her own inputs are all short taps, so a hold reaching her must come from another
 # character's heavy (Zankou 0.85s, Blackbird 0.9s) sent while the game still shows her.
-# Every left hold >= LONG_PRESS_SECONDS logs the believed char, the marker read on the
-# frame at press time and the last switch's detection. Remove after the cause is found.
+# Every left hold >= LONG_PRESS_SECONDS logs the believed char and the last switch's
+# detection, nothing is read from the screen. Remove after the cause is found.
 
 from ok import Logger
 from src.utils import clock
@@ -86,7 +86,6 @@ class LongPressDiagMixin:
             "at": now,
             "believed": _char_name(believed),
             "believed_index": getattr(believed, "index", -1),
-            "frame": self._lw_long_press_frame(),
             "switch": dict(last_switch) if last_switch else None,
         }
 
@@ -98,38 +97,16 @@ class LongPressDiagMixin:
         held = clock.now() - down["at"]
         if held < LONG_PRESS_SECONDS:
             return
-        marker_index, marker_text = self._lw_long_press_marker(down["frame"])
-        marker_char = self._lw_long_press_char_at(marker_index)
         warnings = []
-        if marker_index >= 0 and marker_index != down["believed_index"]:
-            warnings.append("在场角色与程序认为的不一致")
-        if _is_requiem(marker_char) or _is_requiem(self._lw_long_press_char_at(
-            down["believed_index"]
-        )):
+        if _is_requiem(self._lw_long_press_char_at(down["believed_index"])):
             warnings.append("长按落在安魂曲")
         level = logger.warning if warnings else logger.info
         believed = f"{down['believed']}(槽{down['believed_index'] + 1})"
         level(
             f"{_PREFIX} 左键按住 {held:.2f}s, 程序认为在场={believed}, "
-            f"按下时头像标记={marker_text}({_char_name(marker_char)}), "
             f"{self._lw_long_press_switch_text(down['switch'], down['at'])}"
             f"{' | ' + ', '.join(warnings) if warnings else ''}"
         )
-
-    def _lw_long_press_frame(self):
-        """The latest captured frame (the one input decisions were made on), no new capture."""
-
-        nullable_frame = getattr(getattr(self, "executor", None), "nullable_frame", None)
-        return nullable_frame() if callable(nullable_frame) else None
-
-    def _lw_long_press_marker(self, frame) -> tuple[int, str]:
-        if frame is None:
-            return -1, "无帧"
-        detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
-        scores = ",".join(f"{score:.2f}" for score in detection.active_scores)
-        state = "确定" if detection.accepted else "不确定"
-        text = f"槽{detection.index + 1} {state} {detection.reason} active=[{scores}]"
-        return (detection.index if detection.accepted else -1), text
 
     def _lw_long_press_char_at(self, index):
         chars = getattr(self, "chars", None) or ()
