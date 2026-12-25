@@ -14,7 +14,7 @@ from ok import Logger, safe_get
 from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
 from src.char.custom.CustomCharManager import CustomCharManager
-from src.lw import current_char_number
+from src.lw import current_char_number, field_element
 from src.lw.long_press_diag import LongPressDiagMixin
 from src.lw.pre_combat_zankou import PreCombatZankouMixin
 from src.lw.task_preempt import trigger_yield_reason
@@ -164,7 +164,8 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         return shifted
 
     def _detect_current_char_once(self, frame=None, char_count=None):
-        """Two slots with an on-field ring: the slot with the dimmed number is on field."""
+        """Two slots with an on-field ring: the element icon by the level number decides, and
+        the dimmed slot number between slots of one element."""
 
         frame = self.frame if frame is None else frame
         detection = super()._detect_current_char_once(frame=frame, char_count=char_count)
@@ -173,19 +174,25 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         )
         if frame is None or len(slots) < 2:
             return detection
-        index = current_char_number.dimmest_slot(
-            slots, lambda slot: self._lw_slot_number_brightness(frame, slot)
-        )
+        chars = getattr(self, "chars", None) or ()
+        same_element, element = self._lw_slots_of_field_element(frame, chars, slots)
+        if len(same_element) == 1:
+            index = same_element[0]
+        else:
+            index = current_char_number.dimmest_slot(
+                same_element or slots, lambda slot: self._lw_slot_number_brightness(frame, slot)
+            )
         if index is None or (detection.accepted and index == detection.index):
             return detection
         self.run_with_interval(
             lambda: logger.info(
                 f"on-field ring on slots {[slot + 1 for slot in slots]} "
                 f"{[round(float(detection.active_scores[slot]), 3) for slot in slots]}; "
-                f"the dimmed number says slot {index + 1}"
+                f"slot {index + 1} is on field "
+                f"({f'{element} icon' if same_element else 'dimmed number'})"
             ),
             0.5,
-            action_name="lw_current_char_by_number",
+            action_name="lw_current_char_second_ring",
         )
         score = max(0.0, self._CURRENT_CHAR.accept_score - detection.active_scores[index])
         return replace(
@@ -195,8 +202,65 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
             scores=self._build_current_char_scores(index, score, accepted=True),
             accepted=True,
             strong=True,
-            reason="dimmed_number",
+            reason="field_element" if len(same_element) == 1 else "dimmed_number",
         )
+
+    def _lw_slots_of_field_element(self, frame, chars, slots):
+        """``slots`` whose character has the element of the on-field icon, and that element."""
+
+        elements = {char.index: char.element for char in chars if char is not None}
+        if not all(elements.get(slot, Element.DEFAULT) is not Element.DEFAULT for slot in slots):
+            return [], None
+        x, y, width, height = field_element.ICON_AREA
+        area = self.box_of_screen_scaled(
+            2560, 1440, x, y, width_original=width, height_original=height
+        ).crop_frame(frame)
+        element = field_element.read_field_element(area, frame.shape[0])
+        return [slot for slot in slots if elements[slot] == element], element
+
+    def _lw_check_field_index(self, chars, index: int, frame=None) -> int:
+        """``index`` unless the on-field icon shows another element than that character's."""
+
+        try:
+            return self._lw_field_index_by_icon(chars, index, frame)
+        except Exception as error:  # a second look must not stop the team from loading
+            logger.debug(f"on-field icon check failed: {error}")
+            return index
+
+    def _lw_field_index_by_icon(self, chars, index: int, frame=None) -> int:
+        frame = self.frame if frame is None else frame
+        if not isinstance(frame, np.ndarray) or not 0 <= index < len(chars):
+            return index
+        slots = [char.index for char in chars if char is not None]
+        same_element, element = self._lw_slots_of_field_element(frame, chars, slots)
+        if not same_element or index in same_element:
+            return index
+        scores = self._detect_current_char_once(frame=frame, char_count=len(chars)).active_scores
+        found = max(same_element, key=lambda slot: scores[slot])
+        self.log_info(
+            f"slot {index + 1} read as on field, but the on-field icon is {element}: "
+            f"slot {found + 1} is on field"
+        )
+        return found
+
+    def lw_confirm_field_char(self, current_char):
+        """Read again who is on field before the opening acts on it; returns that character."""
+
+        try:
+            self.next_frame()
+            read = self.get_current_char_index(char_count=self.team_size)
+            index = self._lw_check_field_index(
+                self.chars, read if read >= 0 else current_char.index
+            )
+        except Exception as error:  # a second look must not stop the fight
+            logger.info(f"opening field char check failed: {error}")
+            return current_char
+        found = safe_get(self.chars, index)
+        if found is None or found is current_char:
+            return current_char
+        self.log_info(f"opening: {found} is on field, not {current_char}")
+        self._lw_mark_current_char(found)
+        return found
 
     def _lw_slot_number_brightness(self, frame, index):
         box = self._get_char_text_box(index)
@@ -1992,6 +2056,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         return ret
 
     def _commit_loaded_chars(self, chars: list["BaseChar"], current_index: int):
+        current_index = self._lw_check_field_index(chars, current_index)
         self._roster_monitor().reset()
         self._last_team_change_check = 0.0
         self._last_team_signature_check = 0.0

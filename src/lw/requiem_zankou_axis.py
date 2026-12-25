@@ -560,6 +560,10 @@ def run_zankou_opening_gold_skill(task) -> bool:
     # A Blackbird sub-DPS team leaves the rest of the opening to its ultimate setup.
     dark_star_team = team_setup_step(zankou) is not SetupStep.INACTIVE
 
+    confirm = getattr(task, "lw_confirm_field_char", None)
+    if current_char is not zankou and callable(confirm):
+        # Live 2026-12-26: Zankou was on field, but a teammate's portrait kept the on-field ring.
+        current_char = confirm(current_char)
     opening_decision = planner.decide_combat_start_char(current_char)
     opening_target = opening_decision.target
     if opening_target is None or opening_target is zankou:
