@@ -33,6 +33,8 @@ GOLD_SKILL_CONFIRM_TIMEOUT = 0.35
 POST_DODGE_GOLD_SKILL_CONFIRM_TIMEOUT = 0.2
 GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
+GOLD_SKILL_COOLDOWN = 5.0  # in game, after any E of his
+GOLD_SKILL_COOLING_MIN = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
 OPENING_DODGE_HEAVY_RETRIES = 2  # heavies repeated after ordinary dodges broke them
 # Zankou stays away this long after the opening's gold E, so that it plays out off field.
@@ -219,6 +221,20 @@ def _note_gold_skill_cast(char: "BaseChar") -> None:
         note(nullable_frame())
 
 
+def _gold_skill_cooling(char: "BaseChar") -> bool:
+    """His icon also turns gold while E cools down, over the number (user 2026-12-26 found it;
+    logs: 0 of 73 presses in that state went out, and some cost the normal after the heavy).
+    So the number read before the icon turned counts down; without one the icon decides."""
+
+    read = getattr(getattr(char, "task", None), "lw_skill_cd_from_number", None)
+    left = read(char.index, GOLD_SKILL_COOLDOWN + 0.5) if callable(read) else None
+    return left is not None and left > GOLD_SKILL_COOLING_MIN
+
+
+def _gold_skill_lit(char: "BaseChar", find_one) -> bool:
+    return bool(find_one(Labels.zankou_skill_gold)) and not _gold_skill_cooling(char)
+
+
 def _gold_skill_spent(char: "BaseChar", settings: CoordinatedAxisSettings) -> bool:
     """User 2026-12-26: one gold E per boss health bar breaks it; more in the overlap only cost
     Zankou the queued normal after his heavy. Sakiri's second ultimate still brings its own."""
@@ -276,7 +292,7 @@ def _try_zankou_gold_skill_interrupt(
         next_frame()
     now = char.now()
     if not attempt.attempted:
-        if not find_one(Labels.zankou_skill_gold) or _gold_skill_held_for_dark_star(char):
+        if not _gold_skill_lit(char, find_one) or _gold_skill_held_for_dark_star(char):
             return False
         if _gold_skill_spent(char, settings):
             attempt.finished = True
@@ -422,7 +438,7 @@ def _try_zankou_gold_skill_after_dodge(
     next_frame = getattr(task, "next_frame", None)
     if callable(next_frame):
         next_frame()
-    if not find_one(Labels.zankou_skill_gold) or _gold_skill_held_for_dark_star(char):
+    if not _gold_skill_lit(char, find_one) or _gold_skill_held_for_dark_star(char):
         return False
 
     logger = getattr(char, "logger", None)
@@ -454,7 +470,7 @@ def _wait_for_zankou_gold_skill(char: "BaseChar", timeout: float) -> object | No
         next_frame = getattr(getattr(char, "task", None), "next_frame", None)
         if callable(next_frame):
             next_frame()
-        if find_one(Labels.zankou_skill_gold):
+        if _gold_skill_lit(char, find_one):
             return find_one
         remaining = deadline - char.now()
         if remaining <= 0:

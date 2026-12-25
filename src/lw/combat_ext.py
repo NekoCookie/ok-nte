@@ -823,6 +823,7 @@ class CombatExtMixin(
                     )
                 cds[box] = ocr_cd
                 cds[box + "_time"] = now
+                cds[box + "_reads"] = (*cds.get(box + "_reads", ())[-3:], (ocr_cd, now))
                 cds.pop(box + "_no_number_since", None)  # 读到数字 → 清空"连续没数字"计时
             elif box == "skill":
                 # 技能没读到数字: 不再靠每角色就绪模板/图标高亮(高亮按"有白色像素"判, 会被CD白字骗→
@@ -858,6 +859,16 @@ class CombatExtMixin(
             self._report_switch_in_cd_truth(index, cds, now)
             self._last_refresh_index = index
         self.scene.cd_refreshed = True
+
+    def lw_skill_cd_from_number(self, char_index, longest) -> float | None:
+        """Seconds left by the last skill number read on field, None without one. Unlike
+        get_cd it never takes an icon without a number for ready. A number above ``longest``
+        is a misread (an icon drawn over it hides the point) and is skipped."""
+
+        for number, read_at in reversed(self.cds.get(char_index, {}).get("skill_reads", ())):
+            if number <= longest:
+                return number - self.time_elapsed_accounting_for_freeze(read_at)
+        return None
 
     def _box_ready_no_number(self, box):
         """OCR 读不到 CD 数字时判该格是否就绪。

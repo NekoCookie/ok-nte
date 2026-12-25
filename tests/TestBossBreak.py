@@ -6,6 +6,7 @@ import numpy as np
 
 from src.lw import boss_break
 from src.lw.boss_break import BossBars, BossBreakMixin, BossBreakState, read_boss_bars
+from src.lw.combat_ext import CombatExtMixin
 from src.lw.requiem_zankou_axis import perform_zankou_combat_axis
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
 from tests.TestRequiemZankouAxis import FakeCombatChar, make_config_task
@@ -174,6 +175,39 @@ class TestGoldSkillOncePerBar(unittest.TestCase):
     def test_the_switch_off_and_sakiris_second_ultimate_cast_it_anyway(self):
         self.assertTrue(self.run_axis(spent=True, once=False)[0])
         self.assertTrue(self.run_axis(spent=True, sakiri_due=True)[0])
+
+
+class TestGoldIconWhileCooling(unittest.TestCase):
+    def run_axis(self, left):
+        config_task = make_config_task(**{
+            Conf.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: True,
+            Conf.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR: True,
+        })
+        zankou = FakeCombatChar(config_task, gold_skill_times=(1.85,))
+        zankou.index = 0
+        zankou.task.lw_skill_cd_from_number = lambda index, longest: (
+            None if left is None else left - zankou.now()
+        )
+        perform_zankou_combat_axis(zankou, SimpleNamespace(), FakeCombatChar(config_task))
+        return any(event[0] == "gold_skill" for event in zankou.events), zankou
+
+    def test_a_gold_icon_over_a_running_cooldown_is_not_pressed(self):
+        cast, zankou = self.run_axis(left=30.0)
+        self.assertFalse(cast)
+        self.assertGreater(sum(event[0] == "tap" for event in zankou.events), 2)
+
+    def test_pressed_once_ready_or_without_a_number(self):
+        self.assertTrue(self.run_axis(left=1.0)[0])
+        self.assertTrue(self.run_axis(left=None)[0])
+
+    def test_the_last_plausible_number_counts_down(self):
+        task = SimpleNamespace(
+            cds={0: {"skill_reads": ((2.6, 100.0), (8.0, 100.6))}},
+            time_elapsed_accounting_for_freeze=lambda start: 100.7 - start,
+        )
+        read = CombatExtMixin.lw_skill_cd_from_number
+        self.assertAlmostEqual(read(task, 0, 5.5), 1.9)
+        self.assertIsNone(read(task, 1, 5.5))
 
 
 if __name__ == "__main__":
