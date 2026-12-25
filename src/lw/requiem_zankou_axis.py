@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
 
 GOLD_SKILL_CONFIRM_TIMEOUT = 0.35
+# After a dodge a waiting Blackbird's attack string runs out meanwhile. Logs 2026-12-25/26:
+# all 91 confirmed gold E took 0.18s at most, the failed ones after a dodge 0.41-0.43s.
+POST_DODGE_GOLD_SKILL_CONFIRM_TIMEOUT = 0.2
 GOLD_SKILL_CONFIRM_INTERVAL = 0.02
 GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
@@ -404,7 +407,7 @@ def _try_zankou_gold_skill_after_dodge(
     if not _send_zankou_gold_skill_until_confirmed(
         char,
         find_one,
-        phase_deadline=char.now() + GOLD_SKILL_CONFIRM_TIMEOUT,
+        phase_deadline=char.now() + POST_DODGE_GOLD_SKILL_CONFIRM_TIMEOUT,
         action_name="zankou_post_dodge_gold_skill",
     ):
         if callable(log_info):

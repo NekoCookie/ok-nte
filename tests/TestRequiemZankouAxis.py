@@ -1560,6 +1560,25 @@ class TestRequiemZankouAxis(unittest.TestCase):
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
 
+    def test_zankou_post_dodge_gold_skill_gives_up_after_0_2s(self):
+        # Live 2026-12-26 01:57:40: 0.41s of retries while Blackbird's string ran out.
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: 0.45}
+        )
+        zankou = FakeCombatChar(
+            config_task,
+            dodge_times=(0.4,),
+            gold_skill_times=(0.6,),
+            gold_skill_consumed=False,
+        )
+        requiem = FakeCombatChar(config_task)
+
+        self.assertTrue(perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem))
+
+        presses = [event[1] for event in zankou.events if event[0] == "gold_skill"]
+        self.assertTrue(presses)
+        self.assertLess(presses[-1] - presses[0], 0.25)
+
     def test_zankou_releases_held_coaxis_attack_for_sound_dodge(self):
         zankou = ZankouMainDps.__new__(ZankouMainDps)
         zankou._coaxis_heavy_held = True
