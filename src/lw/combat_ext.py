@@ -1089,6 +1089,12 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         (the health bar changed); later normals would land on the incoming partner.
         """
 
+        attack_at = getattr(self, "_lw_opening_switch_attack_at", None)
+        if isinstance(attack_at, (int, float)):
+            # The opening's switch to Zankou: attacks only while it is slow to show.
+            if getattr(self, "_lw_switch_in_progress", False) or clock.now() < attack_at:
+                return None
+            return self.SWITCH_ATTACK_INTERVAL
         if getattr(current_char, "q1_switch_out_pending", False) is True:
             if getattr(self, "_lw_switch_in_progress", False):
                 return None
@@ -1098,6 +1104,21 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         if not self.lw_switch_attack_allowed(switch_to):
             return None
         return self.SWITCH_ATTACK_INTERVAL
+
+    def lw_record_opening_field_char(self, current_char) -> None:
+        """Evidence for an opening that did not read Zankou on field: the four marker scores
+        and a screenshot (2026-12-26: read as slot 3 while the user saw Zankou)."""
+
+        try:
+            detection = self._detect_current_char_once(char_count=self.team_size)
+            scores = [round(float(score), 3) for score in detection.active_scores]
+            self.log_info(
+                f"opening read {current_char} (slot {current_char.index + 1}) on field, "
+                f"not zankou; marker scores {scores}"
+            )
+            self.screenshot("opening_not_zankou")
+        except Exception as error:  # evidence only, the fight goes on
+            logger.info(f"opening field char record failed: {error}")
 
     def lw_overlap_stint_active(self) -> bool:
         """An overlap stint is playing out: combat checks wait until it is done."""

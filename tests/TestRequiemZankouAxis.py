@@ -577,7 +577,8 @@ class TestRequiemZankouAxis(unittest.TestCase):
             [("gold_skill", 1.8, "zankou_opening_gold_skill")],
         )
         self.assertEqual([event for event in zankou.events if event[0] == "hold"], [("hold", 1.8)])
-        self.assertEqual(task.switch_attack_options, [False, False])
+        self.assertEqual(task.switch_attack_options, [True, False])
+        self.assertIsNone(task._lw_opening_switch_attack_at)
 
     def _dodging_opening(self, gold_skill_times, **config):
         config_task = make_config_task(
@@ -804,7 +805,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
             [("intro_freeze", 1.25), ("sleep", 1.25)],
         )
         self.assertFalse(ring_char.has_intro)
-        self.assertEqual(task.switch_attack_options, [False, False, False])
+        self.assertEqual(task.switch_attack_options, [True, False, False])
 
     def test_opening_ring_switch_runs_even_when_gold_skill_never_appears(self):
         config_task = make_config_task(

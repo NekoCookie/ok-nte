@@ -37,6 +37,7 @@ OPENING_HEAVY_MAX_RESTARTS = 2  # program guard for the heavy opening's dodge re
 # Daffodill's ring read before the switch back to Zankou: her Q/E/R effects make a single
 # frame unreliable (live 00:57:24: read as not full, the ring entry ate Zankou's heavy).
 OPENING_RING_READS = 4
+OPENING_SWITCH_SLOW = 0.5  # a switch not shown by then: attack while the key repeats
 OPENING_SWITCH_GAP = 1.0  # the game refuses a switch this soon after the last one (BaseChar)
 OPENING_RING_READ_INTERVAL = 0.05
 GOLD_SKILL_AFTER_SAKIRI_ULTIMATE = 2  # user 2026-11-07: after Sakiri's second ultimate
@@ -570,13 +571,23 @@ def run_zankou_opening_gold_skill(task) -> bool:
     zankou_switched_at = None
     if current_char is not zankou:
         zankou_has_intro = _opening_switch_has_intro(planner, current_char, zankou)
-        switch_to_char(
-            zankou,
-            current_char=current_char,
-            has_intro=zankou_has_intro,
-            log_prefix="lw opening zankou gold skill",
-            send_switch_attack=False,
-        )
+        record = getattr(task, "lw_record_opening_field_char", None)
+        if callable(record):
+            record(current_char)
+        # Live 2026-12-26 00:39/00:42: this switch showed only after 1.3-2.0s and the
+        # character on field stood idle; a wait in combat attacks (user rule). A usual switch
+        # shows in 0.3-0.5s and stays clean for his heavy, and so does a ring entry.
+        task._lw_opening_switch_attack_at = zankou.now() + OPENING_SWITCH_SLOW
+        try:
+            switch_to_char(
+                zankou,
+                current_char=current_char,
+                has_intro=zankou_has_intro,
+                log_prefix="lw opening zankou gold skill",
+                send_switch_attack=not zankou_has_intro,
+            )
+        finally:
+            task._lw_opening_switch_attack_at = None
         zankou_switched_at = zankou.now()
     if get_current_char(raise_exception=False) is not zankou:
         return False

@@ -339,6 +339,33 @@ class TestCoaxisParticipants(unittest.TestCase):
         combat_task.lw_switch_landed(zankou, blackbird)
         combat_task.click.assert_not_called()
 
+    def test_a_slow_opening_switch_to_zankou_attacks_instead_of_standing_idle(self):
+        # Live 2026-12-26 00:39/00:42: 1.3-2.0s without any input before the switch showed.
+        team = blackbird_team()
+        combat_task = BaseCombatTask.__new__(BaseCombatTask)
+        combat_task._lw_switch_in_progress = False
+        blackbird, zankou = team.blackbird, team.zankou
+        with mock.patch("src.lw.combat_ext.clock.now", return_value=10.0):
+            combat_task._lw_opening_switch_attack_at = 10.5
+            self.assertIsNone(combat_task.lw_switch_attack_interval(blackbird, zankou))
+            combat_task._lw_opening_switch_attack_at = 10.0
+            self.assertEqual(combat_task.lw_switch_attack_interval(blackbird, zankou), 0.3)
+            combat_task._lw_switch_in_progress = True
+            self.assertIsNone(combat_task.lw_switch_attack_interval(blackbird, zankou))
+            combat_task._lw_switch_in_progress = False
+            combat_task._lw_opening_switch_attack_at = None
+            self.assertIsNone(combat_task.lw_switch_attack_interval(blackbird, zankou))
+
+    def test_an_opening_without_zankou_on_field_leaves_evidence(self):
+        team = blackbird_team()
+        combat_task = mock.Mock(team_size=4)
+        combat_task._detect_current_char_once.return_value.active_scores = [0.0, 0.0, 0.25, 0.0]
+        BaseCombatTask.lw_record_opening_field_char(combat_task, team.blackbird)
+        combat_task.screenshot.assert_called_once_with("opening_not_zankou")
+        self.assertIn("[0.0, 0.0, 0.25, 0.0]", combat_task.log_info.call_args.args[0])
+        combat_task._detect_current_char_once.side_effect = RuntimeError("no frame")
+        BaseCombatTask.lw_record_opening_field_char(combat_task, team.blackbird)
+
     def test_out_of_the_q1_stint_normals_go_with_the_switch_key_until_it_shows(self):
         # User 2026-10-18: one normal did not always trigger A3; keep normals with the switch
         # key until the switch is under way, then stop so none lands on Zankou.
