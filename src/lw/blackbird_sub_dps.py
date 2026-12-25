@@ -312,6 +312,10 @@ def setup_allows_switch_in(char) -> bool:
     blackbird = team_blackbird(char)
     if blackbird is None or char is blackbird or getattr(char, "is_current_char", False):
         return True
+    if blackbird.is_break_caster(char):
+        # User 2026-12-26: right before a break Daffodill's Q ranks above everything, also a
+        # queued A4 (it plays out off field either way).
+        return True
     a4_partner = blackbird.a4_partner()
     if a4_partner is not None:
         # A4 is queued: only Zankou's plain overlap keeps it (user-tested); a ring entry,
@@ -437,6 +441,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             and not self.is_current_char
             and blackbird_coaxis.a5_stint_pending(self)
             and not self.flame_ready_on_field()
+            and not self.daffodill_breaks_boss()
         ):
             # A4 is queued: the next switch decision, after one partner stint, is hers.
             claims.append(FieldClaim.strict(reason="blackbird A4 queued, back for A5"))
@@ -1088,6 +1093,19 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         daffodill = self._alive_mate(DaffodillSubDps)
         return daffodill is not None and daffodill.ultimate_breaks_boss()
+
+    def is_break_caster(self, char) -> bool:
+        from src.lw.daffodill_sub_dps import DaffodillSubDps
+
+        return isinstance(char, DaffodillSubDps) and self.daffodill_breaks_boss()
+
+    def drop_a4_for_break(self) -> None:
+        """Daffodill's Q and E outlast the string: the next stint starts from A1 and still
+        casts an enhanced E that lights early."""
+
+        if blackbird_coaxis.a5_stint_pending(self):
+            self.logger.info("blackbird A4 plays out behind Daffodill's Q; next stint from A1")
+            self.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
 
     def a4_partner(self):
         """Zankou while A4 waits for the A5 stint: the only partner that keeps it."""

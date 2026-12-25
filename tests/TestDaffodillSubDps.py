@@ -111,6 +111,9 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         self.nearly_broken, self.mark_useful = False, True
         team.task.lw_boss_nearly_broken = lambda: self.nearly_broken
         team.task.lw_break_mark_useful = lambda: self.mark_useful
+        self.heads_for_break = False
+        team.task.lw_boss_heads_for_break = lambda: self.heads_for_break
+        team.task.frame = None
         team.task.cds = {}
         team.task.find_element_reaction_target = lambda source: (
             daffodill if source is zankou and zankou.is_cycle_full() else None
@@ -208,6 +211,66 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
         self.assertFalse(team.zankou.flame_is_for_ultimate())
         self.assertFalse(setup_allows_switch_in(team.daffodill))
+        self.assertIs(self.target(team.zankou), team.blackbird)
+
+    def test_a_nearly_broken_boss_beats_the_queued_a4(self):
+        """User 2026-12-26 on live 06:40:52: her Q then ranks above everything."""
+
+        team = self.team
+        self.nearly_broken = True
+        team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        context = mock.Mock()
+        blackbird_coaxis.reserve_team_ultimates(team.blackbird, context)
+        held = set().union(*(r.target_indices for r in context.reserve_actions.call_args.args[0]))
+        self.assertEqual(held, {team.sakiri.index, team.zankou.index})  # hers may go
+        self.assertIs(self.target(team.blackbird), team.daffodill)
+        self.assertIs(self.target(team.zankou), team.daffodill)
+
+        team.put_on_field(team.daffodill)
+        team.daffodill.arc_finish = team.daffodill.arc_tick = mock.Mock()
+        team.daffodill.click_ultimate = mock.Mock(return_value=True)
+        self.planner.perform_current_char(team.daffodill)
+        team.daffodill.click_ultimate.assert_called_once()
+        self.assertEqual(team.blackbird.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
+    def _stay(self, energy, fills_after=0.75):
+        """Her entry without a ready Q; returns (Q casts, seconds spent on normals)."""
+
+        daffodill = self.team.daffodill
+        self.team.put_on_field(daffodill)
+        start = _Clock.now
+        self.daffodill_q = False
+
+        def attack(duration, **_):
+            _Clock.now += duration
+            self.daffodill_q = _Clock.now - start >= fills_after
+
+        daffodill.arc_finish = daffodill.arc_tick = mock.Mock()
+        daffodill.has_cd = lambda box: False
+        daffodill.continues_normal_attack = attack
+        daffodill.click_ultimate = mock.Mock(return_value=True)
+        with mock.patch("src.lw.daffodill_sub_dps.ultimate_energy", return_value=energy):
+            self.planner.perform_current_char(daffodill)
+        return daffodill.click_ultimate.call_count, round(_Clock.now - start, 1)
+
+    def test_a_nearly_full_q_is_charged_on_field_before_a_break(self):
+        """Live 06:40:41: she left with 117 of 120 while the white bar stood at 33%."""
+
+        self.team.state["zankou_ult"] = False
+        self.assertEqual(self._stay(0.97), (0, 0.0))  # the boss does not head for a break
+        self.heads_for_break = True
+        self.assertEqual(self._stay(0.97), (1, 0.8))
+        self.assertEqual(self._stay(0.80), (0, 0.0))
+        self.assertEqual(self._stay(None), (0, 0.0))
+        casts, stayed = self._stay(0.97, fills_after=9.0)
+        self.assertEqual(casts, 0)
+        self.assertLessEqual(stayed, 1.4)
+
+    def test_zankous_ready_ultimate_waits_for_the_charge_only_near_a_break(self):
+        self.heads_for_break = True
+        self.assertEqual(self._stay(0.97), (0, 0.0))
+        self.nearly_broken = True
+        self.assertEqual(self._stay(0.97), (1, 0.8))
 
 
 class TestDaffodillTakesRequiemsRouting(unittest.TestCase):

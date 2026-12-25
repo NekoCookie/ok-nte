@@ -263,6 +263,9 @@ class BossBreakMixin:
     def lw_boss_nearly_broken(self) -> bool:
         return self._lw_boss_break_state().nearly_broken(clock.now())
 
+    def lw_boss_heads_for_break(self) -> bool:
+        return self._lw_boss_break_state().heads_for_break(clock.now())
+
     def lw_break_mark_useful(self) -> bool:
         return self._lw_boss_break_state().mark_is_useful(clock.now())
 

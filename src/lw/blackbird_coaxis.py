@@ -238,10 +238,18 @@ def a3_continues(char) -> bool:
 
 
 def reserve_team_ultimates(char, context) -> None:
-    """Keep the teammates' ultimates while A4 waits, released once she leaves that stage."""
+    """Keep the teammates' ultimates while A4 waits, released once she leaves that stage.
+
+    Not Daffodill's: she only comes in then right before a break (user 2026-12-26)."""
+
+    from src.lw.daffodill_sub_dps import DaffodillSubDps
 
     chars = getattr(getattr(char, "task", None), "chars", None) or ()
-    mates = [mate for mate in chars if mate is not None and mate is not char]
+    mates = [
+        mate
+        for mate in chars
+        if mate is not None and mate is not char and not isinstance(mate, DaffodillSubDps)
+    ]
     context.reserve_actions(
         [ActionReservation.for_action(mate, Planner.ActionSlot.ULTIMATE) for mate in mates],
         reason="blackbird A4 queued: teammates hold ultimates until her enhanced E and heavy",

@@ -24,6 +24,7 @@ from src.lw.blackbird_sub_dps import (
     team_blackbird,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.ultimate_energy import PURPLE_RING, ultimate_energy
 
 ARC_LOCKED = "locked"
 ARC_READY = "ready"
@@ -55,6 +56,10 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
     ARC_FINISH_LIMIT = 0.6  # end of the entry: how long a still-ready R keeps her on field
     ARC_POLL_INTERVAL = 0.05
     BREAK_CLAIM_PAUSE = 3.0  # her Q did not go out: no strict claim right away again
+    # Her normals bring about 4 of the 120 energy a second (battle report 06:40:01): from this
+    # share on the stay below fills her Q, or nearly so.
+    CHARGE_FROM = 0.95
+    CHARGE_LIMIT = 1.3
 
     _arc_templates = None
     _arc_templates_loaded = False
@@ -103,6 +108,43 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
             or useful()
         )
 
+    def charge_for_break(self) -> bool:
+        """Stay on normals while her Q lacks a last bit and the boss heads for a break.
+
+        Live 06:40:41 she left at 117 of 120 and the boss broke 13s later without her mark.
+        Zankou's ready ultimate goes first unless the boss is nearly broken: then her Q ranks
+        above it (user 2026-12-26). True once her Q is ready.
+        """
+
+        blackbird = team_blackbird(self)
+        heads_for_break = getattr(self.task, "lw_boss_heads_for_break", None)
+        if (
+            blackbird is None
+            or not blackbird.opening_turn_complete
+            or not callable(heads_for_break)
+            or not heads_for_break()
+            or self.lw_ultimate_held_for_test()
+        ):
+            return False
+        if self.ultimate_available():
+            return True  # her E filled it
+        nearly_broken = self.task.lw_boss_nearly_broken()
+        energy = ultimate_energy(self.task.frame, PURPLE_RING)
+        shown = "unclear" if energy is None else f"{energy:.0%}"
+        self.logger.info(f"daffodill ultimate energy {shown}, boss nearly broken: {nearly_broken}")
+        if energy is None or energy < self.CHARGE_FROM or self.has_cd("ultimate"):
+            return False
+        if self._zankou_ultimate_next() and not nearly_broken:
+            return False
+        start = self.now()
+        while self.now() - start < self.CHARGE_LIMIT and heads_for_break():
+            self.continues_normal_attack(0.1)
+            if self.ultimate_available():
+                self.logger.info(f"daffodill charged her ultimate in {self.now() - start:.2f}s")
+                return True
+        self.logger.info("daffodill leaves without her ultimate: not charged in time")
+        return False
+
     def ultimate_breaks_boss(self) -> bool:
         blackbird = team_blackbird(self)
         nearly_broken = getattr(self.task, "lw_boss_nearly_broken", None)
@@ -136,22 +178,27 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
 
         def entry():
             self._arc_entry_start()
-            if setup_relay(self):
+            breaks_boss = self.ultimate_breaks_boss()
+            if breaks_boss:
+                team_blackbird(self).drop_a4_for_break()
+            elif setup_relay(self):
                 # Blackbird team ultimate setup: pass it on without field time, as Requiem does.
                 yield relay
                 return
-            breaks_boss = self.ultimate_breaks_boss()
             # On field she casts what is ready, also on the way to Zankou's ultimate: another
             # visit for it costs more (user 2026-12-26).
             self.arc_tick()
             if not self.lw_skills_disabled_for_test():
                 # User 2026-11-07: Q then E right away, no normal attacks in between (RU
                 # attacks for 1.5s after Q and tries E once meanwhile).
-                if (yield ultimate):
+                used = yield ultimate
+                if used:
                     self.arc_tick()
-                elif breaks_boss:
-                    self._break_paused_until = self.now() + self.BREAK_CLAIM_PAUSE
                 yield skill
+                if not used and self.charge_for_break():
+                    used = yield ultimate
+                if breaks_boss and not used:
+                    self._break_paused_until = self.now() + self.BREAK_CLAIM_PAUSE
             self.arc_finish()
 
         return self.plan(ultimate, skill, claims=claims, entry=entry)
