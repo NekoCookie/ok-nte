@@ -98,11 +98,13 @@ ACTION_MODE_BOTH = "上锁出货并弃用低质"
 ACTION_MODE_LOCK_ONLY = "仅上锁出货"
 ACTION_MODE_DISCARD_ONLY = "仅弃用低质"
 ACTION_MODE_NONE = "全部不操作(仅记录)"
+ACTION_MODE_SKIP = "跳过识别(只投币)"  # [lw]
 ACTION_MODE_OPTIONS = (
     ACTION_MODE_BOTH,
     ACTION_MODE_LOCK_ONLY,
     ACTION_MODE_DISCARD_ONLY,
     ACTION_MODE_NONE,
+    ACTION_MODE_SKIP,  # [lw]
 )
 
 STRATEGY_DPS_GENERAL = "输出通用"
@@ -919,7 +921,10 @@ class AutoRewindCoinTask(NTEOneTimeTask, BaseNTETask):
                     "当评分策略选「自定义权重」时生效, 格式如: "
                     "暴击率:35,伤害增加:30,暴击伤害:28,攻击力%:20,固定攻击:10"
                 ),
-                self.CONF_ACTION_MODE: "控制对出货/低质驱动块执行上锁, 弃用或仅记录",
+                self.CONF_ACTION_MODE: (  # [lw]
+                    "控制对出货/低质驱动块执行上锁, 弃用或仅记录; "
+                    "「跳过识别(只投币)」结算后直接关闭进入下一轮, 评分策略和阈值不生效"
+                ),
                 self.CONF_LOCK_THRESHOLD: "总分大于等于该值视为出货(触发上锁)",
                 self.CONF_DISCARD_THRESHOLD: "总分低于该值视为低质(触发弃用)",
                 self.CONF_SCAN_ORDER: "十连结算页遍历顺序(默认上排从左到右, 下排从右到左)",
@@ -1448,6 +1453,8 @@ class AutoRewindCoinTask(NTEOneTimeTask, BaseNTETask):
         lock_threshold: float,
         discard_threshold: float,
     ) -> dict[str, int] | None:
+        if action_mode == ACTION_MODE_SKIP:  # [lw] 不选槽位也不做 OCR, 由调用方直接关闭结算页
+            return {}
         if expected_slots is None:
             layout = self._wait_settlement_layout()
             if layout is None:
