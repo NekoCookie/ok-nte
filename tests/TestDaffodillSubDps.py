@@ -9,16 +9,22 @@ from src.char.BaseChar import BaseChar
 from src.char.core.CharRegistry import char_registry
 from src.char.Daffodill import Daffodill
 from src.char.Requiem import Requiem
+from src.combat.planner import CombatPlanner
+from src.lw import blackbird_coaxis
 from src.lw.blackbird_sub_dps import (
+    MODE,
+    MODE_ZANKOU_OPENING_WITCH,
     BlackbirdSubDps,
     SetupStep,
     setup_relay,
     preferred_reaction_target,
     setup_allows_switch_in,
 )
+from src.lw.coaxis import BLACKBIRD_SUB_DPS_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID
 from src.lw.combat_templates import SakiriBuffSupport
 from src.lw.daffodill_sub_dps import ARC_ACTIVE, ARC_LOCKED, ARC_READY, DaffodillSubDps
 from src.lw.zankou_main_dps import ZankouMainDps
+from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
 from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _mate, _run_entry
 from tests.lw_planner_context import bind_plan  # [lw] bind the context like a planner cycle
 
@@ -76,6 +82,119 @@ class TestDaffodillTemplate(unittest.TestCase):
 
         self.assertTrue(char.planner_handles_arc)
         self.assertEqual(char.describe_role().max_field_time, 0)
+
+
+class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
+    """User 2026-12-26, live 05:55:21: Sakiri just cast her Q, Zankou's ultimate is ready and
+    has no stored flame yet; Daffodill's Q and Blackbird's Witch E, Q2 are ready too."""
+
+    def setUp(self):
+        _Clock.now = 100.0
+        self.team = team = _daffodill_team()
+        blackbird, zankou, daffodill, sakiri = (
+            team.blackbird, team.zankou, team.daffodill, team.sakiri
+        )
+        config = {
+            Conf.CONF_COAXIS_ZANKOU_ENABLE: True,
+            Conf.CONF_COAXIS_BLACKBIRD_ENABLE: True,
+            MODE: MODE_ZANKOU_OPENING_WITCH,
+        }
+        team.task.get_task_by_class = lambda _: SimpleNamespace(config=config)
+        blackbird._lw_config = lambda: config
+        blackbird.impl_id, zankou.impl_id = BLACKBIRD_SUB_DPS_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID
+        blackbird.opening_turn_complete = blackbird.opening_round_done = True
+        blackbird.dark_star_opened = True
+        blackbird.in_ult = True
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+        blackbird.is_cycle_full = zankou.is_cycle_full = lambda: False
+        team.state["ult"] = team.state["skill"] = True
+        self.nearly_broken = False
+        team.task.lw_boss_nearly_broken = lambda: self.nearly_broken
+        team.task.cds = {}
+        team.task.find_element_reaction_target = lambda source: (
+            daffodill if source is zankou and zankou.is_cycle_full() else None
+        )
+        sakiri.combat_plan = sakiri.plan
+        sakiri.is_cycle_full = daffodill.is_cycle_full = lambda: False
+        self.daffodill_q = True
+        daffodill.ultimate_available = lambda check_color=True: self.daffodill_q
+        daffodill.lw_skills_disabled_for_test = lambda: False
+        daffodill.now = lambda: _Clock.now
+        daffodill.has_intro = False
+        zankou.lw_skills_disabled_for_test = lambda: False
+        for char in (sakiri, daffodill, zankou):
+            char.skill_available = lambda check_color=True: False
+        for char in team.task.chars:
+            char.last_perform, char.last_switch_time = 0, -1
+        self.planner = CombatPlanner(team.task)
+        self.planner.reset(team.task.chars)
+
+    def target(self, source):
+        self.team.put_on_field(source)
+        return self.planner.decide_switch(source).target
+
+    def test_his_way_to_the_flame_beats_daffodills_q_and_blackbird(self):
+        team = self.team
+        self.assertIs(team.blackbird.setup_step(), SetupStep.FLAME)
+        self.assertIs(self.target(team.sakiri), team.zankou)
+        self.assertIs(self.target(team.daffodill), team.zankou)
+
+    def test_one_dim_icon_read_does_not_lose_his_ultimate(self):
+        team = self.team
+        self.assertIs(self.target(team.sakiri), team.zankou)
+        team.state["zankou_ult"] = False
+        self.assertIs(self.target(team.daffodill), team.zankou)
+        team.zankou.last_ultimate_time = _Clock.now + 1.0  # he cast it
+        self.assertFalse(team.blackbird.zankou_ultimate_ready())
+
+    def test_on_field_his_own_icon_decides(self):
+        team = self.team
+        self.assertTrue(team.blackbird.zankou_ultimate_ready())
+        team.state["zankou_ult"] = False
+        team.put_on_field(team.zankou)
+        self.assertFalse(team.blackbird.zankou_ultimate_ready())
+        team.put_on_field(team.sakiri)
+        self.assertFalse(team.blackbird.zankou_ultimate_ready())
+
+    def test_ring_into_daffodill_then_straight_back_for_the_ultimate(self):
+        team = self.team
+        team.zankou.is_cycle_full = lambda: True
+        team.put_on_field(team.zankou)
+        self.assertTrue(setup_relay(team.zankou))
+        self.assertIs(self.target(team.zankou), team.daffodill)
+
+        team.zankou.is_cycle_full = lambda: False
+        team.zankou.lw_stored_flame = True
+        team.put_on_field(team.daffodill)
+        team.daffodill.arc_finish = team.daffodill.arc_tick = mock.Mock()
+        team.daffodill.click_ultimate = mock.Mock()
+        self.planner.perform_current_char(team.daffodill)
+        team.daffodill.click_ultimate.assert_not_called()
+        decision = self.planner.decide_switch(team.daffodill)
+        self.assertIs(decision.target, team.zankou)
+        self.assertIn("zankou ultimate due", decision.reason)
+
+    def test_a_nearly_broken_boss_gets_daffodills_q_first(self):
+        team = self.team
+        self.nearly_broken = True
+        self.assertIs(self.target(team.sakiri), team.daffodill)
+        team.daffodill._break_paused_until = _Clock.now + 3.0  # her Q did not go out
+        self.assertIs(self.target(team.sakiri), team.zankou)
+        team.daffodill._break_paused_until = 0.0
+        self.daffodill_q = False
+        self.assertIs(self.target(team.sakiri), team.zankou)
+
+    def test_without_his_ultimate_her_q_still_asks_for_the_field(self):
+        self.team.state["zankou_ult"] = False
+        self.assertEqual(len(self.team.daffodill.lw_zankou_ultimate_claims()), 1)
+        self.team.state["zankou_ult"] = True
+        self.assertEqual(self.team.daffodill.lw_zankou_ultimate_claims(), [])
+
+    def test_a_queued_a4_is_played_out_before(self):
+        team = self.team
+        team.blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        self.assertFalse(team.zankou.flame_is_for_ultimate())
+        self.assertFalse(setup_allows_switch_in(team.daffodill))
 
 
 class TestDaffodillTakesRequiemsRouting(unittest.TestCase):

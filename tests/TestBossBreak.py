@@ -97,6 +97,19 @@ class TestBossBreakState(unittest.TestCase):
         self.assertFalse(state.spent)
         self.assertIsNone(state.pending)
 
+    def test_nearly_broken_is_a_bar_hit_down_to_its_last_bit(self):
+        def after(*whites, late=0.0):
+            state = BossBreakState()
+            now = self.follow(state, [BossBars(0.8, w) for w in whites], step=0.5)
+            return state.nearly_broken(now - 0.5 + late)
+
+        self.assertTrue(after(0.4, 0.2, 0.12))
+        self.assertFalse(after(0.4, 0.3, 0.2))  # Daffodill's Q and E would not break it
+        self.assertFalse(after(0.4, 0.2, 0.04))  # broken, or the next hit does it
+        self.assertFalse(after(0.4, 0.04, 0.05, 0.08, 0.12))  # refilling after the break
+        self.assertFalse(after(0.4, 0.2, 0.12, late=6.0))  # too old
+        self.assertFalse(BossBreakState().nearly_broken(100.0))
+
     def test_a_rise_without_a_gold_skill_is_someone_elses_break(self):
         state = BossBreakState()
         self.follow(state, self.rise())

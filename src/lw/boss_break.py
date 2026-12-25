@@ -46,6 +46,12 @@ STANDING_WINDOW = (3.0, 9.0)
 STANDING_WHITE = 0.5
 STANDING_FOR = 1.5
 
+# Daffodill's Q and E take about 8 of the bar's 50 (battle reports, 20 casts). An emptied bar
+# still reads a few percent: there the boss is broken, or the next hit does it.
+NEARLY_BROKEN = (0.06, 0.16)
+NEARLY_BROKEN_FALL = 0.05  # it came down to this; a refilling bar comes up
+WHITE_FRESH = 5.0
+
 FRESH_BAR = 0.9
 FRESH_BAR_RISE = 0.3
 FRESH_BAR_CONFIRM = 0.2
@@ -116,6 +122,8 @@ class BossBreakState:
     last_read_at: float = -1.0
     white: float | None = None
     points: deque = field(default_factory=lambda: deque(maxlen=RISE_POINTS))
+    white_at: float = -1.0
+    white_top: float = 0.0  # highest since the bar was last empty or refilling
 
     def note_gold_skill(self, now: float, bars: BossBars | None) -> None:
         if bars is not None and bars.white > 0:
@@ -130,12 +138,26 @@ class BossBreakState:
         self._judge_gold_skill(now, bars)
 
     def _follow_white(self, now: float, white: float) -> None:
-        self.white = white
+        self.white, self.white_at = white, now
+        self.white_top = white if white <= NEARLY_BROKEN[0] else max(self.white_top, white)
         if not self.points or white < self.points[-1][1]:
             self.points.clear()
         elif now - self.points[-1][0] < RISE_SPACING or white - self.points[-1][1] < RISE_STEP:
             return  # also the same frame read again
         self.points.append((now, white))
+        if self.white_rises():
+            self.white_top = white
+
+    def nearly_broken(self, now: float) -> bool:
+        """The white bar was hit down to its last bit and the boss still stands."""
+
+        low, high = NEARLY_BROKEN
+        return (
+            self.white is not None
+            and 0 <= now - self.white_at <= WHITE_FRESH
+            and low < self.white <= high
+            and self.white_top - self.white >= NEARLY_BROKEN_FALL
+        )
 
     def white_rises(self) -> bool:
         return (
@@ -193,6 +215,7 @@ class BossBreakState:
         self.pending = None
         if broke:
             self.spent = True
+            self.white_top = self.white or 0.0
             logger.info(f"zankou gold skill broke the boss: {why}")
         else:
             logger.info(f"zankou gold skill did not break the boss: {why}; it is cast again")
@@ -224,6 +247,9 @@ class BossBreakMixin:
         """A confirmed gold E: watch whether it breaks the boss."""
 
         self._lw_boss_break_state().note_gold_skill(clock.now(), read_boss_bars(frame))
+
+    def lw_boss_nearly_broken(self) -> bool:
+        return self._lw_boss_break_state().nearly_broken(clock.now())
 
     def lw_gold_skill_spent(self) -> bool:
         """The gold E already broke the boss on this health bar."""

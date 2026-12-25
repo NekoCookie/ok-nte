@@ -1070,18 +1070,34 @@ class TestBlackbirdOverlap(unittest.TestCase):
         def q1_cooling(team):
             team.state["ult"] = False
 
-        def later_round(team):
-            team.blackbird.opening_turn_complete = True
-
         def switched_off(team):
             team.blackbird._lw_config()[OPENING_Q1_FIRST] = False
 
-        for change in (q1_cooling, later_round, switched_off):
+        for change in (q1_cooling, switched_off):
             with self.subTest(change.__name__):
                 team, _casts, planner = self.opening_after_sakiri()
                 change(team)
                 self.assertFalse(team.blackbird.opening_q1_goes_first())
                 self.assertIs(planner.decide_switch(team.sakiri).target, team.zankou)
+
+    def test_in_later_rounds_a_ready_q1_outside_the_witch_form_goes_first_too(self):
+        # User 2026-12-26: it supports his ultimate and its time stop costs no game time.
+        team, casts, planner = self.opening_after_sakiri()
+        blackbird = team.blackbird
+        blackbird.opening_turn_complete = True
+        team.state["skill"] = True  # her E would only delay his ultimate
+        self.assertIs(planner.decide_switch(team.sakiri).target, blackbird)
+        team.put_on_field(blackbird)
+        planner.record_switch(blackbird)
+        planner.perform_current_char(blackbird)
+        self.assertEqual(casts, ["Q1"])
+        self.assertIs(planner.decide_switch(blackbird).target, team.zankou)
+
+    def test_q2_waits_while_zankous_ultimate_goes_next(self):
+        # The Witch form supports it and Q2 would close the form.
+        team, casts = self.heavy_turn("never", zankou_ready=True)
+        self.assertEqual(casts, [])
+        self.assertTrue(team.blackbird.in_ult)
 
     def test_opening_q1_supports_zankou_without_sakiri_too(self):
         # User 2026-12-26: the order is about her Q1 supporting him, not about Sakiri. He is
@@ -1119,6 +1135,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_portrait_counts_as_redrawn_from_the_witch_q1_press(self):
         team, casts = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         blackbird = team.blackbird
         self.assertFalse(blackbird.lw_portrait_unreliable())
         seen = []
@@ -1138,6 +1155,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_witch_q1_starts_overlap_stints_instead_of_standing_on_field(self):
         team, casts = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         self.assertIs(team.blackbird.setup_step(), SetupStep.OPEN)
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
             _run_entry(team.blackbird)
@@ -1167,6 +1185,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         for q1_lit, expected in ((True, ["Q2", "E", "Q1"]), (False, ["Q2"])):
             with self.subTest(q1_lit=q1_lit):
                 team, casts = self.witch_team()
+                team.state["zankou_ult"] = False
                 blackbird = team.blackbird
                 team.state["main_ult"] = False
                 blackbird.witch_field_used = 11.0
@@ -1221,6 +1240,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_q2_goes_on_the_spot_once_the_due_heavy_is_done(self):
         # User: after the second enhanced E -> heavy, Q2 right away, no round trip.
         team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
+        team.state["zankou_ult"] = False
         team.state["main_ult"] = False
         blackbird = team.blackbird
         blackbird.witch_field_used = 0.0
@@ -1240,9 +1260,10 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
         team.sakiri.ultimate_buff_pending = lambda: after is None or after in casts
 
-    def heavy_turn(self, sakiri_after):
+    def heavy_turn(self, sakiri_after, zankou_ready=False):
         team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
         team.state["main_ult"] = False
+        team.state["zankou_ult"] = zankou_ready
         blackbird = team.blackbird
         blackbird.witch_field_used = 0.0
         blackbird.witch_heavy_rounds = 1
@@ -1274,7 +1295,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertEqual(casts, expected)
 
     def test_sakiri_comes_in_for_that_q_and_the_due_q2_stays_due(self):
-        team, casts = self.heavy_turn(None)
+        team, casts = self.heavy_turn(None, zankou_ready=True)
         blackbird, sakiri = team.blackbird, team.sakiri
         sakiri.index, team.task.cds = 3, {}
         sakiri.resource_cache_confirmed, sakiri.last_resource_probe = False, 0.0
@@ -1329,6 +1350,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # User-tested: Requiem's ring entry (Dark Star) breaks the queued A4, so the Q1 that
         # opens the round goes Zankou's overlap -> Blackbird E -> heavy -> Requiem's ring.
         team, casts = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         blackbird = team.blackbird
         for index, mate in enumerate(team.task.chars):
             mate.index = index
@@ -1488,6 +1510,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         ):
             with self.subTest(step=step, skill_ready=skill_ready):
                 team, casts = self.witch_team(stage=None)
+                team.state["zankou_ult"] = False
                 blackbird = team.blackbird
                 team.state["ult"], team.state["skill"] = True, skill_ready
                 blackbird.is_cycle_full = lambda: False
@@ -1521,6 +1544,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_a_full_cycle_does_not_hold_the_e_in_overlap(self):
         # User rule: overlap keeps the Witch form long, E is back long before Q2.
         team, casts = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         blackbird = team.blackbird
         team.state["ult"] = team.state["skill"] = True
         blackbird.is_cycle_full = lambda: True
@@ -1531,6 +1555,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_a_ready_q1_claims_her_next_entry(self):
         team, _ = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         blackbird = team.blackbird
         team.state["ult"] = True
         team.put_on_field(team.zankou)
@@ -1552,6 +1577,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # Live 02:37/02:42: her ready icon read 0.73, then 0.65-0.68 (under 0.7) after
         # Blackbird's ring entry, and Blackbird opened her ultimate ahead of Sakiri's.
         team, _ = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         blackbird, sakiri = team.blackbird, team.sakiri
         team.state["ult"] = True
         team.put_on_field(team.zankou)
@@ -1694,6 +1720,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_ring_not_full_casts_e_then_q1_without_switching(self):
         # User 2026-11-07: E -> Q1 wastes no ring; overlap triggers Dark Star later anyway.
         team, casts = self.witch_team(stage=None)
+        team.state["zankou_ult"] = False
         blackbird = team.blackbird
         blackbird.dark_star_opened = False
         blackbird.is_cycle_full = lambda: False

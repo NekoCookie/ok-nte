@@ -251,7 +251,11 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         )
         claims = []
         if not getattr(self, "is_current_char", False) and team_setup_step(self) is SetupStep.FLAME:
-            claims.append(FieldClaim.high(source=self, reason="ultimate setup stored flame"))
+            if self.flame_is_for_ultimate():
+                reason = "stored flame for zankou's ready ultimate"
+                claims.append(FieldClaim.strict(source=self, reason=reason))
+            else:
+                claims.append(FieldClaim.high(source=self, reason="ultimate setup stored flame"))
         elif not getattr(self, "is_current_char", False) and self.ultimate_due_in_round():
             claims.append(FieldClaim.strict(source=self, reason="zankou ultimate due"))
 
@@ -288,26 +292,44 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             and not blackbird_coaxis.a5_stint_pending(blackbird)
         )
 
-    def ultimate_ready_in_round(self) -> bool:
+    def ultimate_claim_paused(self) -> bool:
+        return clock.now() < getattr(self, "_ultimate_claim_paused_until", 0.0)
+
+    def flame_is_for_ultimate(self) -> bool:
+        """His ultimate is ready and only waits for the flame: the way there has its rank."""
+
+        from src.lw import blackbird_coaxis
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        blackbird = team_blackbird(self)
         return (
-            clock.now() >= getattr(self, "_ultimate_claim_paused_until", 0.0)
+            blackbird is not None
+            and not blackbird_coaxis.a5_stint_pending(blackbird)
+            and blackbird.zankou_ultimate_next()
+            and not blackbird.goes_before_zankou()
+        )
+
+    def ultimate_ready_in_round(self) -> bool:
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        return (
+            not self.ultimate_claim_paused()
             and self._round_lets_ultimate_go()
-            and bool(self.ultimate_available())
+            and bool(self.ultimate_available() or team_blackbird(self).zankou_ultimate_ready())
         )
 
     def ultimate_due_in_round(self) -> bool:
         """User 2026-11-07: a ready ultimate the round lets go is the next switch. It hits 8x
         Requiem's, so it beats ring reactions, Sakiri and Blackbird's Q1 (live 23:55:52: a
         ring switch to Daffodill took the slot inside a running Dark Star). In the opening
-        her Q1 goes first, and so does a ready Sakiri Q while her buff is off (user
-        2026-12-26)."""
+        her Q1 goes first; later see goes_before_zankou (user 2026-12-26)."""
 
         from src.lw.blackbird_sub_dps import team_blackbird
 
         return (
             self.ultimate_ready_in_round()
             and not self._opening_q1_goes_first()
-            and not team_blackbird(self).sakiri_q_before_zankou()
+            and not team_blackbird(self).goes_before_zankou()
         )
 
     def leaves_to_opening_q1(self) -> bool:

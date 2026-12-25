@@ -442,6 +442,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             claims.append(FieldClaim.strict(reason="blackbird A4 queued, back for A5"))
         elif not self.is_current_char and self.opening_q1_goes_first():
             claims.append(FieldClaim.strict(reason="blackbird opening Q1 before zankou"))
+        elif not self.is_current_char and self.q1_before_zankou():
+            claims.append(FieldClaim.strict(reason="blackbird Q1 before zankou's ultimate"))
         elif (
             coaxis_enabled
             and not self.is_current_char
@@ -518,9 +520,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     self.start_witch_axis()
             return bool(opened)
 
-        def opening_q1_turn():
+        def q1_for_zankou_turn():
             # User 2026-12-26: her Q1 supports Zankou's ultimate, so it goes right before it.
-            self.logger.info("blackbird opening Q1 goes before zankou's ultimate")
+            opening = "" if self.opening_turn_complete else "opening "
+            self.logger.info(f"blackbird {opening}Q1 goes before zankou's ultimate")
             opened = yield from witch_q1()
             self.opening_turn_complete = True
             if opened:
@@ -548,8 +551,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 # Entered on Requiem's cycle: Q/E wait until Sakiri's buff is up.
                 yield relay
                 return
-            if self.opening_q1_goes_first():
-                yield from opening_q1_turn()
+            if self.opening_q1_goes_first() or self.q1_before_zankou():
+                yield from q1_for_zankou_turn()
                 return
             if (
                 coaxis_enabled
@@ -583,6 +586,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 if self.sakiri_q_goes_now():
                     self.logger.info("sakiri's ready ultimate goes before blackbird's E and Q1")
                     yield relay
+                    return
+                if self.q1_before_zankou():
+                    yield from q1_for_zankou_turn()
                     return
                 # Out of the Witch form her plain E can open Dark Star right away now.
                 opens_dark_star = opens_dark_star or self.setup_step() is SetupStep.OPEN
@@ -1011,16 +1017,73 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         counts until her next cast.
         """
 
+        return self._ultimate_seen_ready(sakiri, "sakiri_ult_seen")
+
+    def zankou_ultimate_ready(self) -> bool:
+        """Zankou's Q, kept ready the same way (live 05:55:28: read 0.66 with full energy).
+        On field his own icon decides."""
+
+        zankou = self.team_zankou()
+        if zankou is None:
+            return False
+        if getattr(zankou, "is_current_char", False) and not zankou.ultimate_available():
+            self.zankou_ult_seen = None
+            return False
+        return self._ultimate_seen_ready(zankou, "zankou_ult_seen")
+
+    def _ultimate_seen_ready(self, char, memory: str) -> bool:
         session = getattr(self.task, "combat_session", None)
-        if bool(sakiri.ultimate_available()):
-            self.sakiri_ult_seen = (session, self._stamp())
+        if bool(char.ultimate_available()):
+            setattr(self, memory, (session, self._stamp()))
             return True
-        seen = getattr(self, "sakiri_ult_seen", None)
+        seen = getattr(self, memory, None)
         return (
             seen is not None
             and seen[0] is session
-            and seen[1] > getattr(sakiri, "last_ultimate_time", -1.0)
+            and seen[1] > getattr(char, "last_ultimate_time", -1.0)
         )
+
+    def zankou_ultimate_next(self) -> bool:
+        """After the opening, Zankou's ultimate is ready: the team works for it.
+
+        User 2026-12-26: his way to the stored flame is part of that ultimate then, not a
+        flame gathered for later. Live 05:55:17-45 it queued as one, behind Daffodill's Q and
+        Blackbird's E, Q2 and Q1, for 28s.
+        """
+
+        zankou = self.team_zankou()
+        return (
+            zankou is not None
+            and self.opening_turn_complete
+            and not self.lw_skills_disabled_for_test()
+            and not zankou.ultimate_claim_paused()
+            and self.zankou_ultimate_ready()
+        )
+
+    def goes_before_zankou(self) -> bool:
+        """What may still go before that ultimate: Sakiri's buff, Blackbird's Q1 outside the
+        Witch form (its time stop costs no game time) and Daffodill's Q on a nearly broken
+        boss (user 2026-12-26)."""
+
+        return (
+            self.sakiri_q_before_zankou()
+            or self.q1_before_zankou()
+            or self.daffodill_breaks_boss()
+        )
+
+    def q1_before_zankou(self) -> bool:
+        return (
+            not getattr(self, "is_dead", False)
+            and bool(coordinated_axis_partners(self))
+            and self.zankou_ultimate_next()
+            and self.q1_goes_now()
+        )
+
+    def daffodill_breaks_boss(self) -> bool:
+        from src.lw.daffodill_sub_dps import DaffodillSubDps
+
+        daffodill = self._alive_mate(DaffodillSubDps)
+        return daffodill is not None and daffodill.ultimate_breaks_boss()
 
     def a4_partner(self):
         """Zankou while A4 waits for the A5 stint: the only partner that keeps it."""
@@ -1096,7 +1159,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         has_route = getattr(planner, "has_strict_route", None)
         if callable(has_route) and has_route(self):
             return False
-        return self.witch_q2_due() and not self.sakiri_q_goes_now()
+        if not self.witch_q2_due() or self.sakiri_q_goes_now():
+            return False
+        # Zankou's ultimate goes next and her Witch form supports it: Q2 would close it.
+        return self._sakiri_buff_short() or not self.zankou_ultimate_next()
 
     def witch_q2_wanted(self) -> bool:
         """Q2 by the Witch form's own clock (rounds or lead).
@@ -1300,7 +1366,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         zankou = self.team_zankou()
         if zankou is None or getattr(zankou, "lw_stored_flame", False):
             return False
-        return not self.dark_star_opened or bool(zankou.ultimate_available())
+        return not self.dark_star_opened or self.zankou_ultimate_ready()
 
     def _round_ultimates_ready(self) -> tuple[bool, bool]:
         """(the leading ultimate, Requiem's): Zankou's leads; without Zankou, Requiem's.
@@ -1319,7 +1385,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         zankou, requiem = self.team_zankou(), self.team_requiem()
         requiem_ready = ready(requiem)
-        lead_ready = ready(zankou) if zankou is not None else requiem_ready
+        lead_ready = self.zankou_ultimate_ready() if zankou is not None else requiem_ready
         self._main_ult_frame = frame
         self._main_ult_ready = (lead_ready, requiem_ready)
         return self._main_ult_ready

@@ -21,6 +21,7 @@ from src.lw.blackbird_sub_dps import (
     setup_relay,
     perform_setup_relay,
     setup_allows_switch_in,
+    team_blackbird,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 
@@ -53,6 +54,7 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
     ARC_RETRY_INTERVAL = 0.25
     ARC_FINISH_LIMIT = 0.6  # end of the entry: how long a still-ready R keeps her on field
     ARC_POLL_INTERVAL = 0.05
+    BREAK_CLAIM_PAUSE = 3.0  # her Q did not go out: no strict claim right away again
 
     _arc_templates = None
     _arc_templates_loaded = False
@@ -68,15 +70,40 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         return replace(super().describe_role(), max_field_time=0)
 
     def lw_zankou_ultimate_claims(self):
-        """RU's Daffodill claim: come in when her Q is ready and Zankou is on the team."""
+        """RU's Daffodill claim: come in when her Q is ready and Zankou is on the team.
+
+        User 2026-12-26: her Q lowers the boss' white bar and does nothing for Zankou's
+        ultimate. It goes before his only when it breaks the boss, else after it.
+        """
 
         if not self.ultimate_available():
+            return []
+        if self.ultimate_breaks_boss():
+            return [FieldClaim.strict(reason="Daffodill ultimate breaks the boss")]
+        if self._zankou_ultimate_next():
             return []
         from src.char.Zankou import Zankou
 
         if self.get_teammate_by_class(Zankou)[0] is None:
             return []
         return [FieldClaim.high(reason="Daffodill ultimate ready with Zankou teammate")]
+
+    def _zankou_ultimate_next(self) -> bool:
+        blackbird = team_blackbird(self)
+        return blackbird is not None and blackbird.zankou_ultimate_next()
+
+    def ultimate_breaks_boss(self) -> bool:
+        blackbird = team_blackbird(self)
+        nearly_broken = getattr(self.task, "lw_boss_nearly_broken", None)
+        return (
+            blackbird is not None
+            and blackbird.opening_turn_complete
+            and callable(nearly_broken)
+            and self.now() >= getattr(self, "_break_paused_until", 0.0)
+            and not self.lw_skills_disabled_for_test()
+            and nearly_broken()
+            and bool(self.ultimate_available())
+        )
 
     def combat_plan(self):
         def skills_allowed(_):
@@ -100,12 +127,19 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
                 # Blackbird team ultimate setup: pass it on without field time, as Requiem does.
                 yield relay
                 return
+            breaks_boss = self.ultimate_breaks_boss()
+            if self._zankou_ultimate_next() and not breaks_boss:
+                # Here for his stored flame or on the way: her Q and E wait for his ultimate.
+                yield relay
+                return
             self.arc_tick()
             if not self.lw_skills_disabled_for_test():
                 # User 2026-11-07: Q then E right away, no normal attacks in between (RU
                 # attacks for 1.5s after Q and tries E once meanwhile).
                 if (yield ultimate):
                     self.arc_tick()
+                elif breaks_boss:
+                    self._break_paused_until = self.now() + self.BREAK_CLAIM_PAUSE
                 yield skill
             self.arc_finish()
 
