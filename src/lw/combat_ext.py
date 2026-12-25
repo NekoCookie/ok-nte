@@ -513,6 +513,7 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
         # 0.45s before reading the marker, likely for this); without it the marker is read
         # every frame from the key on.
         self._lw_switch_ring_full = bool(self.is_cycle_full())
+        self._lw_switch_source = current_char
         self._lw_switch_in_progress = False
         switch_in_started = getattr(switch_to, "lw_switch_in_started", None)
         if callable(switch_in_started):
@@ -541,6 +542,38 @@ class CombatExtMixin(PreCombatZankouMixin, LongPressDiagMixin, _TaskProxy):
             and now - key_sent_at >= 0.04
             and getattr(self, "_lw_switch_ring_full", True) is False
         )
+
+    # A full ring lights a teammate's portrait but does not put out the marker of the character
+    # on field. Diagnostic logs 2026-12-26 (two-character team, ring always full): with the
+    # target slot up and the source slot dark the switch had landed in all 114 switches, a
+    # median 0.15s before RU's delayed read.
+    SWITCH_LANDED_TARGET_SCORE = 0.1
+    SWITCH_LANDED_SOURCE_SCORE = 0.05
+
+    def lw_switch_marker_moved(self, switch_to, frame, key_sent_at, now) -> bool:
+        """With a full ring: the switch shows on the target portrait, on the source portrait and
+        on the element icon by the level number, so RU's marker delay is not needed."""
+
+        source = getattr(self, "_lw_switch_source", None)
+        if source is None or frame is None or key_sent_at <= 0 or now - key_sent_at < 0.04:
+            return False
+        if source.element == switch_to.element:
+            return False  # the icon cannot tell them apart
+        detection = self._detect_current_char_once(frame=frame, char_count=self.team_size)
+        scores = detection.active_scores
+        if not (detection.accepted and detection.index == switch_to.index):
+            return False
+        if not (0 <= source.index < len(scores) and switch_to.index < len(scores)):
+            return False
+        if (
+            scores[switch_to.index] < self.SWITCH_LANDED_TARGET_SCORE
+            or scores[source.index] >= self.SWITCH_LANDED_SOURCE_SCORE
+        ):
+            return False
+        matching, _element = self._lw_slots_of_field_element(
+            frame, self.chars, [source.index, switch_to.index]
+        )
+        return matching == [switch_to.index]
 
     def lw_switch_health_change_contradicted(self, switch_to, frame) -> bool:
         """The marker still firmly on another slot: the health bar change is not the switch.

@@ -688,7 +688,11 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         start_time,
         time_out,
     ):
-        early_marker = self.lw_switch_marker_early(switch_key_sent_at, current_time) is True  # [lw]
+        early_marker = (  # [lw]
+            self.lw_switch_marker_early(switch_key_sent_at, current_time) is True
+            or self.lw_switch_marker_moved(switch_to, frame, switch_key_sent_at, current_time)
+            is True
+        )
         if bool(switch_key_sent_at) and current_time - switch_key_sent_at >= 0.04:
             if self.is_health_changed(frame) is True and (
                 self.lw_switch_health_change_contradicted(switch_to, frame) is not True  # [lw]
