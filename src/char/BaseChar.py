@@ -993,7 +993,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
         animated = False
         timeout_start = start
         try:
-            while not self.lw_team_hud_back(animated):  # [lw]
+            while not self.lw_team_hud_back(animated, start):  # [lw]
                 self.task.in_animation = True
                 animated = True
                 if on_wait is not None:

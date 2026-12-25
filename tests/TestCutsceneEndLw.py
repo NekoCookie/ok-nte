@@ -36,6 +36,16 @@ class TestCutsceneEnd(unittest.TestCase):
         self.assertEqual(char.reads, len(hud) + 1 + BaseChar.TEAM_HUD_CONFIRM_CHECKS)
         self.assertFalse(char.task.in_animation)
 
+    def test_a_cutscene_of_full_length_ends_on_the_first_hud(self):
+        for now, extra in ((11.28, BaseChar.TEAM_HUD_CONFIRM_CHECKS), (12.4, 0)):
+            with self.subTest(now=now):
+                char = _char([False, False])
+                char.clock = SimpleNamespace(now=lambda now=now: now)
+
+                self.assertTrue(char._wait_action_animation(start=10.0))
+
+                self.assertEqual(char.reads, 3 + extra)
+
     def test_no_cutscene_costs_no_confirmation(self):
         char = _char([True])
 

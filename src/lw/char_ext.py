@@ -28,19 +28,23 @@ class CharExtMixin(_CharProxy):
 
     TEAM_HUD_CONFIRM_CHECKS = 5
     TEAM_HUD_CONFIRM_INTERVAL = 0.02
+    # Since the key: the false ends came by 1.3s, logged whole cutscenes take 1.9s or more.
+    TEAM_HUD_CONFIRM_BEFORE = 1.6
 
-    def lw_team_hud_back(self, animated: bool) -> bool:
-        """Whether the team HUD shows; ending a cutscene takes about 0.1s of it.
+    def lw_team_hud_back(self, animated: bool, start) -> bool:
+        """Whether the team HUD shows; early in a cutscene it has to stay on for a while.
 
         A picture inside a cutscene can pass for the HUD for a moment. Live 2026-12-26
         00:22:49 (and 12-25 06:04:53) Sakiri's Q counted as over 1.2s early: her E went into
         the cutscene, every off-field ultimate read as not ready, and a ring reaction took
-        the switch that was Blackbird's.
+        the switch that was Blackbird's. Confirming every end cost about 0.25s per ultimate
+        (battle reports 2026-12-26), so only one too early to be the end is confirmed.
         """
 
         if not self.task.is_in_team():
             return False
-        if animated:
+        early = not start or self.clock.now() - start < self.TEAM_HUD_CONFIRM_BEFORE
+        if animated and early:
             for _ in range(self.TEAM_HUD_CONFIRM_CHECKS):
                 self.sleep(self.TEAM_HUD_CONFIRM_INTERVAL, checks=self.SleepChecks.NONE)
                 if not self.task.is_in_team():
