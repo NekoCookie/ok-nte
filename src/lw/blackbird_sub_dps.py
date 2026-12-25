@@ -904,7 +904,18 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         )
         if not self.in_ult:
             self.q1_retry_after = self._stamp() + self.Q1_RETRY_AFTER_NO_EFFECT
+            self._lw_q1_no_effect = result
         return True
+
+    def _finish_ultimate_action(self, result, send_click):
+        """A Q1 given up on was never cast: no stint, no Witch form (live 2026-12-26 02:20: it
+        counted as cast and she stood 5.4s waiting for an enhanced E that could not light)."""
+
+        if getattr(self, "_lw_q1_no_effect", None) is result:
+            self._lw_q1_no_effect = None
+            self.logger.info("blackbird Q1 did not go out; no witch form")
+            return False
+        return super()._finish_ultimate_action(result, send_click)
 
     def q1_held_after_no_effect(self) -> bool:
         return self._stamp() < getattr(self, "q1_retry_after", -1.0)

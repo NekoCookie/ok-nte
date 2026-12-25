@@ -1674,6 +1674,27 @@ class TestBlackbirdOverlap(unittest.TestCase):
         _Clock.now += blackbird.Q1_RETRY_AFTER_NO_EFFECT
         self.assertTrue(blackbird.witch_q1_ready())
 
+    def test_a_q1_given_up_on_is_not_a_cast(self):
+        # Live 2026-12-26 02:20: it ran the Q1 stint and 5.4s of normals for an enhanced E.
+        team, _casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        result = _AvailableActionResult(sent=True, action_time=100.0)
+        self.assertFalse(blackbird.lw_action_gives_up("ultimate", result, 100.0))
+        self.assertTrue(blackbird.lw_action_gives_up("ultimate", result, 100.7))
+        with mock.patch.object(blackbird_coaxis, "run_q1_stint") as stint:
+            self.assertFalse(blackbird._finish_ultimate_action(result, True))
+        stint.assert_not_called()
+
+    def test_no_witch_form_starts_after_a_q1_that_did_not_go_out(self):
+        team, _casts = self.witch_team(stage=None)
+        blackbird = team.blackbird
+        blackbird.click_ultimate = mock.Mock(return_value=False)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
+            _run_entry(blackbird)
+        blackbird.click_ultimate.assert_called()
+        self.assertFalse(blackbird.in_ult)
+        self.assertIsNone(blackbird.witch_axis_stage)
+
     def test_while_requiem_is_refused_zankou_and_plain_blackbird_overlap(self):
         # User 2026-10-18: the game refuses Requiem ~3.2s after her real skill; meanwhile
         # Zankou leads the overlap with plain Blackbird, then the Dark Star plan goes on.
