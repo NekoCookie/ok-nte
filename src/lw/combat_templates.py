@@ -168,7 +168,7 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
 
     def ultimate_buff_pending(self):
         """大招就绪、待上场铺，用于发布环合前的 preemptive FieldClaim。"""
-        if not self.team_has_main_dps() or self.recently_used_resource():
+        if not self.team_has_main_dps() or self.recently_used_ultimate():
             return False
         return self.ultimate_ready_now()
 

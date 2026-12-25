@@ -119,6 +119,18 @@ class TestBuffSupportUltimateWiring(unittest.TestCase):
         s.recently_used_resource = mock.MagicMock(return_value=True)
         self.assertFalse(s.ultimate_buff_pending(), "刚用过大招不算待铺")
 
+    def test_an_ultimate_lit_right_after_the_skill_is_pending(self):
+        # Live 2026-12-26 05:29:18: Sakiri only cast E and left; for 4s her Q could not ask.
+        for used_ultimate, pending in ((True, False), (False, True)):
+            with self.subTest(used_ultimate=used_ultimate):
+                s = make_support(ult=False)
+                del s.recently_used_resource
+                s.last_resource_probe = s.last_resource_use = 0.0
+                s.update_resource_after_perform(used_ultimate, used_skill=True)
+                s.ultimate_available = mock.MagicMock(return_value=True)
+                self.assertTrue(s.recently_used_resource())
+                self.assertIs(s.ultimate_buff_pending(), pending)
+
     def test_opening_observation_keeps_geometry_tristate_gate(self):
         unknown = make_support(off_field=None, ult=False, skill=False)
         self.assertIsNone(unknown.combat_start_resource_observation())

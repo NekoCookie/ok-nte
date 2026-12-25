@@ -16,6 +16,7 @@ class ResourceSupportMixin:
     SKILL_DOWN_TIME = 0.01
     SKILL_COOLDOWN = 20.0
     SKILL_ABOUT_READY_WAIT = 1.0
+    last_use_had_ultimate = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -76,6 +77,12 @@ class ResourceSupportMixin:
     def recently_used_resource(self):
         return clock.now() - self.last_resource_use < self.RESOURCE_RECHECK_AFTER_USE_INTERVAL
 
+    def recently_used_ultimate(self):
+        """The recheck pause after an entry that cast the ultimate. An entry with only the
+        skill does not hold an ultimate that lights right after it (user 2026-12-26)."""
+
+        return self.last_use_had_ultimate and self.recently_used_resource()
+
     def needs_resource_probe(self):
         if self.lw_skills_disabled_for_test():
             return False
@@ -96,6 +103,7 @@ class ResourceSupportMixin:
         if used_ultimate or not self.ultimate_available():
             if used_ultimate or used_skill:
                 self.last_resource_use = now
+                self.last_use_had_ultimate = bool(used_ultimate)
             self.resource_cache_confirmed = False
             return
 
@@ -203,7 +211,7 @@ class ResourceSupportMixin:
             reason="support ultimate ready",
             can_execute=lambda _: self.ultimate_available(),
             priority_ready=lambda _: self.ultimate_ready_now()
-            and not self.recently_used_resource(),
+            and not self.recently_used_ultimate(),
         )
         skill = self.planner_action(
             tags={ActionTag.SUPPORT, ActionTag.SKILL_ACTION},
