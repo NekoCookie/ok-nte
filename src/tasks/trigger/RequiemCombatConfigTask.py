@@ -257,7 +257,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_SUPPORT_SKILL_PREEMPTION: False,
         CONF_SUPPORT_ULTIMATE_PREEMPTION: True,
         # [lw] Owner's tested axis: Zankou + Blackbird, Requiem left out.
-        CONF_COAXIS_REQUIEM_ENABLE: False,
+        CONF_COAXIS_REQUIEM_ENABLE: True,
         CONF_COAXIS_ZANKOU_ENABLE: True,
         **blackbird_coaxis.DEFAULTS,
         CONF_COAXIS_EARLY_ENTRY_ABILITY_INPUT: True,
@@ -269,7 +269,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION: 1.0,
         CONF_COAXIS_ZANKOU_SWITCH_DELAY: 0.3,
         CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: 1.3,
-        CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: False,
+        CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: True,
         CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: True,

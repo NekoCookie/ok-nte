@@ -82,18 +82,18 @@ GROUPS = {
 }
 DEFAULTS = {
     **{group: False for group in GROUPS},
-    # Values below are the owner's in-game tuned settings (2026-10-19; Q1_A4, A1_A4 and
-    # SKILL_UNLOCK_LIMIT 2026-12-26, checked against battle reports).
+    # Values below are the owner's in-game tuned settings (2026-10-19; Q1_A4, A1_A4,
+    # SKILL_UNLOCK_LIMIT and WITCH_Q2_LEAD 2026-12-26, checked in live fights).
     ENABLE: True,
     INTRO_DURATION: 1.3,
     # A guard, not a game value: a broken string needs 3.5-3.9s from A1 to the lit E.
-    SKILL_UNLOCK_LIMIT: 4.0,
-    WITCH_Q2_LEAD: 2.0,
+    SKILL_UNLOCK_LIMIT: 4.5,
+    WITCH_Q2_LEAD: 3.0,
     # User choice: Q2 goes out once the third enhanced E -> heavy is done.
     WITCH_Q2_ROUNDS: 3,
     HOLD_TEAM_ULTIMATES: False,
     # Both leave as A3 lands: earlier the game does not take the queued A4.
-    Q1_A4: 5.95,
+    Q1_A4: 6.0,
     A1_A4: 1.6,
     SKILL_HEAVY: 0.3,
     HEAVY: 0.9,
@@ -117,7 +117,7 @@ DESCRIPTIONS = {
     ),
     WITCH_Q2_LEAD: (
         "合轴时魔女形态按15秒站场计(沿用RU, 未实测), 黑羽累计站场到 15-该值 秒时放Q2收尾; "
-        "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认2秒(RU为4秒); "
+        "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认3秒(RU为4秒); "
         "累计只算黑羽在场出手的时间, 不含Q1演出和段后切人耗时, "
         "但含Q1演出后RU记为时停的约2.6秒; 与下方轮数谁先到按谁"
     ),
@@ -132,12 +132,12 @@ DESCRIPTIONS = {
     SKILL_UNLOCK_LIMIT: (
         "强化E要打满A5才解锁, 重击只接在强化E之后; 回场按0.1秒连点普攻并盯强化E图标, "
         "亮了立即按; 连点这么久仍未亮则这段不放强化E也不接重击, 直接离场; "
-        "默认4秒(连段断了从A1重打到强化E亮约3.5-3.9秒), 是程序保护上限, 不是游戏数值"
+        "默认4.5秒(连段断了从A1重打到强化E亮约3.5-3.9秒), 是程序保护上限, 不是游戏数值"
     ),
     Q1_A4: (
         "从按下Q1起连点普攻到这个时间离场: Q1跳过A1A2, 打出A3, 在A3打中时预输入A4; "
         "太短A4没输入上, 太长残虹切回来太晚接不上A5; Q1时停约5.7秒才结束, "
-        "设得再短也至少点1下; 默认5.95秒为实机调好的值"
+        "设得再短也至少点1下; 默认6秒为实机调好的值"
     ),
     A1_A4: (
         "重击之后的上场: 按从A1起连点打完A3并预输入A4的时长, 之后离场; "
