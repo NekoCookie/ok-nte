@@ -128,11 +128,12 @@ class TestCheckFight(unittest.TestCase):
         faults = self.check(self.GOOD, done, [(10.0, "Melee1"), (10.5, "Melee2")]).faults
         self.assertEqual([text for _, text, _ in faults], ["残虹重击没打出来"])
 
-    def test_zankou_in_his_other_form(self):
+    def test_zankou_staying_on_after_his_gold_e(self):
         # Live 2026-12-27 00:59:52, after dodges and a gold E.
         done = [(11.0, "zankou coordinated axis complete; handing off to planner")]
         hits = [(10.5, "MagicMelee1"), (10.8, "MagicBranch1"), (12.2, "MagicMelee3")]
-        self.assertEqual(self.check(self.GOOD, done, hits).faults, [])
+        checker = self.check(self.GOOD, done, hits)
+        self.assertEqual((checker.faults, len(checker.notes)), ([], 1))
         self.assertEqual(len(self.check(self.GOOD, done, hits[:2]).faults), 1)
 
     def test_zankou_staying_on_field_covers_his_tail_once(self):

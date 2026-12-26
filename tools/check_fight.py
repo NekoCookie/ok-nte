@@ -254,7 +254,9 @@ class Checker:
             if self.hit(ZANKOU + "MagicBranch", begun, done + 1.2) and self.hit(
                 ZANKOU + "MagicMelee3", done, done + 3.0
             ):
-                continue  # 另一种形态, 重击和尾巴叫别的名字
+                # 重击和尾巴都打出来了, 但合轴本来不进这个状态 (用户 2026-12-27)
+                self.notes.append((done, "残虹放完黄E没换人, 用黄E后的状态打了一套"))
+                continue
             since = heavy[0] if heavy else done
             tail = [name for name in TAIL if self.hit(f"{ZANKOU}{name}_D", since, following)]
             if heavy and len(tail) == len(TAIL):
