@@ -36,6 +36,7 @@ from src.lw.coaxis import (
     finish_axis_turn,
     migrate_axis_config,
 )
+from src.lw.sound_ext import SoundDodgeOutcome
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
 from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _run_entry, _team
@@ -892,6 +893,30 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 char.lw_skill_icon_ratio = lambda: 0.0  # A1-A3 does not reach A5
                 self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
                 self.assertEqual(set(self.inputs(char)), {"tap"})
+                self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
+    def test_a_perfect_dodge_on_the_way_in_shortens_the_string_to_a3(self):
+        # User 2026-12-26: after a perfect dodge the second normal is A3, usually the third.
+        # Live 07:57:40: dodge 0.12s after the switch key, read as ordinary with score 0.0888.
+        def outcome(perfect, score):
+            return SoundDodgeOutcome(perfect, "", 0.0, peak_counter_score=score)
+
+        full, short = 1.7, 1.7 - blackbird_coaxis.EVADE_STRING_SKIPS
+        for dodge_at, result, expected in (
+            (100.12, outcome(False, 0.0888), short),
+            (100.12, outcome(True, 0.2), short),
+            (100.12, outcome(False, 0.0381), full),  # an ordinary dodge: A1 or A2 follows
+            (99.0, outcome(True, 0.2), full),  # a dodge before the switch was not hers
+            (0.0, None, full),
+        ):
+            with self.subTest(dodge_at=dodge_at, result=result):
+                char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
+                char._lw_config()[blackbird_coaxis.A1_A4] = full
+                char.switch_in_requested_at = 100.0
+                char.task.last_dodge_time = lambda: dodge_at
+                char.task.last_sound_dodge_outcome = lambda: result
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertAlmostEqual(char.clock, expected, delta=0.02)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
     def test_skill_test_mode_keeps_the_plain_normals_with_a_lit_icon(self):

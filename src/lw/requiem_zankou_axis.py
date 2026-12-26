@@ -180,7 +180,7 @@ def last_sound_dodge_time(char: "BaseChar") -> float:
         return 0.0
 
 
-def _last_sound_dodge_outcome(char: "BaseChar") -> "SoundDodgeOutcome | None":
+def last_sound_dodge_outcome(char: "BaseChar") -> "SoundDodgeOutcome | None":
     getter = getattr(getattr(char, "task", None), "last_sound_dodge_outcome", None)
     return getter() if callable(getter) else None
 
@@ -200,7 +200,7 @@ def _sound_dodge_since(
     _flush_pending_sound_dodge(char)
     current_at = last_sound_dodge_time(char)
     dodged = current_at > recorded_at
-    outcome = _last_sound_dodge_outcome(char) if dodged else None
+    outcome = last_sound_dodge_outcome(char) if dodged else None
     return dodged, max(recorded_at, current_at), outcome
 
 

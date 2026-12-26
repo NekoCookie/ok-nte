@@ -46,6 +46,7 @@ from src.lw.coaxis import (
 )
 from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
+    last_sound_dodge_outcome,
     last_sound_dodge_time,
     run_coaxis_heavy_until_sound_dodge,
 )
@@ -177,6 +178,14 @@ A3_TAP_INTERVAL = 0.1
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
 # logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
 A3_RETURN_ALLOWANCE = 0.35
+# User 2026-12-26: after a perfect dodge her second normal is A3 (counter -> A3), usually the
+# third (A1 -> A2 -> A3). Battle reports: A3 lands 0.88s into such a stint, 1.6s into one
+# from A1.
+EVADE_STRING_SKIPS = 0.7
+# The switch drowns the perfect dodge sound: all 12 perfect dodges made while switching her in
+# (counter hit in the battle report) were read as ordinary. Peak sound score of those dodges:
+# 0.05 and up 11 of 11 perfect, below 1 of 5.
+ENTRY_EVADE_SCORE = 0.05
 
 
 def renamed_values(saved) -> dict:
@@ -346,8 +355,36 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
     if stage == STAGE_A3_QUEUED:
         stage = resolve_a3_queued(char)
     if stage == STAGE_FIRST:
-        return [("attack", seconds(char, A1_A4))], STAGE_SECOND
+        return [("attack", first_string_seconds(char))], STAGE_SECOND
     return heavy_tail(char)
+
+
+def entered_with_perfect_dodge(char) -> bool:
+    """A sound dodge during the switch to her was a perfect one of hers."""
+
+    requested_at = getattr(char, "switch_in_requested_at", -1.0)
+    if requested_at < 0 or last_sound_dodge_time(char) <= requested_at:
+        return False
+    outcome = last_sound_dodge_outcome(char)
+    return outcome is not None and (
+        outcome.perfect_dodge or outcome.peak_counter_score >= ENTRY_EVADE_SCORE
+    )
+
+
+def first_string_seconds(char) -> float:
+    """Normals from A1 until A3 lands with A4 queued; shorter when a perfect dodge starts her
+    string at A3. Live 2026-12-26 07:57:43 the full time let A4 start on field and A5 was
+    lost."""
+
+    duration = seconds(char, A1_A4)
+    if not entered_with_perfect_dodge(char):
+        return duration
+    shortened = max(COAXIS_NORMAL_ATTACK_INTERVAL, duration - EVADE_STRING_SKIPS)
+    char.logger.info(
+        f"blackbird came in with a perfect dodge: counter -> A3, {shortened:.2f}s of normals "
+        f"instead of {duration:.2f}s"
+    )
+    return shortened
 
 
 def resolve_a3_queued(char) -> int:

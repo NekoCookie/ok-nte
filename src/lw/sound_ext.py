@@ -45,6 +45,7 @@ class SoundDodgeOutcome:
     perfect_dodge: bool
     result: str
     anchor_monotonic: float
+    peak_counter_score: float = 0.0
 
 
 class SoundListenerExtMixin:
@@ -354,12 +355,14 @@ class SoundContextExtMixin:
         perfect_dodge: bool,
         result: str,
         anchor_monotonic: float,
+        peak_counter_score: float = 0.0,
     ) -> None:
         with self._context_lock:
             self._lw_last_dodge_outcome = SoundDodgeOutcome(
                 perfect_dodge=perfect_dodge,
                 result=result,
                 anchor_monotonic=anchor_monotonic,
+                peak_counter_score=peak_counter_score,
             )
 
     @staticmethod
@@ -511,6 +514,7 @@ class SoundContextExtMixin:
                 perfect_dodge=True,
                 result=self.DODGE_RESULT_AUTO_PERFECT,
                 anchor_monotonic=self._lw_monotonic_from_perf_counter(confirmed_at),
+                peak_counter_score=peak,
             )
             logger.info(
                 f"声音闪避结果: {self.DODGE_RESULT_AUTO_PERFECT}; "
@@ -523,6 +527,7 @@ class SoundContextExtMixin:
             perfect_dodge=False,
             result=self.DODGE_RESULT_ORDINARY,
             anchor_monotonic=self._lw_monotonic_from_perf_counter(dodge_started_at),
+            peak_counter_score=peak,
         )
         logger.info(
             f"声音闪避结果: {self.DODGE_RESULT_ORDINARY}; "
