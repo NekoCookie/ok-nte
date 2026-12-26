@@ -98,6 +98,19 @@ class TestCheckFight(unittest.TestCase):
         faults = self.check(self.GOOD, lines).faults
         self.assertEqual([text for _, text, _ in faults], ["离场后 A4 没在场下打出, 没有合轴"])
 
+    def test_a_dodge_on_leaving_excuses_the_late_return(self):
+        # Live 2026-12-27 00:19:57: A4 did play off field; a later line names the switch again.
+        moves = self.GOOD[:2] + [(12.8, "A1"), (13.4, "A2"), (14.0, "A3"), (15.0, "Q2")]
+        lines = [
+            (10.4, "planner switch_next_char (field time) 黑羽 -> 残虹, has_intro False"),
+            (10.4, "DodgeCounterTrigger:Dodge sequence: Left Shift"),
+            (11.9, "long_press_diag: 上次切人 黑羽 -> 残虹"),
+            (12.6, "switch_next_char (A4 queued, back for A5) detected by char index"),
+        ]
+        checker = self.check(moves, lines)
+        self.assertEqual(checker.faults, [])
+        self.assertEqual(len(checker.excused), 1)
+
     def test_zankou_without_his_tail(self):
         done = [(11.0, "zankou coordinated axis complete; handing off to planner")]
         heavy = [(10.0, "Melee1"), (10.5, "Branch1"), (10.6, "Branch2"), (11.3, "Branch3")]

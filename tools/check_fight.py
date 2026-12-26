@@ -36,6 +36,7 @@ NEXT = {
 TAIL = ("Melee5", "Melee5_1", "Melee5_2", "Melee6")
 SLOW_SWITCH = 0.8  # 平时 0.5-0.6 秒
 A4_HEARD_AFTER = 0.15  # 打中后这么久才听到
+A4_AFTER_LEAVING = 1.3
 LATE_RETURN = 0.8  # A4 打中到黑羽上场, 平时 0.7 秒左右
 LATE_HEAVY = 0.36  # 残虹重击第一下平时在收工前约 0.5 秒打中
 STALL = 2.0  # 这么久谁都没打出伤害 (大招演出除外)
@@ -196,7 +197,9 @@ class Checker:
                 if a4_at is not None:
                     move, expected = "A4 (没打中 boss)", "A5"
             cause = self.late_return(a4_at, end) if a4_at is not None else ""
-            self.add(end, at, end, f"{move} 之后该接 {expected}, 实际是 {actual}", cause)
+            # 离场那一下的闪避也会拖慢残虹上场, 她就回来晚了
+            since = at - A4_AFTER_LEAVING if move == "A4" else at
+            self.add(end, since, end, f"{move} 之后该接 {expected}, 实际是 {actual}", cause)
 
     def late_return(self, a4_at: float, end: float) -> str:
         """A4 打中以后隔多久她才上场, 太久 A5 就接不上。"""
@@ -213,14 +216,14 @@ class Checker:
 
         for back, _ in self.logged(r"back for A5\) detected", 0, 9e12):
             # 离场的写法有好几种 (大招起手, A1 起手, 接着上次), 从回场往前找
-            leaves = self.logged("黑羽 -> ", back - 8, back)
+            leaves = self.logged(r"switch_next_char.* 黑羽 -> ", back - 8, back)
             left = max((at for at, _ in leaves), default=back - 1.5)
             if self.hit("Evolve_Melee4", left - 0.3, back):
                 continue
             if self.happened("sound cue heard: blackbird_a4", left, back + 0.2):
                 self.notes.append((left, "A4 场下打出但没打中"))
                 continue
-            self.add(left, left - 0.5, back, "离场后 A4 没在场下打出, 没有合轴")
+            self.add(left, left - 0.5, min(back, left + A4_AFTER_LEAVING), "离场后 A4 没在场下打出, 没有合轴")
 
     def check_zankou(self) -> None:
         """残虹 aza: 普攻一下 -> 重击 -> 尾巴 6 下。"""
