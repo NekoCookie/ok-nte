@@ -181,6 +181,7 @@ SKILL_RECAST_LIMIT = 2.5  # from the first press; the counter hits about 1s afte
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
 SKILL_DODGED = "dodged"
+SKILL_STRING_RESTARTED = "restarted"  # A5 broke; A1-A3 were played again and A4 is queued
 
 # Witch-form stint stages. OPENED: the Q1 stint already sent its inputs during Q1's
 # unfreeze wait (see q1_inputs) and only hands off. FIRST: A1-A3 with A4 queued.
@@ -209,6 +210,14 @@ A3_HEARD_LATER = 0.7  # after it: missed, no endless wait
 A4_OFF_FIELD_WITHIN = 3.0  # a stand-in stays 1-2s
 A4_CUE_DELAY = 0.15  # heard this long after its first hit
 A3_HEARD_POLL = 0.025  # the listener's own step
+# Back for A5 the enhanced E lights within 1.2s in 493 of 593 returns; in the others the string
+# had broken and went A1 -> A5 on field, lit after 3.2-3.5s (logs 2026-12-26/27). The A3 of such
+# a string was heard 1.3-1.8s after her entry in all five with sound: she leaves on it as after
+# any A1 start, and A4 plays off field. Without the sound she goes on until the E lights.
+RESTARTED_A3_AFTER = 1.1
+# Q2 comes due during that detour (live 2026-12-27 01:21:14 it cut A5 -> E -> heavy off): she
+# still plays them first, about 1.9s, while the 15s Witch form lasts.
+RESTARTED_FINISH_UNTIL = 13.1  # s of the form used on her return
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
 # logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
 A3_RETURN_ALLOWANCE = 0.35
@@ -545,6 +554,9 @@ def _run_inputs(
                     # No E, so no heavy and no A3 normal: the string starts over at A1 (live
                     # 04:16: a missed E left A3_QUEUED and the next return waited 2s again).
                     return True, STAGE_FIRST
+                if result == SKILL_STRING_RESTARTED:
+                    char.a5_owed_before_q2 = True
+                    return True, STAGE_SECOND
             elif kind == "heavy":
                 result = _recast_skill_lost_to_parry(char, skill_at, dodge_at, icon)
                 if result == SKILL_DODGED:
@@ -683,6 +695,9 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     0.21-0.54s (mean 0.35s) on top of the E -> heavy gap.
 
     The skill test mode keeps the normals for the same time without the E.
+
+    An A3 heard while the icon stays dark: the string broke and started over, so she leaves
+    with A4 queued instead of playing it to the end on field.
     """
 
     def outcome(result):
@@ -701,6 +716,13 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
                 "skipping it and the heavy"
             )
             return SKILL_MISSED
+        a3_heard_at = cue_heard_at(getattr(char, "task", None), BLACKBIRD_A3)
+        if not skills_disabled and a3_heard_at >= start + RESTARTED_A3_AFTER:
+            char.logger.info(
+                f"blackbird string had broken: A3 heard {a3_heard_at - start:.2f}s in with the "
+                "enhanced skill dark; leaving with A4 queued"
+            )
+            return outcome(SKILL_STRING_RESTARTED)
         if char.now() >= attack_after - BEAT_TOLERANCE:
             attack_after = char.now() + COAXIS_NORMAL_ATTACK_INTERVAL  # from this one's start
             normals.hit()
@@ -795,6 +817,7 @@ def perform_blackbird_axis(char, context):
             return True
         finish_axis_turn(char, reason="blackbird overlap waits for the witch form")
         return True
+    char.a5_owed_before_q2 = False
     inputs, next_stage = stage_inputs(char, stage)
     label = f"witch stage {stage}"
     if inputs:

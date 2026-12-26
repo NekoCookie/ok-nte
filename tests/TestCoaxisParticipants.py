@@ -782,6 +782,37 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertAlmostEqual(taps[1] - taps[0], 0.1, delta=0.011)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
+    def test_a_broken_string_leaves_on_its_new_a3(self):
+        # Battle report 2026-12-27 01:13:24: back too late for A5 she went A1 -> A5 on field,
+        # 3.4s until the enhanced E; the A3 on the way was heard 1.59s in.
+        for heard_after, unlock_taps, leaves_at in (
+            (1.6, 35, 1.6),
+            (0.4, 35, None),  # the A3 before her return, heard late
+            (9.0, 35, None),  # the sound is off: on until the enhanced E lights
+            (1.6, 5, None),  # A5 went on, lit before
+        ):
+            with self.subTest(heard_after=heard_after, unlock_taps=unlock_taps):
+                char = self.attack_char(blackbird_coaxis.STAGE_SECOND, unlock_taps=unlock_taps)
+                char.clock = 100.0
+
+                def heard(name, char=char, after=heard_after):
+                    if name != blackbird_coaxis.BLACKBIRD_A3 or char.clock < 100.0 + after:
+                        return 0.0
+                    return 100.0 + after
+
+                char.task.lw_sound_cue_heard_at = heard
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertTrue(coaxis_handoff_pending(char))
+                cast = "gold_skill" in self.inputs(char)
+                self.assertEqual(cast, leaves_at is None)
+                if leaves_at is None:
+                    self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
+                else:
+                    self.assertAlmostEqual(char.clock - 100.0, leaves_at, delta=0.11)
+                    self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+                    self.assertEqual(getattr(char, "witch_heavy_rounds", 0), 0)
+                self.assertEqual(char.a5_owed_before_q2, leaves_at is not None)
+
     def test_the_string_from_a1_leaves_once_a3_is_heard(self):
         # User 2026-12-26: her clear sounds are the anchors, not the seconds. A3 landed 1.5-2.3s
         # after her entry; leaving before it lost the queued A4.
@@ -1477,6 +1508,21 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertIs(planner.decide_switch(blackbird).target, sakiri)
         self.assertTrue(blackbird.witch_q2_wanted())
         self.assertEqual(casts, [])
+
+    def test_a_due_q2_waits_for_the_a5_of_a_restarted_string(self):
+        # Live 2026-12-27 01:21:14: back 12.9s into the form, Q2 cut A5 -> E -> heavy off.
+        for used, owed, stage, wanted in (
+            (12.9, True, blackbird_coaxis.STAGE_SECOND, False),
+            (12.9, False, blackbird_coaxis.STAGE_SECOND, True),
+            (12.9, True, blackbird_coaxis.STAGE_FIRST, True),  # a dodge broke it again
+            (13.5, True, blackbird_coaxis.STAGE_SECOND, True),  # the form would run out
+        ):
+            with self.subTest(used=used, owed=owed, stage=stage):
+                team, _casts = self.witch_team(stage=stage)
+                blackbird = team.blackbird
+                blackbird.witch_field_used, blackbird.witch_stint_start = used, -1.0
+                blackbird.a5_owed_before_q2 = owed
+                self.assertEqual(blackbird.witch_q2_wanted(), wanted)
 
     def test_a_queued_a4_is_not_dropped_for_sakiris_q(self):
         team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)

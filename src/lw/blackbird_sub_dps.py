@@ -1194,10 +1194,17 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         An ultimate setup waiting for her E does not cut the form short: the overlap goes
         first (user rule), and on 2026-10-18 that cut fired Q2 on the A5 return, wasting the
-        queued A4 and every enhanced E.
+        queued A4 and every enhanced E. Nor does it cut off the A5 of a string that broke and
+        was left on its new A3.
         """
 
-        return self.witch_axis_stage is not None and self.witch_q2_due()
+        if self.witch_axis_stage is None or not self.witch_q2_due():
+            return False
+        return not (
+            getattr(self, "a5_owed_before_q2", False)
+            and self.witch_axis_stage == blackbird_coaxis.STAGE_SECOND
+            and self.witch_field_time() <= blackbird_coaxis.RESTARTED_FINISH_UNTIL
+        )
 
     def prepare_for_sound_dodge(self):
         if getattr(self, "_coaxis_heavy_held", False):
