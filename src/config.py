@@ -7,6 +7,7 @@ from ok import Box, ConfigOption
 from src import GAME_EXE
 from src.audio.routing import create_background_audio_routing_config_option
 from src.interaction.NTEInteraction import NTEInteraction
+from src.lw.background_volume import create_background_volume_config_option  # [lw]
 from src.process_feature import process_feature
 from src.ui.icons import feature_icon
 
@@ -115,6 +116,7 @@ config = {
         sound_trigger_config_option,
         cursor_sync_config_option,
         background_audio_routing_config_option,
+        create_background_volume_config_option(),  # [lw] 后台压低音量
     ],
     # "screenshot_processor": make_bottom_left_black,  # 在截图的时候对frame进行修改, 可选
     "blur_area": blur_area,

@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 from ok import Logger, get_path_relative_to_exe
 
+from src.lw.background_volume import QUIET_VOLUME
 from src.lw.sound_cues import SoundCueMixin, cue_fit
 from src.sound_trigger.capture.base import CAPTURE_SAMPLE_RATE
 from src.utils import clock
@@ -185,7 +186,10 @@ class SoundListenerExtMixin(SoundCueMixin):
             try:
                 folder = Path(get_path_relative_to_exe("logs", "sound_dodge_samples"))
                 folder.mkdir(parents=True, exist_ok=True)
-                pcm = np.clip(audio, -1.0, 1.0)
+                peak = float(np.max(np.abs(audio), initial=0.0))
+                # Recorded while the game was turned down in the background.
+                gain = 1.0 / QUIET_VOLUME if 0.0 < peak <= QUIET_VOLUME else 1.0
+                pcm = np.clip(audio * gain, -1.0, 1.0)
                 pcm = np.asarray(pcm * 32767, dtype="<i2")
                 with wave.open(str(folder / sample_name), "wb") as output:
                     output.setnchannels(1)
