@@ -179,9 +179,9 @@ A3_TAP_INTERVAL = 0.1
 # logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
 A3_RETURN_ALLOWANCE = 0.35
 # User 2026-12-26: after a perfect dodge her second normal is A3 (counter -> A3), usually the
-# third (A1 -> A2 -> A3). Battle reports: A3 lands 0.88s into such a stint, 1.6s into one
-# from A1.
-EVADE_STRING_SKIPS = 0.7
+# third (A1 -> A2 -> A3). Battle reports 2026-12-26, 17 entries: A3 lands 1.47-1.73s after the
+# dodge key in 13 of them, whenever the switch showed; she leaves once it has landed.
+EVADE_A3_QUEUED = 1.9
 
 
 def renamed_values(saved) -> dict:
@@ -367,13 +367,14 @@ def entered_with_perfect_dodge(char) -> bool:
 
 def first_string_seconds(char) -> float:
     """Normals from A1 until A3 lands with A4 queued; shorter when a perfect dodge starts her
-    string at A3. Live 2026-12-26 07:57:43 the full time let A4 start on field and A5 was
-    lost."""
+    string at A3, timed from the dodge key. Live 2026-12-26 07:57:43 the full time let A4
+    start on field and A5 was lost; at 10:00:26 she left before A3 and A4 waited for her."""
 
     duration = seconds(char, A1_A4)
     if not entered_with_perfect_dodge(char):
         return duration
-    shortened = max(COAXIS_NORMAL_ATTACK_INTERVAL, duration - EVADE_STRING_SKIPS)
+    left = last_sound_dodge_time(char) + EVADE_A3_QUEUED - char.now()
+    shortened = min(duration, max(COAXIS_NORMAL_ATTACK_INTERVAL, left))
     char.logger.info(
         f"blackbird came in with a perfect dodge: counter -> A3, {shortened:.2f}s of normals "
         f"instead of {duration:.2f}s"
