@@ -331,7 +331,7 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
                     self._counter_sample_waveform,
                 )
 
-            self.lw_publish_scores(dodge_score, counter_score)  # [lw]
+            self.lw_publish_scores(dodge_score, counter_score, norm_window)  # [lw]
             self._check_triggers(dodge_score, counter_score)
 
             # self._draw_debug_visual(dodge_score, counter_score)

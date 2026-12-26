@@ -6,10 +6,12 @@ import time
 import wave
 from collections import deque
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 from ok import Logger, get_path_relative_to_exe
+from scipy.signal import correlate
 
 from src.sound_trigger.capture.base import CAPTURE_SAMPLE_RATE
 from src.utils import clock
@@ -28,6 +30,7 @@ class _DodgeConfirmation:
     confirmed: bool = False
     cancelled: bool = False
     peak_counter_score: float = 0.0
+    peak_cue_score: float = 0.0
     score_observations: list[tuple[float, float]] = field(default_factory=list)
     confirmation_candidates: list[float] = field(default_factory=list)
     audio_sample_name: str = ""
@@ -45,7 +48,6 @@ class SoundDodgeOutcome:
     perfect_dodge: bool
     result: str
     anchor_monotonic: float
-    peak_counter_score: float = 0.0
 
 
 class SoundListenerExtMixin:
@@ -55,6 +57,7 @@ class SoundListenerExtMixin:
     AUDIO_DIAGNOSTIC_SECONDS = 1.0
     AUDIO_HISTORY_SECONDS = 1.5
     AUDIO_SAMPLE_LIMIT = 40
+    CUE_MIN_LOUDNESS = 0.02  # quieter pieces fit anything
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -66,10 +69,37 @@ class SoundListenerExtMixin:
         self._lw_audio_captures = []
         self._lw_audio_sequence = 0
 
-    def lw_publish_scores(self, dodge_score: float, counter_score: float) -> None:
+    def lw_publish_scores(
+        self, dodge_score: float, counter_score: float, stream: np.ndarray | None = None
+    ) -> None:
         callback = self.on_scores_updated
         if callback is not None:
-            callback(dodge_score, counter_score)
+            callback(dodge_score, counter_score, partial(self.lw_counter_cue_score, stream))
+
+    def lw_counter_cue_score(self, stream: np.ndarray | None) -> float:
+        """How well the perfect dodge cue fits its best 25ms of ``stream``, 0-1.
+
+        RU's score divides by the loudness of the whole 0.2s window, so any other sound in it
+        (switches, skills) hides the cue. This one only divides by the loudness of the piece
+        the cue is compared with."""
+
+        sample = getattr(self, "_counter_sample_waveform", None)
+        if stream is None or sample is None or not 0 < len(sample) <= len(stream):
+            return 0.0
+        size = len(sample)
+        cue = sample - np.mean(sample)
+        norm = np.linalg.norm(cue)
+        if norm == 0:
+            return 0.0
+        fit = correlate(stream, cue / norm, mode="valid", method="fft")
+        total = np.concatenate(([0.0], np.cumsum(stream)))
+        power = np.concatenate(([0.0], np.cumsum(np.square(stream))))
+        mean_part = np.square(total[size:] - total[:-size]) / size
+        loudness = np.sqrt(np.maximum(power[size:] - power[:-size] - mean_part, 0.0))
+        audible = loudness > loudness.max() * self.CUE_MIN_LOUDNESS
+        if not audible.any():
+            return 0.0
+        return float(np.max(fit[audible] / loudness[audible]))
 
     def lw_publish_audio_chunk(self, chunk: np.ndarray, ended_at: float | None = None) -> None:
         """Keep a short rolling buffer and finish requested post-dodge WAV samples."""
@@ -206,6 +236,11 @@ class SoundContextExtMixin:
     DODGE_RESULT_MANUAL_PERFECT = "手动完美"
     DODGE_RESULT_ORDINARY = "普通闪避"
     DODGE_RESULT_AUTO_PERFECT = "自动完美"
+    # 90 recorded dodges 2026-12-26: without the cue up to 0.28, with it from 0.41 on, one
+    # perfect dodge at 0.31. RU's score at 0.12 missed 7 of 16 perfect ones.
+    CUE_THRESHOLD = 0.35
+    CUE_AFTER_SHIFT = 0.2  # the 0.2s window holds only sound after the dodge input from here
+    CUE_CONSUMED_SECONDS = 0.3  # the confirmed cue must not count as a manual dodge again
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -218,6 +253,7 @@ class SoundContextExtMixin:
         self._lw_pending_manual_perfect_wall = 0.0
         self._lw_pending_manual_perfect_monotonic = 0.0
         self._lw_last_dodge_outcome = None
+        self._lw_cue_consumed_until = -1.0
 
     def lw_update_ordinary_dodge_wait(self, value) -> None:
         try:
@@ -261,7 +297,9 @@ class SoundContextExtMixin:
             self._lw_dodge_confirmation = attempt
             return attempt
 
-    def lw_observe_sound_scores(self, _dodge_score: float, counter_score: float) -> None:
+    def lw_observe_sound_scores(
+        self, _dodge_score: float, counter_score: float, cue_score=None
+    ) -> None:
         """Confirm automatic dodges or queue one follow-up for a manual perfect dodge."""
 
         try:
@@ -269,6 +307,8 @@ class SoundContextExtMixin:
         except (TypeError, ValueError):
             return
         observed_at = time.perf_counter()
+        confirming = self._lw_dodge_confirmation is not None
+        cue = cue_score() if confirming and cue_score is not None else 0.0
         queue_manual_perfect = False
         with self._context_lock:
             listener = self._listener
@@ -281,11 +321,21 @@ class SoundContextExtMixin:
                 attempt.score_observations.append((observed_at, counter_score))
                 if attempt.dodge_started_at is None or observed_at >= attempt.dodge_started_at:
                     attempt.peak_counter_score = max(attempt.peak_counter_score, counter_score)
-                if matched and not attempt.confirmed:
+                cue_heard = False
+                if (
+                    attempt.dodge_started_at is not None
+                    and observed_at >= attempt.dodge_started_at + self.CUE_AFTER_SHIFT
+                ):
+                    attempt.peak_cue_score = max(attempt.peak_cue_score, cue)
+                    cue_heard = cue >= self.CUE_THRESHOLD
+                if (matched or cue_heard) and not attempt.confirmed:
+                    self._lw_cue_consumed_until = observed_at + self.CUE_CONSUMED_SECONDS
                     attempt.confirmation_candidates.append(observed_at)
                     attempt.confirmed_at = min(attempt.confirmation_candidates)
                     attempt.event.set()
                     self._lw_counter_sound_consumed = True
+            elif matched and observed_at < self._lw_cue_consumed_until:
+                self._lw_counter_sound_consumed = True  # still the cue of that dodge
             elif matched and not self._lw_counter_sound_consumed:
                 self._lw_counter_sound_consumed = True
                 self._lw_pending_manual_perfect_wall = clock.now()
@@ -355,14 +405,12 @@ class SoundContextExtMixin:
         perfect_dodge: bool,
         result: str,
         anchor_monotonic: float,
-        peak_counter_score: float = 0.0,
     ) -> None:
         with self._context_lock:
             self._lw_last_dodge_outcome = SoundDodgeOutcome(
                 perfect_dodge=perfect_dodge,
                 result=result,
                 anchor_monotonic=anchor_monotonic,
-                peak_counter_score=peak_counter_score,
             )
 
     @staticmethod
@@ -514,11 +562,10 @@ class SoundContextExtMixin:
                 perfect_dodge=True,
                 result=self.DODGE_RESULT_AUTO_PERFECT,
                 anchor_monotonic=self._lw_monotonic_from_perf_counter(confirmed_at),
-                peak_counter_score=peak,
             )
             logger.info(
                 f"声音闪避结果: {self.DODGE_RESULT_AUTO_PERFECT}; "
-                f"peak counter_score={peak:.4f}; "
+                f"peak counter_score={peak:.4f}; cue={attempt.peak_cue_score:.3f}; "
                 f"after_shift={after_shift:.3f}s; "
                 f"sample={attempt.audio_sample_name or 'none'}"
             )
@@ -527,12 +574,11 @@ class SoundContextExtMixin:
             perfect_dodge=False,
             result=self.DODGE_RESULT_ORDINARY,
             anchor_monotonic=self._lw_monotonic_from_perf_counter(dodge_started_at),
-            peak_counter_score=peak,
         )
         logger.info(
             f"声音闪避结果: {self.DODGE_RESULT_ORDINARY}; "
             f"waited={ordinary_dodge_wait:.2f}s after Shift; "
-            f"peak counter_score={peak:.4f}; "
+            f"peak counter_score={peak:.4f}; cue={attempt.peak_cue_score:.3f}; "
             f"sample={attempt.audio_sample_name or 'none'}; resuming normal combat"
         )
         return False

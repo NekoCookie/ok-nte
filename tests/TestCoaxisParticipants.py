@@ -897,16 +897,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
 
     def test_a_perfect_dodge_on_the_way_in_shortens_the_string_to_a3(self):
         # User 2026-12-26: after a perfect dodge the second normal is A3, usually the third.
-        # Live 07:57:40: dodge 0.12s after the switch key, read as ordinary with score 0.0888.
-        def outcome(perfect, score):
-            return SoundDodgeOutcome(perfect, "", 0.0, peak_counter_score=score)
-
+        # Live 07:57:40: dodge 0.12s after the switch key.
+        perfect, ordinary = (SoundDodgeOutcome(value, "", 0.0) for value in (True, False))
         full, short = 1.7, 1.7 - blackbird_coaxis.EVADE_STRING_SKIPS
         for dodge_at, result, expected in (
-            (100.12, outcome(False, 0.0888), short),
-            (100.12, outcome(True, 0.2), short),
-            (100.12, outcome(False, 0.0381), full),  # an ordinary dodge: A1 or A2 follows
-            (99.0, outcome(True, 0.2), full),  # a dodge before the switch was not hers
+            (100.12, perfect, short),
+            (100.12, ordinary, full),  # A1 or A2 follows an ordinary dodge
+            (99.0, perfect, full),  # a dodge before the switch was not hers
             (0.0, None, full),
         ):
             with self.subTest(dodge_at=dodge_at, result=result):

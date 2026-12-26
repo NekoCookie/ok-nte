@@ -182,10 +182,6 @@ A3_RETURN_ALLOWANCE = 0.35
 # third (A1 -> A2 -> A3). Battle reports: A3 lands 0.88s into such a stint, 1.6s into one
 # from A1.
 EVADE_STRING_SKIPS = 0.7
-# The switch drowns the perfect dodge sound: all 12 perfect dodges made while switching her in
-# (counter hit in the battle report) were read as ordinary. Peak sound score of those dodges:
-# 0.05 and up 11 of 11 perfect, below 1 of 5.
-ENTRY_EVADE_SCORE = 0.05
 
 
 def renamed_values(saved) -> dict:
@@ -366,9 +362,7 @@ def entered_with_perfect_dodge(char) -> bool:
     if requested_at < 0 or last_sound_dodge_time(char) <= requested_at:
         return False
     outcome = last_sound_dodge_outcome(char)
-    return outcome is not None and (
-        outcome.perfect_dodge or outcome.peak_counter_score >= ENTRY_EVADE_SCORE
-    )
+    return outcome is not None and outcome.perfect_dodge
 
 
 def first_string_seconds(char) -> float:

@@ -56,11 +56,51 @@ class SoundDodgeConfirmationTests(unittest.TestCase):
     def test_listener_publishes_scores_without_trigger_arbitration(self):
         listener = _ListenerHarness()
         observed = []
-        listener.on_scores_updated = lambda dodge, counter: observed.append((dodge, counter))
+        listener.on_scores_updated = lambda *scores: observed.append(scores[:2])
 
         listener.lw_publish_scores(0.2, 0.13)
 
         self.assertEqual(observed, [(0.2, 0.13)])
+
+    def test_a_loud_sound_elsewhere_does_not_hide_the_perfect_dodge_cue(self):
+        rng = np.random.default_rng(1)
+        listener = _ListenerHarness()
+        listener._counter_sample_waveform = rng.normal(0, 1, 1200)
+        for burst in (0, 10):
+            with self.subTest(burst=burst):
+                stream = rng.normal(0, 0.2, 9600)
+                stream[7000:9400] += rng.normal(0, burst, 2400)
+                self.assertLess(listener.lw_counter_cue_score(stream), 0.25)
+                stream[3000:4200] += listener._counter_sample_waveform
+                self.assertGreater(listener.lw_counter_cue_score(stream), 0.9)
+        self.assertEqual(listener.lw_counter_cue_score(np.zeros(9600)), 0.0)
+        self.assertEqual(listener.lw_counter_cue_score(None), 0.0)
+
+    def test_the_cue_score_confirms_only_after_the_window_left_the_shift(self):
+        # RU's score stays below its threshold: the switch drowned the cue.
+        for heard_at, cue, expected in ((0.25, 0.5, True), (0.1, 0.5, False), (0.25, 0.28, False)):
+            with self.subTest(heard_at=heard_at, cue=cue):
+                task = _FakeTask()
+                context = _SoundContextHarness(task)
+                context._queue_action = mock.Mock()
+                context.lw_update_ordinary_dodge_wait(0.4)
+
+                class Trigger:
+                    last_dodge_time = 0.0
+                    last_dodge_monotonic = 0.0
+
+                    def execute_dodge(inner_self):
+                        inner_self.last_dodge_monotonic = time.perf_counter()
+                        inner_self.last_dodge_time = time.time()
+                        threading.Timer(
+                            heard_at, context.lw_observe_sound_scores, (0.0, 0.08, lambda: cue)
+                        ).start()
+
+                outcome = context.lw_execute_dodge_with_confirmation(Trigger(), task)
+                self.assertIs(outcome, expected)
+                if expected:  # the end of the same cue is no manual dodge
+                    context.lw_observe_sound_scores(0.0, 0.13)
+                    context._queue_action.assert_not_called()
 
     def test_listener_records_one_second_from_dodge_timestamp(self):
         listener = _ListenerHarness()
