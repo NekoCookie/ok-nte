@@ -26,7 +26,7 @@ class TestSoundCues(unittest.TestCase):
     def window(self, name=None, volume=1.0, noise=0.1):
         stream = np.random.default_rng(1).normal(0, noise, int(SR * 0.2)).astype(np.float32)
         if name is not None:
-            clip = self.listener._load_and_cache(f"assets/sounds/{CUES[name].clips[0][0]}")
+            clip = self.listener._load_and_cache(f"assets/sounds/{CUES[name].clips[0].file}")
             stream[2400 : 2400 + len(clip)] += volume * clip / np.std(clip) * 0.1
         return self.listener._prepare_stream_waveform(stream)
 
@@ -53,7 +53,7 @@ class TestSoundCues(unittest.TestCase):
     def test_cues_are_heard_in_a_cutscene_only_while_a_fight_goes_on(self):
         # Live 2026-12-26 12:51:26: the listener stood still in Zankou's ultimate.
         stream = np.random.default_rng(1).normal(0, 0.01, int(SR * 0.2)).astype(np.float32)
-        clip = self.listener._load_and_cache(f"assets/sounds/{CUES[BOSS_BREAK].clips[0][0]}")
+        clip = self.listener._load_and_cache(f"assets/sounds/{CUES[BOSS_BREAK].clips[0].file}")
         stream[2400 : 2400 + len(clip)] += clip
         for wanted, heard in ((None, False), (lambda: False, False), (lambda: True, True)):
             self.listener._lw_cue_samples = None

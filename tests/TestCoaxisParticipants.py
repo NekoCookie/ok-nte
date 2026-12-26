@@ -778,7 +778,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         # User 2026-12-26: her clear sounds are the anchors, not the seconds. A3 landed 1.5-2.3s
         # after her entry; leaving before it lost the queued A4.
         for heard_after, was_heard_at, seconds in (
-            (1.4, 90.0, 1.7),  # heard already: out at the set time
+            (1.5, 90.0, 1.5),  # out as soon as it is heard, also before the set time
             (2.0, 90.0, 2.0),
             (0.5, 90.0, 2.4),  # an earlier string's A3 does not count
             (9.0, 90.0, 2.4),  # missed: no endless wait

@@ -181,11 +181,12 @@ A3_TAP_INTERVAL = 0.1
 # The hit is heard 0.3s after it, so the normals go on until then. The latest heavy hit 0.41s
 # after the release: a normal at the limit still queues A3 when the sound was missed.
 A3_HEAVY_HEARD_LIMIT = 0.62
-# Battle reports 2026-12-26, 141 strings from A1: A4 played off field in 93 of 98 that left
-# 0.1s or more after A3's first hit and in 20 of 43 that left sooner. Not heard at A1_A4, the
-# normals go on until it is; the latest A3 landed 2.33s after her entry.
-A3_STRING_LIMIT = 2.4
-A3_STRING_EARLIEST = 0.9  # an A3 heard before belongs to an earlier string
+# Battle reports 2026-12-26: she has to leave between about 0.1s and 0.25s after A3's first hit.
+# Sooner, A4 is not queued (20 of 43 strings played it off field, 93 of 98 later ones did); later,
+# Zankou's stint ends more than 0.3s after A4's hit and A5 breaks (83 of 116 went on, 128 of 132
+# sooner ones). A3 lands 1.5-2.3s after her entry, so its sound tells when, not the set time.
+A3_HEARD_EARLIER = 0.4  # before the set time: from here on an A3 heard is this string's
+A3_HEARD_LATER = 0.7  # after it: missed, no endless wait
 A4_OFF_FIELD_WITHIN = 3.0  # a stand-in stays 1-2s
 A4_CUE_DELAY = 0.25  # heard this long after its first hit
 A3_HEARD_POLL = 0.025  # the listener's own step
@@ -367,10 +368,8 @@ def stage_inputs(char, stage: int) -> tuple[list[tuple[str, float]], int]:
         stage = resolve_a3_queued(char)
     if stage == STAGE_FIRST:
         duration = first_string_seconds(char)
-        inputs = [("attack", duration)]
-        if duration >= A3_STRING_EARLIEST:
-            inputs.append(("a3_heard", duration))
-        return inputs, STAGE_SECOND
+        earliest = max(0.0, duration - A3_HEARD_EARLIER)
+        return [("attack", earliest), ("a3_heard", duration)], STAGE_SECOND
     return heavy_tail(char)
 
 
@@ -502,8 +501,12 @@ def _run_inputs(
             elif kind == "tap":
                 normals.hit()
             elif kind == "a3_heard":
-                if not _normals_until_a3_heard(char, normals, value, dodge_at):
-                    return False, tail_stage
+                if tail_stage is None and not _normals_until_a3_heard(
+                    char, normals, value, dodge_at, icon if cast_when_lit else None
+                ):
+                    if last_sound_dodge_time(char) != dodge_at:
+                        return False, tail_stage
+                    pending, tail_stage = heavy_tail(char)
             elif kind == "a3_tap":
                 # Also before a due Q2 (user: 0.1s more for the A3 damage).
                 tick = char.now()
@@ -543,30 +546,32 @@ def _run_inputs(
         normals.report(label)
 
 
-def _normals_until_a3_heard(char, normals, duration, dodge_at) -> bool:
-    """Normals from A1 go on until A3 is heard; False when a sound dodge came.
+def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
+    """Normals from A1 go on until A3 is heard; for ``duration`` when the sound is off.
 
-    The enhanced E does not light here: that needs A5."""
+    False when a sound dodge came or the enhanced E lit (a string that had gone on)."""
 
     task = getattr(char, "task", None)
-    since = normals.start + min(A3_STRING_EARLIEST, duration)
-    limit = normals.start + A3_STRING_LIMIT
+    since = normals.start + duration - A3_HEARD_EARLIER
     heard_at = cue_heard_at(task, BLACKBIRD_A3)
-    if heard_at <= 0 or char.now() - heard_at > CUE_FRESH:
-        return True
-    waited_from = char.now()
-    while heard_at < since and char.now() < limit - BEAT_TOLERANCE:
+    sound_on = heard_at > 0 and char.now() - heard_at <= CUE_FRESH
+    limit = normals.start + duration + (A3_HEARD_LATER if sound_on else 0.0)
+    while (not sound_on or heard_at < since) and char.now() < limit - BEAT_TOLERANCE:
+        beat = min(limit, char.now() + COAXIS_NORMAL_ATTACK_INTERVAL)
+        if icon is not None and _lit_during_normals(char, icon):
+            char.logger.info(
+                f"blackbird enhanced skill lit after {normals.count} normals; casting it here"
+            )
+            return False
         normals.hit()
-        beat = min(limit, normals.last + COAXIS_NORMAL_ATTACK_INTERVAL)
-        while heard_at < since and char.now() < beat - BEAT_TOLERANCE:
+        while (not sound_on or heard_at < since) and char.now() < beat - BEAT_TOLERANCE:
             char.sleep(min(A3_HEARD_POLL, beat - char.now()))
             heard_at = cue_heard_at(task, BLACKBIRD_A3)
         if last_sound_dodge_time(char) != dodge_at:
             return False
-    heard = f"heard {heard_at - normals.start:.2f}s in" if heard_at >= since else "not heard"
-    char.logger.info(
-        f"blackbird A3 {heard}; {char.now() - waited_from:.2f}s more normals for it"
-    )
+    if sound_on:
+        heard = f"heard {heard_at - normals.start:.2f}s in" if heard_at >= since else "not heard"
+        char.logger.info(f"blackbird A3 {heard}; out at {char.now() - normals.start:.2f}s")
     return True
 
 

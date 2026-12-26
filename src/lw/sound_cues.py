@@ -19,7 +19,6 @@ from src.utils import clock
 logger = Logger.get_logger(__name__)
 
 MIN_LOUDNESS = 0.02  # quieter pieces fit anything
-HIGH_BAND = 4000
 SAME_SOUND = 0.6  # one sound stays in the 0.2s windows of several checks
 
 BOSS_BREAK = "boss_break"
@@ -30,31 +29,39 @@ PARRY = "parry"
 
 
 @dataclass(frozen=True, slots=True)
+class CueClip:
+    file: str
+    threshold: float
+    above: int = 0  # Hz; only this band is compared
+
+
+@dataclass(frozen=True, slots=True)
 class SoundCue:
-    clips: tuple[tuple[str, float], ...]  # file and threshold; any of them tells it
-    high_band: bool = False  # only above HIGH_BAND
+    clips: tuple[CueClip, ...]  # any of them tells it
 
 
 CUES = {
     # 10 of 10 breaks at 0.41 or more, anything else 0.12 at most; heard 0.41s after the break.
-    BOSS_BREAK: SoundCue((("boss_break.wav", 0.25),)),
+    BOSS_BREAK: SoundCue((CueClip("boss_break.wav", 0.25),)),
     # The Witch form's heavy: 28 of 29, 2 false in 15 minutes; heard 0.30s after its first hit.
-    BLACKBIRD_HEAVY: SoundCue((("blackbird_heavy.wav", 0.45),)),
+    BLACKBIRD_HEAVY: SoundCue((CueClip("blackbird_heavy.wav", 0.45),)),
     # The rustle under A3's six hits (user 2026-12-26), a sound of its own next to A4's and the
-    # heavy's. Swings and Zankou's hits cover it below 4kHz. 38 of 39 strings from A1, heard
-    # 0.25s after A3's first hit; A1 and A2 before it reach 0.14, 0.38 and 0.47 on the clips.
+    # heavy's. Swings and Zankou's hits cover it below 4kHz.
     BLACKBIRD_A3: SoundCue(
         (
-            ("blackbird_a3_1.wav", 0.34),
-            ("blackbird_a3_2.wav", 0.42),
-            ("blackbird_a3_3.wav", 0.50),
-        ),
-        high_band=True,
+            CueClip("blackbird_a3_1.wav", 0.34, 4000),
+            CueClip("blackbird_a3_2.wav", 0.42, 4000),
+            CueClip("blackbird_a3_3.wav", 0.55, 4000),
+            # Its first 0.05s, heard about 0.2s after the hit. With all five 61 of 63 strings, none too
+            # early; A1 and A2 before it reach 0.52 on the third, 0.59 and 0.39 on these.
+            CueClip("blackbird_a3_4.wav", 0.60, 7000),
+            CueClip("blackbird_a3_5.wav", 0.40, 7000),
+        )
     ),
     # Only for the log so far. A4: 25 of 28 in fights the clip is not from, others 0.13 at most.
-    BLACKBIRD_A4: SoundCue((("blackbird_a4.wav", 0.25),), high_band=True),
+    BLACKBIRD_A4: SoundCue((CueClip("blackbird_a4.wav", 0.25, 4000),)),
     # 21 of 21 at 0.35 or more, anything else 0.14 at most.
-    PARRY: SoundCue((("parry.wav", 0.25),)),
+    PARRY: SoundCue((CueClip("parry.wav", 0.25),)),
 }
 
 
@@ -120,12 +127,12 @@ def cue_fit(stream: np.ndarray | None, sample: np.ndarray | None) -> float:
 
 
 @lru_cache(maxsize=4)
-def _high_band_filter(rate: int) -> np.ndarray:
-    return butter(4, HIGH_BAND, "highpass", fs=rate, output="sos")
+def _band_filter(above: int, rate: int) -> np.ndarray:
+    return butter(4, above, "highpass", fs=rate, output="sos")
 
 
-def _high_band(stream: np.ndarray, rate: int) -> np.ndarray:
-    return sosfiltfilt(_high_band_filter(rate), stream)
+def _band(stream: np.ndarray, above: int, rate: int) -> np.ndarray:
+    return sosfiltfilt(_band_filter(above, rate), stream) if above else stream
 
 
 class SoundCueMixin:
@@ -147,11 +154,10 @@ class SoundCueMixin:
         for name, cue in CUES.items():
             try:
                 clips = []
-                for file, threshold in cue.clips:
-                    clip = self._load_and_cache(os.path.join(folder, file))
-                    if cue.high_band:
-                        clip = _high_band(clip, self.used_sr)
-                    clips.append(_Clip(clip, threshold))
+                for clip in cue.clips:
+                    sample = self._load_and_cache(os.path.join(folder, clip.file))
+                    sample = _band(sample, clip.above, self.used_sr)
+                    clips.append((clip.above, _Clip(sample, clip.threshold)))
                 samples[name] = clips
             except Exception as error:  # the dodge listener goes on without it
                 logger.warning(f"sound cue {name} not loaded: {error}")
@@ -163,15 +169,12 @@ class SoundCueMixin:
         if self._lw_cue_samples is None:
             self._lw_cue_heard_at = {}
             self._lw_cue_samples = self._lw_load_cue_samples()
-        window, high = _Window(stream), None
+        windows = {}
         for name, clips in self._lw_cue_samples.items():
-            heard_in = window
-            if CUES[name].high_band:
-                if high is None:
-                    high = _Window(_high_band(stream, self.used_sr))
-                heard_in = high
-            for clip in clips:
-                score = heard_in.fit(clip)
+            for above, clip in clips:
+                if above not in windows:
+                    windows[above] = _Window(_band(stream, above, self.used_sr))
+                score = windows[above].fit(clip)
                 if score >= clip.threshold:
                     break
             else:
