@@ -50,7 +50,7 @@ from src.lw.requiem_zankou_axis import (
     last_sound_dodge_time,
     run_coaxis_heavy_until_sound_dodge,
 )
-from src.lw.sound_cues import BLACKBIRD_A3, BLACKBIRD_HEAVY, cue_heard_at
+from src.lw.sound_cues import BLACKBIRD_A3, BLACKBIRD_A4, BLACKBIRD_HEAVY, cue_heard_at
 from src.utils import clock
 
 ENABLE = "黑羽参与合轴"
@@ -186,6 +186,8 @@ A3_HEAVY_HEARD_LIMIT = 0.62
 # normals go on until it is; the latest A3 landed 2.33s after her entry.
 A3_STRING_LIMIT = 2.4
 A3_STRING_EARLIEST = 0.9  # an A3 heard before belongs to an earlier string
+A4_OFF_FIELD_WITHIN = 3.0  # a stand-in stays 1-2s
+A4_CUE_DELAY = 0.25  # heard this long after its first hit
 A3_HEARD_POLL = 0.025  # the listener's own step
 CUE_FRESH = 120.0  # not heard for so long: the sound is off, two normals as before
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
@@ -695,6 +697,20 @@ def plain_overlap_stint(char) -> None:
     finish_axis_turn(char, reason="blackbird plain overlap while Requiem is refused")
 
 
+def _log_queued_a4(char, entered_at: float) -> None:
+    """Whether the queued A4 played out off field (the overlap) or waited for her return."""
+
+    heard_at = cue_heard_at(getattr(char, "task", None), BLACKBIRD_A4)
+    since_entry = heard_at - entered_at
+    if since_entry < -A4_OFF_FIELD_WITHIN:
+        text = "not heard"
+    elif since_entry <= A4_CUE_DELAY:
+        text = f"played off field ({since_entry:+.2f}s from her return)"
+    else:
+        text = f"only came on her return ({since_entry:+.2f}s)"
+    char.logger.info(f"blackbird queued A4 {text}")
+
+
 @overlap_stint_scope
 def perform_blackbird_axis(char, context):
     """Run the next Witch-form stint and yield; outside the Witch form just yield."""
@@ -713,8 +729,11 @@ def perform_blackbird_axis(char, context):
     label = f"witch stage {stage}"
     if inputs:
         label = f"{label}, enhanced skill icon {_skill_icon_ratio(char):.3f} at entry"
+    entered_at, a4_was_queued = clock.now(), stage == STAGE_SECOND
     intact, tail_stage = _run_inputs(char, inputs, last_sound_dodge_time(char), label=label)
     mark_stint_end(char)
+    if a4_was_queued:
+        _log_queued_a4(char, entered_at)
     if not intact:
         # The dodge broke the attack string; the next stint starts it over.
         char.witch_axis_stage = STAGE_FIRST

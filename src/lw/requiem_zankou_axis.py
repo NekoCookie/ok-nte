@@ -19,6 +19,7 @@ from src.lw.coaxis import (
     sleep_to_beat,
 )
 from src.lw.early_heavy import take_early_heavy
+from src.lw.sound_cues import PARRY, cue_heard_at
 from src.utils import clock
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from src.lw.sound_ext import SoundDodgeOutcome
 
 
+PARRY_IN_AXIS = 1.5  # from the switch to the end of his overlap stint
 GOLD_SKILL_CONFIRM_TIMEOUT = 0.35
 # After a dodge a waiting Blackbird's attack string runs out meanwhile. Logs 2026-12-25/26:
 # all 91 confirmed gold E took 0.18s at most, the failed ones after a dodge 0.41-0.43s.
@@ -1548,6 +1550,10 @@ def perform_zankou_combat_axis(
             if skill_interrupted:
                 return True
         if not dodged:
+            parried_ago = clock.now() - cue_heard_at(getattr(char, "task", None), PARRY)
+            if parried_ago <= PARRY_IN_AXIS:
+                # His heavy becomes the counter then (battle reports 2026-12-26, 6 rounds).
+                char.logger.info(f"zankou parried {parried_ago:.2f}s ago; the heavy may be lost")
             _finish_zankou_axis(char, partner, reason="zankou coordinated axis complete")
             return True
 

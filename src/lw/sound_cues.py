@@ -7,10 +7,12 @@ recorded fights through the listener's own windows against the battle report's h
 
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 from ok import Logger
-from scipy.signal import butter, correlate, sosfiltfilt
+from scipy.fft import irfft, next_fast_len, rfft
+from scipy.signal import butter, sosfiltfilt
 
 from src.utils import clock
 
@@ -23,6 +25,8 @@ SAME_SOUND = 0.6  # one sound stays in the 0.2s windows of several checks
 BOSS_BREAK = "boss_break"
 BLACKBIRD_HEAVY = "blackbird_heavy"
 BLACKBIRD_A3 = "blackbird_a3"
+BLACKBIRD_A4 = "blackbird_a4"
+PARRY = "parry"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,35 +51,81 @@ CUES = {
         ),
         high_band=True,
     ),
+    # Only for the log so far. A4: 25 of 28 in fights the clip is not from, others 0.13 at most.
+    BLACKBIRD_A4: SoundCue((("blackbird_a4.wav", 0.25),), high_band=True),
+    # 21 of 21 at 0.35 or more, anything else 0.14 at most.
+    PARRY: SoundCue((("parry.wav", 0.25),)),
 }
 
 
+class _Clip:
+    """A cue's piece of sound, ready to be compared."""
+
+    def __init__(self, sample: np.ndarray, threshold: float = 0.0):
+        cue = np.asarray(sample, dtype=np.float32)
+        cue = cue - np.mean(cue)
+        norm = np.linalg.norm(cue)
+        self.size = len(cue)
+        self.threshold = threshold
+        self.cue = cue[::-1] / norm if norm > 0 else None
+        self._spectra = {}
+
+    def spectrum(self, length: int) -> np.ndarray:
+        if length not in self._spectra:
+            self._spectra[length] = rfft(self.cue, length)
+        return self._spectra[length]
+
+
+class _Window:
+    """One listener window; its transform is shared by every clip compared with it."""
+
+    def __init__(self, stream: np.ndarray):
+        self.size = len(stream)
+        # As long as the window: only the wrapped start is wrong, and it is cut off below.
+        self.length = next_fast_len(self.size, real=True)
+        self.spectrum = rfft(np.asarray(stream, dtype=np.float32), self.length)
+        stream = np.asarray(stream, dtype=np.float64)
+        self.total = np.concatenate(([0.0], np.cumsum(stream)))
+        self.power = np.concatenate(([0.0], np.cumsum(np.square(stream))))
+        self._loudness = {}
+
+    def loudness(self, size: int) -> np.ndarray:
+        if size not in self._loudness:
+            mean_part = np.square(self.total[size:] - self.total[:-size]) / size
+            power = self.power[size:] - self.power[:-size]
+            self._loudness[size] = np.sqrt(np.maximum(power - mean_part, 0.0))
+        return self._loudness[size]
+
+    def fit(self, clip: _Clip) -> float:
+        """How well the clip fits its best piece of the window, 0-1.
+
+        Only divides by the loudness of the piece it is compared with, so other sounds in the
+        window (switches, skills) do not hide it."""
+
+        if clip.cue is None or not 0 < clip.size <= self.size:
+            return 0.0
+        fit = irfft(self.spectrum * clip.spectrum(self.length), self.length)
+        fit = fit[clip.size - 1 : self.size]
+        loudness = self.loudness(clip.size)
+        audible = loudness > loudness.max() * MIN_LOUDNESS
+        if not audible.any():
+            return 0.0
+        return float(np.max(fit[audible] / loudness[audible]))
+
+
 def cue_fit(stream: np.ndarray | None, sample: np.ndarray | None) -> float:
-    """How well ``sample`` fits its best piece of ``stream``, 0-1.
-
-    Only divides by the loudness of the piece it is compared with, so other sounds in the
-    window (switches, skills) do not hide it."""
-
     if stream is None or sample is None or not 0 < len(sample) <= len(stream):
         return 0.0
-    size = len(sample)
-    cue = sample - np.mean(sample)
-    norm = np.linalg.norm(cue)
-    if norm == 0:
-        return 0.0
-    fit = correlate(stream, cue / norm, mode="valid", method="fft")
-    total = np.concatenate(([0.0], np.cumsum(stream)))
-    power = np.concatenate(([0.0], np.cumsum(np.square(stream))))
-    mean_part = np.square(total[size:] - total[:-size]) / size
-    loudness = np.sqrt(np.maximum(power[size:] - power[:-size] - mean_part, 0.0))
-    audible = loudness > loudness.max() * MIN_LOUDNESS
-    if not audible.any():
-        return 0.0
-    return float(np.max(fit[audible] / loudness[audible]))
+    return _Window(stream).fit(_Clip(sample))
+
+
+@lru_cache(maxsize=4)
+def _high_band_filter(rate: int) -> np.ndarray:
+    return butter(4, HIGH_BAND, "highpass", fs=rate, output="sos")
 
 
 def _high_band(stream: np.ndarray, rate: int) -> np.ndarray:
-    return sosfiltfilt(butter(4, HIGH_BAND, "highpass", fs=rate, output="sos"), stream)
+    return sosfiltfilt(_high_band_filter(rate), stream)
 
 
 class SoundCueMixin:
@@ -101,7 +151,7 @@ class SoundCueMixin:
                     clip = self._load_and_cache(os.path.join(folder, file))
                     if cue.high_band:
                         clip = _high_band(clip, self.used_sr)
-                    clips.append((clip, threshold))
+                    clips.append(_Clip(clip, threshold))
                 samples[name] = clips
             except Exception as error:  # the dodge listener goes on without it
                 logger.warning(f"sound cue {name} not loaded: {error}")
@@ -113,16 +163,16 @@ class SoundCueMixin:
         if self._lw_cue_samples is None:
             self._lw_cue_heard_at = {}
             self._lw_cue_samples = self._lw_load_cue_samples()
-        high = None
+        window, high = _Window(stream), None
         for name, clips in self._lw_cue_samples.items():
-            heard_in = stream
+            heard_in = window
             if CUES[name].high_band:
                 if high is None:
-                    high = _high_band(stream, self.used_sr)
+                    high = _Window(_high_band(stream, self.used_sr))
                 heard_in = high
-            for clip, threshold in clips:
-                score = cue_fit(heard_in, clip)
-                if score >= threshold:
+            for clip in clips:
+                score = heard_in.fit(clip)
+                if score >= clip.threshold:
                     break
             else:
                 continue

@@ -4,6 +4,7 @@ from unittest import mock
 
 import numpy as np
 
+from src.lw import blackbird_coaxis
 from src.lw.boss_break import BossBars, BossBreakState
 from src.lw.combat_ext import CombatExtMixin
 from src.lw.sound_cues import BLACKBIRD_HEAVY, BOSS_BREAK, CUES, cue_heard_at
@@ -113,6 +114,13 @@ class TestBreakHeard(unittest.TestCase):
         state.note_gold_skill(100.0, BossBars(0.8, 0.9))
         state.hear_break(101.0, 99.9)
         self.assertFalse(state.spent)
+
+    def test_the_log_tells_where_the_queued_a4_played(self):
+        for heard_at, text in ((98.9, "off field"), (100.6, "on her return"), (90.0, "not heard")):
+            char = mock.MagicMock()
+            char.task.lw_sound_cue_heard_at = lambda _name, at=heard_at: at
+            blackbird_coaxis._log_queued_a4(char, 100.0)
+            self.assertIn(text, char.logger.info.call_args[0][0])
 
     def test_the_combat_task_reads_the_cue(self):
         task = SimpleNamespace(
