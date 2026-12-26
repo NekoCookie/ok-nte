@@ -50,8 +50,10 @@ CUES = {
     # of A3 on its own. 62 of 63 strings at 0.20 or more, heard 0.15s after the hit, 0.14 at most
     # before A3; pieces cut from fights carried hits along and mistook others for it at 0.59.
     BLACKBIRD_A3: SoundCue((CueClip("blackbird_a3.wav", 0.17, 1500),)),
-    # Only for the log so far. A4: 25 of 28 in fights the clip is not from, others 0.13 at most.
-    BLACKBIRD_A4: SoundCue((CueClip("blackbird_a4.wav", 0.25, 4000),)),
+    # A4 slams the ground; its first 0.1s, also from the owner's recording. 136 of 140 in fights
+    # at 0.19 or more, heard 0.15s after the hit, anything else 0.13 at most.
+    BLACKBIRD_A4: SoundCue((CueClip("blackbird_a4.wav", 0.17, 4000),)),
+    # Only for the log so far.
     # 21 of 21 at 0.35 or more, anything else 0.14 at most.
     PARRY: SoundCue((CueClip("parry.wav", 0.25),)),
 }

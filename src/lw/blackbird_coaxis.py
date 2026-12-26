@@ -188,7 +188,7 @@ A3_HEAVY_HEARD_LIMIT = 0.62
 A3_HEARD_EARLIER = 0.4  # before the set time: from here on an A3 heard is this string's
 A3_HEARD_LATER = 0.7  # after it: missed, no endless wait
 A4_OFF_FIELD_WITHIN = 3.0  # a stand-in stays 1-2s
-A4_CUE_DELAY = 0.25  # heard this long after its first hit
+A4_CUE_DELAY = 0.15  # heard this long after its first hit
 A3_HEARD_POLL = 0.025  # the listener's own step
 CUE_FRESH = 120.0  # not heard for so long: the sound is off, two normals as before
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
