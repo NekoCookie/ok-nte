@@ -121,6 +121,39 @@ class TestRequiemRealSkillReturnLock(unittest.TestCase):
             self.assertFalse(requiem.real_skill_return_locked())
 
 
+class TestRequiemWithNitsa(unittest.TestCase):
+    def run_entry(self, skips, **state):
+        requiem = make_requiem(FakeClock(), **state)
+        requiem._pending_double_4a = object()
+        requiem._run_double_4a_outside = mock.MagicMock()
+        requiem.cast_real_skill = mock.MagicMock(return_value=True)
+        requiem._burst_ultimate_ready = mock.MagicMock(
+            return_value=state.get("click_ultimate", False)
+        )
+        with (
+            mock.patch("src.char.Requiem.nitsa_only_borrows_requiem", return_value=True),
+            mock.patch("src.char.Requiem.nitsa_skips_requiem_normals", return_value=skips),
+        ):
+            run_requiem_plan(requiem)
+            self.assertEqual(requiem.describe_role().max_field_time == 0, skips)
+        requiem._maybe_trigger_g_skill.assert_not_called()
+        return requiem
+
+    def test_without_q_or_e_she_leaves_at_once(self):
+        requiem = self.run_entry(True, skill_available=False)
+        requiem._run_double_4a_outside.assert_not_called()
+        requiem.idle_normal_attack.assert_not_called()
+
+    def test_her_ultimate_and_skill_still_come_out(self):
+        requiem = self.run_entry(True, click_ultimate=True)
+        requiem.click_ultimate.assert_called_once()
+        requiem.cast_real_skill.assert_called_once()
+
+    def test_she_attacks_while_nitsa_waits(self):
+        requiem = self.run_entry(False, skill_available=False)
+        requiem._run_double_4a_outside.assert_called_once()
+
+
 class TestRequiemGInput(unittest.TestCase):
     def make_char(self):
         clock = FakeClock()

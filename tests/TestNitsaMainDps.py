@@ -15,8 +15,9 @@ from src.lw.nitsa_main_dps import (
     NitsaMainDps,
     Step,
     nitsa_allows_switch_in,
-    nitsa_gives_requiem_a_turn,
     nitsa_holds_ultimate,
+    nitsa_only_borrows_requiem,
+    nitsa_skips_requiem_normals,
     nitsa_wants_field,
     nitsa_wants_skill_first,
 )
@@ -411,9 +412,31 @@ class TestRound(unittest.TestCase):
         self.charge()
         team.ready["Requiem"] = True
         team.sakiri.last_ultimate_time = self.game.now - 5
-        self.assertTrue(nitsa_gives_requiem_a_turn(team.requiem))
+        self.assertIs(team.nitsa.round_step(), Step.REQUIEM)
         team.on_field(team.sakiri)
-        self.assertFalse(nitsa_gives_requiem_a_turn(team.requiem))
+        self.assertIsNot(team.nitsa.round_step(), Step.REQUIEM)
+
+    def test_requiem_attacks_only_while_nitsa_waits_for_the_buff(self):
+        team = self.team
+        team.on_field(team.requiem)
+        self.assertEqual(team.nitsa.round_step(), Step.IDLE)
+        self.assertTrue(nitsa_skips_requiem_normals(team.requiem))
+
+        self.charge()
+        self.assertEqual(team.nitsa.round_step(), Step.WAIT)
+        self.assertFalse(nitsa_skips_requiem_normals(team.requiem))
+        self.assertTrue(nitsa_only_borrows_requiem(team.requiem))
+
+    def test_an_overlap_team_keeps_requiems_own_play(self):
+        team = self.team
+        team.on_field(team.requiem)
+        with mock.patch("src.lw.coaxis.coordinated_axis_partners", return_value=(team.haniel,)):
+            self.assertFalse(nitsa_only_borrows_requiem(team.requiem))
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=team.haniel):
+            self.assertFalse(nitsa_only_borrows_requiem(team.requiem))
+        self._drop("nitsa")
+        self.assertFalse(nitsa_only_borrows_requiem(team.requiem))
+        self.assertFalse(nitsa_skips_requiem_normals(team.requiem))
 
     def test_haniel_leads_with_her_skill(self):
         team, haniel = self.team, self.team.haniel

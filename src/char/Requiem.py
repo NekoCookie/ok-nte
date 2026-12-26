@@ -24,7 +24,11 @@ from src.lw.coaxis import (
     coordinated_axis_partners,
 )
 from src.lw.combat_templates import MainDps
-from src.lw.nitsa_main_dps import nitsa_allows_switch_in, nitsa_gives_requiem_a_turn  # [lw]
+from src.lw.nitsa_main_dps import (  # [lw]
+    nitsa_allows_switch_in,
+    nitsa_only_borrows_requiem,
+    nitsa_skips_requiem_normals,
+)
 from src.lw.requiem_actions import RequiemActionsMixin
 from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
 from src.lw.requiem_zankou_axis import (
@@ -200,7 +204,7 @@ class Requiem(RequiemActionsMixin, MainDps):
 
     def describe_role(self):
         profile = super().describe_role()
-        if not coaxis_idle_allowed(self):
+        if not coaxis_idle_allowed(self) or nitsa_skips_requiem_normals(self):  # [lw]
             return replace(profile, max_field_time=0)
         return profile
 
@@ -332,14 +336,17 @@ class Requiem(RequiemActionsMixin, MainDps):
             # Do not restart the ordinary entry flow with Q or coaxis before switch_next_char().
             if self.should_force_off_field():
                 return
+            # [lw] 妮夏队: 安魂曲只上来放大招, 技能和环合, 不按G也不普攻, 打完就把场让给妮夏。
+            brief = nitsa_skips_requiem_normals(self)
+            if brief:
+                self._pending_double_4a = None
             # 续打窗口外部分优先: 闪避那1秒窗口已在 execute_dodge 打了前段前半, 这里无缝接剩余,
             # 跳过技能OCR(免在双4a中间插延迟打乱节奏)。
             if self._pending_double_4a is not None:
                 yield combo_continue
                 return
             # G技能: 图标变了=就绪, 第一优先级按G(在大招/技能之前); 按了就结束本轮决策。
-            # [lw] 妮夏队轮到安魂曲时只有几秒 buff, 先放大招和技能, G 留到别的时候。
-            if not nitsa_gives_requiem_a_turn(self) and self._maybe_trigger_g_skill():
+            if not nitsa_only_borrows_requiem(self) and self._maybe_trigger_g_skill():
                 return
             # Test switch only disables E/Q. Keep G and an enabled coordinated axis intact
             # so the paired normal-attack timing can still be tested in actual combat.
@@ -357,7 +364,7 @@ class Requiem(RequiemActionsMixin, MainDps):
                     # [lw] 开场真技能留给第一次黯星: 本轮只打合轴/双4a。
                 elif bool((yield free_skill)):
                     return  # 免费技: 留场接平A
-            if used_ultimate:
+            if used_ultimate or brief:
                 return
             yield field_action  # 双4a, 或实战开关启用后的无资源合轴
 

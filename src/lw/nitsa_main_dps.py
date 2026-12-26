@@ -91,9 +91,29 @@ def nitsa_wants_skill_first(char) -> bool:
     )
 
 
-def nitsa_gives_requiem_a_turn(requiem) -> bool:
+def nitsa_only_borrows_requiem(requiem) -> bool:
+    """Requiem comes in for her Q, E and the reaction only; an overlap team keeps its own play.
+
+    Reports of 2026-12-27: all of a reaction entry's big hits land within 1.7s, then G (0.9s)
+    and normals (1.5s) made about 20k a second where Nitsa makes 40k. Her two styles deal the
+    same (Q 12.34 against 12.54 x attack), so G buys nothing here.
+    """
+
+    from src.lw.blackbird_sub_dps import team_blackbird
+    from src.lw.coaxis import coordinated_axis_partners
+
     nitsa = team_nitsa(requiem)
-    return nitsa is not None and nitsa.round_step() is Step.REQUIEM
+    return (
+        nitsa is not None
+        and team_blackbird(nitsa) is None
+        and not coordinated_axis_partners(requiem)
+    )
+
+
+def nitsa_skips_requiem_normals(requiem) -> bool:
+    """While Nitsa waits full for Sakiri's Q somebody has to attack, so not then."""
+
+    return nitsa_only_borrows_requiem(requiem) and nitsa_wants_field(requiem)
 
 
 def nitsa_wants_field(char) -> bool:
