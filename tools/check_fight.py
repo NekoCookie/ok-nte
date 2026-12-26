@@ -37,7 +37,7 @@ TAIL = ("Melee5", "Melee5_1", "Melee5_2", "Melee6")
 SLOW_SWITCH = 0.8  # 平时 0.5-0.6 秒
 A4_HEARD_AFTER = 0.15  # 打中后这么久才听到
 LATE_RETURN = 0.8  # A4 打中到黑羽上场, 平时 0.7 秒左右
-LATE_HEAVY = 0.4  # 残虹重击第一下平时在收工前约 0.5 秒打中
+LATE_HEAVY = 0.36  # 残虹重击第一下平时在收工前约 0.5 秒打中
 STALL = 2.0  # 这么久谁都没打出伤害 (大招演出除外)
 
 
@@ -251,10 +251,12 @@ class Checker:
             first = min(self.hit(ZANKOU + "Branch1", entered, following), default=done)
             if twice:
                 cause = "重击前多打了一下普攻 (A1 A2 重击)"
-            elif not tail and done - first < LATE_HEAVY:
-                cause = f"重击晚了约 {max(0.0, 0.5 - done + first):.2f} 秒, 后面那下普攻按早了没收下"
-            elif tail:
+            elif self.hit("Parry", entered, done + 1.5):
+                cause = "格挡, 重击变成了反击"
+            elif tail or not heavy:
                 cause = "多半是后几下没碰到 boss (推断)"
+            elif done - first < LATE_HEAVY:
+                cause = "重击出得晚, 可能是后面那下普攻按早了没收下 (推断)"
             else:
                 cause = ""
             self.add(done, entered, min(following, done + 2.5), text, cause)

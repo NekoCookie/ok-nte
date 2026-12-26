@@ -100,6 +100,9 @@ class TestCheckFight(unittest.TestCase):
         faults = self.check(self.GOOD, done, heavy + [(10.3, "Melee2")]).faults
         self.assertEqual([text for _, text, _ in faults], ["残虹没打出尾巴"])
         self.assertIn("多打了一下普攻", faults[0][2])
+        late = [(10.0, "Melee1"), (10.7, "Branch1"), (10.8, "Branch2"), (11.4, "Branch3")]
+        self.assertIn("重击出得晚", self.check(self.GOOD, done, late).faults[0][2])
+        self.assertIn("没碰到 boss", self.check(self.GOOD, done, heavy[:3]).faults[0][2])
         faults = self.check(self.GOOD, done, heavy + tail[:2]).faults
         self.assertEqual([text for _, text, _ in faults], ["残虹尾巴没打全"])
 
