@@ -52,12 +52,13 @@ class CharExtMixin(_CharProxy):
                     return False
         return True
 
-    def lw_ultimate_held_for_test(self) -> bool:
-        """Blackbird overlap test switch: teammates read their ultimates as not ready."""
+    def lw_ultimate_held(self) -> bool:
+        """Read as not ready: the Blackbird overlap test switch, or a Q kept for Nitsa's round."""
 
         from src.lw.blackbird_coaxis import team_ultimates_held
+        from src.lw.nitsa_main_dps import nitsa_holds_ultimate
 
-        return team_ultimates_held(self)
+        return team_ultimates_held(self) or nitsa_holds_ultimate(self)
 
     def lw_portrait_unreliable(self) -> bool:
         """True while a character state redraws the team portrait; team shrink is ignored."""

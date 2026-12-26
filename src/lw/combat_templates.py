@@ -12,6 +12,11 @@ from src.combat.planner import Role as PlannerRole
 from src.lw.coaxis import coaxis_idle_allowed, sleep_to_beat
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.field_claim_ext import lw_preemptive_field_claim
+from src.lw.nitsa_main_dps import (
+    nitsa_allows_switch_in,
+    nitsa_wants_field,
+    nitsa_wants_skill_first,
+)
 from src.lw.resource_support import ResourceSupportMixin
 from src.utils import clock
 
@@ -110,6 +115,7 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
             and not self.should_force_off_field()
             and not self.is_cycle_full()
             and not self.should_yield_to_support()
+            and not nitsa_wants_field(self)
         )
 
     def should_force_off_field(self):
@@ -157,6 +163,21 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
         return self._support_setting_enabled(
             RequiemCombatConfigTask.CONF_SUPPORT_SKILL_SWITCH
         )
+
+    def lw_can_switch_in(self):
+        return nitsa_allows_switch_in(self)
+
+    def click_ultimate(self, *args, **kwargs):
+        """[lw] Haniel in Nitsa's round: E first, and Q only once E is on cooldown.
+
+        Her Q stops the clock of the speaker her E throws, so its attack buff (about +200 for
+        the team) covers the whole burst (user 2026-12-27). Q 0.5s after the E key lost the
+        speaker three times out of three: the key was dropped or the throw was cut off.
+        """
+
+        if nitsa_wants_skill_first(self) and self.skill_available():
+            self._execute_support_skill()
+        return super().click_ultimate(*args, **kwargs)
 
     def describe_role(self):
         # [lw] A buff support with no available resource must yield the field to damage dealers.
@@ -337,7 +358,7 @@ class SakiriBuffSupport(BuffSupport):
     def lw_can_switch_in(self):
         from src.lw.blackbird_sub_dps import setup_allows_switch_in
 
-        return setup_allows_switch_in(self)
+        return setup_allows_switch_in(self) and super().lw_can_switch_in()
 
     def _dark_star_round_waits_on_sakiri(self):
         from src.lw.blackbird_sub_dps import SetupStep, team_setup_step

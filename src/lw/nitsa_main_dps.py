@@ -1,0 +1,421 @@
+"""[lw] Nitsa main-DPS template: her whole burst in one stay, under the supports' buffs.
+
+User 2026-12-27: Sakiri Q+E, Requiem Q+E, Haniel E+Q, then Nitsa plays her full set. Her set
+needs 100 thoughts first (E 30, five normals 40), then E enters Hyperempathy, three more E
+give three layers, the held attack (Checkmate) spends them and strengthens her Q.
+
+What battle reports showed that day:
+
+- The thoughts stay while she is off field, so she fills them before the round and only the
+  burst itself (about 8s) runs under the buffs. No support ultimate starts before that.
+- Sakiri's Q is the buff that counts (her attack 2411 -> 3532, 20s); Haniel's adds about 180
+  attack and crit damage for 10s, her E about 200 attack for 12s, its clock stopped during
+  her Q. Ultimate time stops pause all of them.
+- During Hyperempathy no thoughts are gained and the ordinary E only costs time.
+
+The step of the round is derived from what is observable, never stored; every wait is bounded.
+"""
+
+from enum import Enum
+
+from src.char.Nitsa import Nitsa
+from src.combat.planner import ActionSlot, ActionTag, FieldClaim
+from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.nitsa_gauge import NitsaGauge, read_nitsa_gauge
+
+SAKIRI_BUFF = 20.0
+# Seconds since Sakiri's Q, without ultimate time stops.
+REQUIEM_UNTIL = 3.5  # Requiem's Q and E take about 4s
+REQUIEM_LEAVES = 6.0  # already on field, she still gets her Q out until then
+HANIEL_UNTIL = 8.5  # Haniel's take about 2s
+BURST_UNTIL = SAKIRI_BUFF - 9.0  # the burst up to her Q
+
+
+class Step(Enum):
+    OFF = "off"  # no round in this team: she bursts whenever she is full
+    IDLE = "idle"  # not full, no support ultimate waiting
+    CHARGE = "charge"  # Sakiri's Q waits for her thoughts
+    WAIT = "wait"  # full, waiting for Sakiri's Q
+    SAKIRI = "sakiri"
+    REQUIEM = "requiem"
+    HANIEL = "haniel"
+    BURST = "burst"
+
+
+def team_nitsa(char) -> "NitsaMainDps | None":
+    for mate in getattr(getattr(char, "task", None), "chars", None) or ():
+        if isinstance(mate, NitsaMainDps) and not getattr(mate, "is_dead", False):
+            return mate
+    return None
+
+
+def nitsa_allows_switch_in(char) -> bool:
+    """During a round only the character whose step it is comes in."""
+
+    nitsa = team_nitsa(char)
+    if nitsa is None or getattr(char, "is_current_char", False):
+        return True
+    step = nitsa.round_step()
+    if char is nitsa:
+        return step in (Step.OFF, Step.IDLE, Step.CHARGE, Step.BURST)
+    if step is Step.SAKIRI:
+        return char is nitsa.team_sakiri()
+    if step is Step.REQUIEM:
+        return char is nitsa.team_requiem()
+    if step is Step.HANIEL:
+        return char is nitsa.team_haniel()
+    return step not in (Step.CHARGE, Step.BURST)
+
+
+def nitsa_holds_ultimate(char) -> bool:
+    """Sakiri's and Haniel's Q belong to the round."""
+
+    nitsa = team_nitsa(char)
+    if nitsa is None or char is nitsa:
+        return False
+    if char is nitsa.team_sakiri():
+        return nitsa.round_step() not in (Step.OFF, Step.SAKIRI)
+    if char is nitsa.team_haniel():
+        return nitsa.round_step() not in (Step.OFF, Step.HANIEL)
+    return False
+
+
+def nitsa_wants_skill_first(char) -> bool:
+    nitsa = team_nitsa(char)
+    return nitsa is not None and char is nitsa.team_haniel() and nitsa.round_step() is Step.HANIEL
+
+
+def nitsa_gives_requiem_a_turn(requiem) -> bool:
+    nitsa = team_nitsa(requiem)
+    return nitsa is not None and nitsa.round_step() is Step.REQUIEM
+
+
+def nitsa_wants_field(char) -> bool:
+    """Whether another main DPS should not stay on field by default."""
+
+    nitsa = team_nitsa(char)
+    return nitsa is not None and nitsa is not char and nitsa.round_step() is not Step.WAIT
+
+
+class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
+    en_name = "Nitsa Main DPS"
+    cn_name = "妮夏主C"
+
+    CHARGE_LIMIT = 8.0  # one stay; E, five normals and E take about 7.5s
+    CHARGE_GUARD = 15.0  # Sakiri's ready Q waits no longer than this for her
+    WAIT_LIMIT = 12.0  # full for this long without Sakiri's Q: burst without it
+    SKILL_CD = 16.0
+    INPUT_INTERVAL = 0.15
+    ENTER_LIMIT = 2.5
+    STAGES_LIMIT = 6.0
+    CHECKMATE_LIMIT = 8.0
+    CHECKMATE_STARTS = 1.5  # the heart lights about 0.5s into a hold that took
+    CHECKMATE_WHOLE = 3.3  # with the heart lit already, only its end can be seen
+    CHECKMATE_LAST_HIT = 1.9  # after the heart lights; the last hit is most of its damage
+    LOST_CONFIRM = 0.6
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._reset_round()
+
+    def reset_state(self):
+        super().reset_state()
+        self._reset_round()
+
+    def _reset_round(self):
+        self.charged = False
+        self.charged_at = -1.0
+        self.sakiri_waits_since = -1.0
+        self._logged_step = None
+        self._ready_frame = None
+        self._ready = {}
+
+    # Round
+
+    def _mate(self, cls):
+        for char in getattr(self.task, "chars", None) or ():
+            if isinstance(char, cls) and not getattr(char, "is_dead", False):
+                return char
+        return None
+
+    def team_sakiri(self):
+        from src.lw.combat_templates import SakiriBuffSupport
+
+        return self._mate(SakiriBuffSupport)
+
+    def team_haniel(self):
+        """The other buff support, whoever it is."""
+
+        from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
+
+        for char in getattr(self.task, "chars", None) or ():
+            if (
+                isinstance(char, BuffSupport)
+                and not isinstance(char, SakiriBuffSupport)
+                and not getattr(char, "is_dead", False)
+            ):
+                return char
+        return None
+
+    def team_requiem(self):
+        from src.char.Requiem import Requiem
+
+        return self._mate(Requiem)
+
+    def _elapsed(self, start) -> float:
+        return self.task.time_elapsed_accounting_for_freeze(start)
+
+    def _ultimate_on_screen(self, char) -> bool:
+        """The mate's Q as shown, ignoring that the round holds it back."""
+
+        frame = getattr(self.task, "frame", None)
+        if frame is None or frame is not self._ready_frame:
+            self._ready_frame, self._ready = frame, {}
+        if char.index not in self._ready:
+            if char.is_current_char:
+                ready = self.task.available("ultimate")
+            else:
+                ready = self.task.ultimate_available(char.index)
+            self._ready[char.index] = bool(ready)
+        return self._ready[char.index]
+
+    def round_step(self) -> Step:
+        step = self._derive_step()
+        if step is not self._logged_step:
+            previous, self._logged_step = self._logged_step, step
+            if previous is not None:
+                self.logger.info(f"nitsa round {previous.value} -> {step.value}")
+        return step
+
+    def _derive_step(self) -> Step:
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        sakiri = self.team_sakiri()
+        if (
+            getattr(self, "is_dead", False)
+            or self.lw_skills_disabled_for_test()
+            or sakiri is None
+            or team_blackbird(self) is not None  # that team runs its own ultimate setup
+        ):
+            return Step.OFF
+        sakiri_ready = self._ultimate_on_screen(sakiri)
+        if not self.charged:
+            if not sakiri_ready:
+                self.sakiri_waits_since = -1.0
+                return Step.IDLE
+            if self.sakiri_waits_since < 0:
+                self.sakiri_waits_since = self.now()
+            waited = self._elapsed(self.sakiri_waits_since)
+            return Step.CHARGE if waited < self.CHARGE_GUARD else Step.OFF
+        self.sakiri_waits_since = -1.0
+        buff_age = self._elapsed(sakiri.last_ultimate_time)
+        if buff_age < BURST_UNTIL:
+            if self.is_current_char:
+                return Step.BURST  # do not send her off for a mate who became ready late
+            requiem = self.team_requiem()
+            on_field = requiem is not None and requiem.is_current_char
+            if buff_age < (REQUIEM_LEAVES if on_field else REQUIEM_UNTIL) and (
+                self._requiem_ready()
+            ):
+                return Step.REQUIEM
+            if buff_age < HANIEL_UNTIL and self._haniel_ready():
+                return Step.HANIEL
+            return Step.BURST
+        if sakiri_ready:
+            return Step.SAKIRI
+        return Step.WAIT if self._elapsed(self.charged_at) < self.WAIT_LIMIT else Step.BURST
+
+    def _requiem_ready(self) -> bool:
+        requiem = self.team_requiem()
+        return (
+            requiem is not None
+            and not requiem.real_skill_return_locked()
+            and self._ultimate_on_screen(requiem)
+        )
+
+    def _haniel_ready(self) -> bool:
+        haniel = self.team_haniel()
+        if haniel is None or haniel.recently_used_resource():
+            return False
+        return self._ultimate_on_screen(haniel) or haniel.has_skill_resource()
+
+    def buffed(self) -> bool:
+        sakiri = self.team_sakiri()
+        return sakiri is not None and self._elapsed(sakiri.last_ultimate_time) < SAKIRI_BUFF
+
+    def lw_can_switch_in(self):
+        return nitsa_allows_switch_in(self)
+
+    # Plan
+
+    def combat_plan(self):
+        if self.lw_skills_disabled_for_test():
+            return self.plan()
+        turn = self.planner_action(
+            tags={ActionTag.LEGACY_COMBO, ActionTag.DAMAGE, ActionTag.FIELD_TIME},
+            slot=ActionSlot.LEGACY_COMBO,
+            execute=lambda _: self._turn(),
+            name=f"{self}_turn",
+            reason="nitsa fills her thoughts or bursts",
+        )
+        claims = []
+        if not self.is_current_char:
+            step = self.round_step()
+            if step in (Step.BURST, Step.CHARGE):
+                claims.append(FieldClaim.strict(reason=f"nitsa {step.value}"))
+            elif step is not Step.WAIT:
+                claims.append(FieldClaim.normal(reason="nitsa fills her thoughts"))
+
+        def entry():
+            yield turn
+
+        return self.plan(turn, claims=claims, entry=entry)
+
+    def _turn(self) -> bool:
+        bursted = False
+        gauge = self._look()
+        in_burst = gauge is not None and (gauge.hyper or gauge.flames > 0)
+        if not self.charged and not in_burst:
+            in_burst = self._charge()
+        if in_burst or (self.charged and self.round_step() in (Step.BURST, Step.OFF)):
+            bursted = self._burst()
+        self._sync_blackbird_ult(release=bursted)
+        return True
+
+    # Reading
+
+    def _look(self) -> NitsaGauge | None:
+        """Read the display in a fresh frame and remember whether she is full."""
+
+        self.task.next_frame()
+        if not self.is_current_char or self.task.in_animation or not self.task.is_in_team():
+            return None
+        gauge = read_nitsa_gauge(self.task.frame)
+        if gauge is None:
+            return None
+        if gauge.full and not self.charged:
+            self.charged_at = self.now()
+        self.charged = gauge.full
+        return gauge
+
+    # Inputs
+
+    def _press_skill(self) -> None:
+        self.send_skill_key(down_time=0.05)
+        self.last_skill_time = self.now()
+
+    def _charge(self) -> bool:
+        """E and normals until she is full. True when the display shows a burst already on."""
+
+        start = self.now()
+        pressed_at = float("-inf")
+        first = last = None
+        while self.now() - start < self.CHARGE_LIMIT:
+            gauge = self._look()
+            if gauge is not None:
+                first = gauge if first is None else first
+                last = gauge
+                if gauge.full:
+                    break
+                if gauge.hyper:
+                    return True
+            # Her own press, not click_skill(): the thoughts from E can light the icon again,
+            # and a retry would then enter Hyperempathy before the buffs.
+            if self.now() - pressed_at > 0.4 and self.skill_available():
+                self._press_skill()
+                pressed_at = self.now()
+                self.sleep(0.1)
+                continue
+            self.continues_normal_attack(0.1)
+        points = [f"{g.points:.0f}" if g else "?" for g in (first, last)]
+        self.logger.info(
+            f"nitsa thoughts {points[0]} -> {points[1]} in {self.now() - start:.1f}s"
+        )
+        return False
+
+    def _burst(self) -> bool:
+        start = self.now()
+        buffed = self.buffed()
+        spend_ultimate = buffed or self.round_step() is Step.OFF
+        flames = self._empathy()
+        entered = self.now() - start
+        self.charged = False
+        if not flames:
+            self.logger.info(f"nitsa burst broke off after {entered:.1f}s without a layer")
+            return False
+        checkmate = self._checkmate()
+        ultimate = False
+        if spend_ultimate and self.ultimate_available():
+            ultimate = bool(self.click_ultimate())
+        self.logger.info(
+            f"nitsa burst: {flames} layers after {entered:.1f}s, checkmate {checkmate}, "
+            f"ultimate {ultimate}, sakiri buff {buffed}"
+        )
+        return True
+
+    def _empathy(self) -> int:
+        """Enter Hyperempathy and play its three stages; returns the layers gained."""
+
+        start = self.now()
+        flames, seen_hyper, lost_at = 0, False, None
+        while self.now() - start < self.ENTER_LIMIT + self.STAGES_LIMIT:
+            gauge = self._look()
+            if gauge is not None:
+                flames = max(flames, gauge.flames)
+                if flames >= 3:
+                    break
+                if gauge.hyper:
+                    seen_hyper, lost_at = True, None
+                elif seen_hyper or not gauge.full:
+                    lost_at = self.now() if lost_at is None else lost_at
+                    if self.now() - lost_at > self.LOST_CONFIRM:
+                        break
+                if not seen_hyper and self.now() - start > self.ENTER_LIMIT:
+                    break
+                if gauge.hyper or gauge.full:
+                    self._press_skill()
+            self.sleep(self.INPUT_INTERVAL)
+        return flames
+
+    def _checkmate(self) -> bool:
+        """Hold attack until Checkmate's last hit.
+
+        A sound dodge lets go of the button, and a press during the dodge can be lost (live
+        2026-12-27 04:13:45: held for 4.5s after two dodges and nothing came), so press again
+        after each dodge and whenever the hold shows no result in time.
+        """
+
+        gauge = self._look()
+        heart = heart_before = gauge is not None and gauge.heart
+        begun, spent = None, 0
+        dodged_at = self.task.last_dodge_time()
+        self.check_combat()
+        start = held_from = self.now()
+        try:
+            self.task.mouse_down()
+            while self.now() - start < self.CHECKMATE_LIMIT:
+                self.sleep(0.05)
+                patience = self.CHECKMATE_WHOLE if heart else self.CHECKMATE_STARTS
+                dodged = self.task.last_dodge_time() != dodged_at
+                if dodged or self.now() - held_from > patience:
+                    dodged_at = self.task.last_dodge_time()
+                    self.task.mouse_up()
+                    self.sleep(0.1)
+                    self.task.mouse_down()
+                    # Cut off or not, only the layers tell now if the heart is lit already.
+                    held_from, begun, heart_before = self.now(), None, heart
+                gauge = self._look()
+                if gauge is not None:
+                    heart = gauge.heart
+                    if heart and not heart_before and begun is None:
+                        begun = self.now()
+                    spent = 0 if gauge.flames else spent + 1
+                    if spent >= 3:
+                        begun = start if begun is None else begun
+                        break  # the layers are gone: Checkmate is over
+                if begun is not None and self.now() - begun >= self.CHECKMATE_LAST_HIT:
+                    break
+        finally:
+            self.task.mouse_up()
+        self.sleep(0.01)
+        return begun is not None

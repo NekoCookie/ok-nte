@@ -123,7 +123,7 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
             or not blackbird.opening_turn_complete
             or not callable(heads_for_break)
             or not heads_for_break()
-            or self.lw_ultimate_held_for_test()
+            or self.lw_ultimate_held()
         ):
             return False
         if self.ultimate_available():

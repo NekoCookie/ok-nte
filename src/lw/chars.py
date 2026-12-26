@@ -2,6 +2,7 @@ from src.char.Requiem import Requiem
 from src.lw.blackbird_sub_dps import BlackbirdSubDps
 from src.lw.combat_templates import BuffSupport, HealSupport, MainDps, SakiriBuffSupport
 from src.lw.daffodill_sub_dps import DaffodillSubDps
+from src.lw.nitsa_main_dps import NitsaMainDps
 from src.lw.zankou_main_dps import ZankouMainDps
 
 
@@ -46,4 +47,9 @@ def register_lw_char_implementations(registry):
         "builtin:daffodill_sub_dps",
         DaffodillSubDps,
         cn_name="达芙蒂尔副C",
+    )
+    registry.register(
+        "builtin:nitsa_main_dps",
+        NitsaMainDps,
+        cn_name="妮夏主C",
     )

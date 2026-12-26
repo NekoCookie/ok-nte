@@ -24,6 +24,7 @@ from src.lw.coaxis import (
     coordinated_axis_partners,
 )
 from src.lw.combat_templates import MainDps
+from src.lw.nitsa_main_dps import nitsa_allows_switch_in, nitsa_gives_requiem_a_turn  # [lw]
 from src.lw.requiem_actions import RequiemActionsMixin
 from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
 from src.lw.requiem_zankou_axis import (
@@ -337,7 +338,8 @@ class Requiem(RequiemActionsMixin, MainDps):
                 yield combo_continue
                 return
             # G技能: 图标变了=就绪, 第一优先级按G(在大招/技能之前); 按了就结束本轮决策。
-            if self._maybe_trigger_g_skill():
+            # [lw] 妮夏队轮到安魂曲时只有几秒 buff, 先放大招和技能, G 留到别的时候。
+            if not nitsa_gives_requiem_a_turn(self) and self._maybe_trigger_g_skill():
                 return
             # Test switch only disables E/Q. Keep G and an enabled coordinated axis intact
             # so the paired normal-attack timing can still be tested in actual combat.
@@ -431,6 +433,7 @@ class Requiem(RequiemActionsMixin, MainDps):
             clock.now() >= getattr(self, "_coaxis_real_skill_handoff_until", 0.0)
             and not self.real_skill_return_locked()
             and setup_allows_switch_in(self)
+            and nitsa_allows_switch_in(self)  # [lw]
         )
 
     def real_skill_return_locked(self) -> bool:
