@@ -122,15 +122,17 @@ class TestRequiemRealSkillReturnLock(unittest.TestCase):
 
 
 class TestRequiemWithNitsa(unittest.TestCase):
-    def run_entry(self, **state):
+    def run_entry(self, *, charged=False, kept=False, **state):
         requiem = make_requiem(FakeClock(), **state)
+        nitsa = SimpleNamespace(charged=charged)
         requiem._pending_double_4a = object()
         requiem.cast_real_skill = mock.MagicMock(return_value=True)
         requiem._burst_ultimate_ready = mock.MagicMock(
             return_value=state.get("click_ultimate", False)
         )
         with (
-            mock.patch("src.char.Requiem.nitsa_overlap_partner", return_value=object()),
+            mock.patch("src.char.Requiem.nitsa_overlap_partner", return_value=nitsa),
+            mock.patch("src.char.Requiem.nitsa_keeps_requiem_for_buff", return_value=kept),
             mock.patch("src.char.Requiem.requiem_overlap_claims", return_value=[]),
             mock.patch("src.char.Requiem.requiem_overlap_turn", return_value=True) as turn,
         ):
@@ -145,6 +147,18 @@ class TestRequiemWithNitsa(unittest.TestCase):
         requiem.cast_real_skill.assert_called_once()
         requiem.click_ultimate.assert_not_called()
         turn.assert_not_called()
+
+    def test_before_the_burst_both_go_out_ultimate_first(self):
+        # Live 2026-12-27 07:07:31: E first sent her off, her Q missed Sakiri's buff.
+        requiem, turn = self.run_entry(charged=True, click_ultimate=True)
+        requiem.click_ultimate.assert_called_once()
+        requiem.cast_real_skill.assert_called_once()
+        turn.assert_not_called()
+
+    def test_her_skill_waits_for_the_buff(self):
+        requiem, turn = self.run_entry(kept=True)
+        requiem.cast_real_skill.assert_not_called()
+        turn.assert_called_once_with(requiem, used_ultimate=False)
 
     def test_ultimate_then_g(self):
         requiem, turn = self.run_entry(skill_available=False, click_ultimate=True)

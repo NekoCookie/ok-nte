@@ -26,6 +26,7 @@ from src.lw.coaxis import (
 from src.lw.combat_templates import MainDps
 from src.lw.nitsa_main_dps import (  # [lw]
     nitsa_allows_switch_in,
+    nitsa_keeps_requiem_for_buff,
     requiem_overlap_claims,
 )
 from src.lw.nitsa_requiem_axis import (  # [lw]
@@ -354,13 +355,16 @@ class Requiem(RequiemActionsMixin, MainDps):
             if self.should_force_off_field():
                 return
             # [lw] 和妮夏合轴: 真技能先放(5秒内换回来有免费环合), 再放大招, 切远程或打 3A 预 4 就走。
-            if nitsa_overlap_partner(self) is not None:
+            # 妮夏攒满等爆发时不要免费环合, 大招先放: 真技能一放她就走, 大招会赶不上早雾的加攻。
+            if (nitsa := nitsa_overlap_partner(self)) is not None:
                 self._pending_double_4a = None
                 self._check_combat_alive()
-                if self.skill_available():
+                used_ultimate = nitsa.charged and bool((yield ultimate))
+                if self.skill_available() and not nitsa_keeps_requiem_for_buff(self):
                     if (yield real_skill if self.is_real_skill_now() else free_skill):
                         return
-                yield after_ultimate if (yield ultimate) else overlap
+                used_ultimate = used_ultimate or bool((yield ultimate))
+                yield after_ultimate if used_ultimate else overlap
                 return
             # 续打窗口外部分优先: 闪避那1秒窗口已在 execute_dodge 打了前段前半, 这里无缝接剩余,
             # 跳过技能OCR(免在双4a中间插延迟打乱节奏)。

@@ -17,6 +17,7 @@ from src.lw.nitsa_main_dps import (
     Step,
     nitsa_allows_switch_in,
     nitsa_holds_ultimate,
+    nitsa_keeps_requiem_for_buff,
     nitsa_wants_field,
     nitsa_wants_skill_first,
     requiem_overlap_claims,
@@ -337,17 +338,16 @@ class TestTurn(unittest.TestCase):
         self.assertFalse(game.hyper)  # the lit E waits for the buffs
         self.assertLess(game.now - 100, 3.0)
 
-    def test_opening_ultimate_then_skill_until_requiem_can_return(self):
+    def test_skill_and_normals_until_requiem_can_return(self):
         game = _Game()
         team = _team(game)
         team.on_field(team.nitsa)
         team.requiem.cast_at = game.now
         team.sakiri.casts = [game.now - 1]
-        team.nitsa.last_ultimate_time = game.now - 300  # an earlier fight
 
         team.nitsa._turn()
 
-        team.nitsa.click_ultimate.assert_called_once()
+        team.nitsa.click_ultimate.assert_not_called()  # her Q waits for the layers
         self.assertEqual(team.nitsa.round_step(), Step.FREE)
         self.assertAlmostEqual(game.now - 100, axis.FREE_REACTION_FROM, delta=0.3)
         self.assertGreaterEqual(game.points, 30)
@@ -371,12 +371,14 @@ class TestTurn(unittest.TestCase):
         team = _team(game)
         team.on_field(team.nitsa)
         team.sakiri.last_ultimate_time = game.now - 5
+        self.assertTrue(team.nitsa.buff_waits_for_burst())
 
         team.nitsa._turn()
 
         self.assertEqual(game.layers, 3)
         self.assertEqual(game.checkmates, 1)
         team.nitsa.click_ultimate.assert_called_once()
+        self.assertFalse(team.nitsa.buff_waits_for_burst())
         self.assertFalse(team.nitsa.charged)
         self.assertEqual(game.skill_ready_at, 0.0)  # the ordinary E was never cast
         self.assertLess(game.now - 100, 9.0)
@@ -518,6 +520,7 @@ class TestRound(unittest.TestCase):
     def test_haniel_comes_after_the_burst_but_not_before_the_reaction(self):
         team = self.team
         team.sakiri.last_ultimate_time = self.game.now - 12
+        team.nitsa.last_burst_at = self.game.now - 8
         team.ready["BuffSupport"] = True
         team.on_field(team.nitsa)
         team.nitsa.is_cycle_full = lambda: True
@@ -560,18 +563,42 @@ class TestRound(unittest.TestCase):
         self._drop("nitsa")
         self.assertIsNone(nitsa_overlap_partner(team.requiem))
 
-    def test_the_opening_goes_haniel_sakiri_requiem(self):
+    def test_haniel_stays_out_of_the_buff_until_the_burst(self):
+        team = self.team
+        team.ready["BuffSupport"] = True
+        team.on_field(team.nitsa)
+        team.sakiri.last_ultimate_time = self.game.now - 8
+        self.assertEqual(team.nitsa.round_step(), Step.IDLE)
+        self.assertTrue(nitsa_holds_ultimate(team.haniel))
+        self.assertNotIn("haniel", self.allowed())
+
+        team.nitsa.last_burst_at = self.game.now - 1
+        self.assertFalse(nitsa_holds_ultimate(team.haniel))
+        self.assertIn("haniel", self.allowed())
+
+        # A burst that never came: she waits no longer than the buff.
+        team.nitsa.last_burst_at = -1.0
+        self.game.now += 12
+        self.assertFalse(nitsa_holds_ultimate(team.haniel))
+        self.assertIn("haniel", self.allowed())
+
+    def test_the_opening_fills_up_before_sakiri_and_requiem(self):
         team = self.team
         team.sakiri.casts = []
         team.on_field(team.nitsa)
         team.ready.update(SakiriBuffSupport=True, BuffSupport=True, Requiem=True)
-        self.assertEqual(team.nitsa.round_step(), Step.HANIEL)
-        self.assertFalse(nitsa_holds_ultimate(team.haniel))
-        self.assertTrue(nitsa_holds_ultimate(team.sakiri))
+        self.assertEqual(team.nitsa.round_step(), Step.CHARGE)
+        self.assertEqual(self.allowed(), ["requiem", "nitsa"])  # the two overlap
+        self.assertTrue(requiem_overlap_claims(team.requiem))
+        for mate in (team.sakiri, team.requiem, team.haniel):
+            self.assertTrue(nitsa_holds_ultimate(mate))
+        self.assertTrue(nitsa_keeps_requiem_for_buff(team.requiem))
 
-        team.on_field(team.haniel)
-        team.ready["BuffSupport"] = False
+        self.charge()
         self.assertEqual(team.nitsa.round_step(), Step.SAKIRI)
+        self.assertFalse(nitsa_holds_ultimate(team.sakiri))
+        self.assertFalse(nitsa_keeps_requiem_for_buff(team.requiem))
+        self.assertEqual(self.allowed(), ["sakiri", "nitsa"])  # nitsa is on field
 
         team.on_field(team.sakiri)
         team.ready["SakiriBuffSupport"] = False
