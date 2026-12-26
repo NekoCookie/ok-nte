@@ -163,8 +163,8 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
             task.config_type[task.CONF_COAXIS_OPENING_ZANKOU_STYLE]["options"],
             [task.OPENING_ZANKOU_GOLD_SKILL, task.OPENING_ZANKOU_HEAVY],
         )
-        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_HOLD_DURATION], 0.85)
-        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_NORMAL_DURATION], 0.25)
+        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_HOLD_DURATION], 0.8)
+        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_NORMAL_DURATION], 0.2)
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION], 0.6)
         self.assertEqual(task.default_config[task.CONF_ORDINARY_DODGE_WAIT], 0.6)
         self.assertEqual(task.default_config[task.CONF_REQUIEM_ORDINARY_DODGE_WAIT], 0.6)
