@@ -86,7 +86,7 @@ class TestCheckFight(unittest.TestCase):
 
     def test_a4_has_to_come_while_she_is_away(self):
         lines = [
-            (10.2, "blackbird witch stage 2 queued; handing off to planner"),
+            (10.2, "planner switch_next_char (field time) 黑羽 -> 残虹, has_intro False"),
             (11.0, "switch_next_char (A4 queued, back for A5) detected by char index"),
         ]
         faults = self.check(self.GOOD, lines).faults

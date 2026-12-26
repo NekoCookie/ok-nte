@@ -213,11 +213,11 @@ class Checker:
     def check_overlap(self) -> None:
         """排好 A4 离场, A4 要在她回场之前自己打出来。"""
 
-        for left, _ in self.logged(r"witch stage (-1|2) queued; handing off", 0, 9e12):
-            back = next(
-                (at for at, _ in self.logged(r"back for A5\) detected", left, left + 6)), None
-            )
-            if back is None or self.hit("Evolve_Melee4", left - 0.2, back):
+        for back, _ in self.logged(r"back for A5\) detected", 0, 9e12):
+            # 离场的写法有好几种 (大招起手, A1 起手, 接着上次), 从回场往前找
+            leaves = self.logged("黑羽 -> ", back - 8, back)
+            left = max((at for at, _ in leaves), default=back - 1.5)
+            if self.hit("Evolve_Melee4", left - 0.3, back):
                 continue
             if self.happened("sound cue heard: blackbird_a4", left, back + 0.2):
                 self.notes.append((left, "A4 场下打出但没打中"))
