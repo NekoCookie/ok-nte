@@ -10,17 +10,18 @@ from src.char.core.CharRegistry import char_registry
 from src.char.Nitsa import Nitsa
 from src.char.Requiem import Requiem
 from src.lw import nitsa_gauge as ng
+from src.lw import nitsa_requiem_axis as axis
 from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
 from src.lw.nitsa_main_dps import (
     NitsaMainDps,
     Step,
     nitsa_allows_switch_in,
     nitsa_holds_ultimate,
-    nitsa_only_borrows_requiem,
-    nitsa_skips_requiem_normals,
     nitsa_wants_field,
     nitsa_wants_skill_first,
+    requiem_overlap_claims,
 )
+from src.lw.nitsa_requiem_axis import nitsa_overlap_partner
 
 
 def draw(points=0.0, full=False, hyper=False, flames=0, heart=False, scale=1.0):
@@ -180,6 +181,11 @@ def _team(game, chars=()):
         task.chars.append(char)
     sakiri, requiem, haniel, nitsa = task.chars
     requiem.real_skill_return_locked = lambda: False
+    requiem.skill_available = lambda *_a: False
+    requiem.cast_at, requiem.last_perform = -1.0, -1.0
+    requiem.real_skill_cast_at = lambda: requiem.cast_at
+    sakiri.casts = [game.now - 60]
+    sakiri.lw_ultimate_times = lambda: sakiri.casts
     haniel.recently_used_resource = lambda: False
     haniel.has_skill_resource = lambda: False
     nitsa.is_cycle_full = lambda: False
@@ -202,6 +208,7 @@ def _team(game, chars=()):
         game.normal()
         game.advance(seconds)
 
+    nitsa.normal_attack = game.normal
     nitsa.send_skill_key = send_skill_key
     nitsa.continues_normal_attack = normals
 
@@ -222,9 +229,133 @@ class TestTurn(unittest.TestCase):
         self.assertIs(entry.char_cls, NitsaMainDps)
         self.assertTrue(issubclass(NitsaMainDps, Nitsa))
 
+    def _overlap(self, game, away=None):
+        team = _team(game)
+        team.nitsa.unheard_strings = axis.UNHEARD_STRINGS  # the listener is off
+        team.on_field(team.nitsa)
+        team.nitsa.switch_in_key_at = game.now - 0.35
+        if away is not None:
+            team.nitsa.string_left_at = team.nitsa.switch_in_key_at - away
+        team.nitsa._turn()
+        return team.nitsa
+
+    def test_overlap_leaves_with_the_fourth_normal_queued(self):
+        game = _Game()
+        game.skill_ready_at = 999
+        nitsa = self._overlap(game)
+        third = axis.NITSA_THIRD - 0.35
+        self.assertAlmostEqual(game.now - 100, third + axis.NITSA_LEAVES, delta=0.1)
+        self.assertEqual(nitsa.string_left_at, game.now)
+        nitsa.click_ultimate.assert_not_called()
+
+    def test_overlap_goes_on_with_the_fifth_normal_before_her_skill(self):
+        for away, first in ((1.2, axis.NITSA_FIFTH_DONE - 0.35), (1.6, 0.0)):
+            with self.subTest(away=away):
+                game = _Game()
+                self._overlap(game, away=away)
+                pressed = game.pressed[0][1] - 100
+                self.assertAlmostEqual(pressed, first, delta=0.1)
+                cast = game.pressed[-1][1] - 100  # a key during a normal is repeated
+                leaves = cast + axis.NITSA_THIRD_AFTER_SKILL + axis.NITSA_LEAVES
+                self.assertAlmostEqual(game.now - 100, leaves, delta=0.15)
+
+    def test_a_dodge_starts_the_string_over(self):
+        game = _Game(dodge_at=(101.0,))
+        game.skill_ready_at = 999
+        self._overlap(game)
+        leaves = 1.0 + axis.NITSA_THIRD_AFTER_DODGE + axis.NITSA_LEAVES
+        self.assertAlmostEqual(game.now - 100, leaves, delta=0.15)
+
+    def test_overlap_leaves_by_the_sound_of_the_third_normal(self):
+        for dodges, sounds, leaves in (
+            ((), (102.0,), 2.0 + axis.THIRD_HEARD_LEAVES),
+            ((102.1,), (102.0, 104.0), 4.0 + axis.THIRD_HEARD_LEAVES),  # cut off, plays again
+        ):
+            with self.subTest(dodges=dodges):
+                game = _Game(dodge_at=dodges)
+                game.skill_ready_at = 999
+                team = _team(game)
+                team.on_field(team.nitsa)
+                team.task.lw_sound_cue_heard_at = lambda name, game=game, sounds=sounds: max(
+                    [at for at in sounds if at <= game.now], default=99.0
+                )
+                team.nitsa._turn()
+                self.assertAlmostEqual(game.now - 100, leaves, delta=0.06)
+
+    def test_requiem_leaves_once_her_skill_icon_is_dark(self):
+        for waiting, leaves in ((True, axis.REQUIEM_LEAVES - 0.35), (False, None)):
+            with self.subTest(waiting=waiting):
+                game = _Game()
+                team = _team(game)
+                requiem = team.requiem
+                requiem.now = lambda game=game: game.now
+                requiem.sleep = game.advance
+                keys = []
+                requiem.send_skill_key = lambda game=game, keys=keys, **_k: keys.append(game.now)
+                # the first key is lost
+                requiem.skill_available = lambda *_a, keys=keys: len(keys) < 2
+                requiem.switch_in_key_at = game.now - 0.35
+                if waiting:
+                    team.nitsa.string_left_at = requiem.switch_in_key_at
+                self.assertTrue(axis.requiem_quick_skill(requiem))
+                self.assertEqual(len(keys), 2)
+                if leaves is None:
+                    leaves = keys[1] - 100 + axis.SKILL_LEAVE
+                self.assertAlmostEqual(game.now - 100, leaves, delta=0.06)
+
+                requiem.skill_available = lambda *_a: True
+                self.assertFalse(axis.requiem_quick_skill(requiem))
+
+    def test_requiem_hurries_only_for_a_waiting_fifth_normal(self):
+        for left, leaves in ((0.05, axis.REQUIEM_LEAVES), (None, axis.REQUIEM_LEAVES_LATE)):
+            with self.subTest(left=left):
+                game = _Game()
+                team = _team(game)
+                requiem = team.requiem
+                requiem.now = lambda game=game: game.now
+                requiem.sleep = game.advance
+                requiem.normal_attack = mock.Mock()
+                requiem.has_intro = False
+                requiem.switch_in_key_at = game.now - 0.35
+                if left is not None:
+                    team.nitsa.string_left_at = requiem.switch_in_key_at - left
+                press_g = "src.lw.requiem_g_skill.press_g_once"
+                with mock.patch(press_g, return_value=False) as g:
+                    axis.requiem_overlap_turn(requiem)
+                self.assertEqual(g.called, left is None)
+                self.assertAlmostEqual(game.now - 100, leaves - 0.35, delta=0.05)
+                self.assertGreaterEqual(requiem.normal_attack.call_count, 7)
+
+    def test_overlap_ends_once_she_is_full(self):
+        game = _Game(points=90)
+        team = _team(game)
+        team.on_field(team.nitsa)
+
+        team.nitsa._turn()
+
+        self.assertTrue(team.nitsa.charged)
+        self.assertFalse(game.hyper)  # the lit E waits for the buffs
+        self.assertLess(game.now - 100, 3.0)
+
+    def test_opening_ultimate_then_skill_until_requiem_can_return(self):
+        game = _Game()
+        team = _team(game)
+        team.on_field(team.nitsa)
+        team.requiem.cast_at = game.now
+        team.sakiri.casts = [game.now - 1]
+        team.nitsa.last_ultimate_time = game.now - 300  # an earlier fight
+
+        team.nitsa._turn()
+
+        team.nitsa.click_ultimate.assert_called_once()
+        self.assertEqual(team.nitsa.round_step(), Step.FREE)
+        self.assertAlmostEqual(game.now - 100, axis.FREE_REACTION_FROM, delta=0.3)
+        self.assertGreaterEqual(game.points, 30)
+
     def test_fills_up_in_one_stay_and_keeps_the_burst_for_the_buffs(self):
         game = _Game()
         team = _team(game)
+        team.task.chars.remove(team.requiem)
         team.on_field(team.nitsa)
 
         team.nitsa._turn()
@@ -323,6 +454,7 @@ class TestTurn(unittest.TestCase):
     def test_an_unreadable_display_ends_the_turn(self):
         game = _Game()
         team = _team(game)
+        team.task.chars.remove(team.requiem)
         team.on_field(team.nitsa)
         game.frame = lambda: np.full((1440, 2560, 3), 100, np.uint8)
 
@@ -416,27 +548,92 @@ class TestRound(unittest.TestCase):
         team.on_field(team.sakiri)
         self.assertIsNot(team.nitsa.round_step(), Step.REQUIEM)
 
-    def test_requiem_attacks_only_while_nitsa_waits_for_the_buff(self):
-        team = self.team
-        team.on_field(team.requiem)
-        self.assertEqual(team.nitsa.round_step(), Step.IDLE)
-        self.assertTrue(nitsa_skips_requiem_normals(team.requiem))
-
-        self.charge()
-        self.assertEqual(team.nitsa.round_step(), Step.WAIT)
-        self.assertFalse(nitsa_skips_requiem_normals(team.requiem))
-        self.assertTrue(nitsa_only_borrows_requiem(team.requiem))
-
     def test_an_overlap_team_keeps_requiems_own_play(self):
         team = self.team
-        team.on_field(team.requiem)
-        with mock.patch("src.lw.coaxis.coordinated_axis_partners", return_value=(team.haniel,)):
-            self.assertFalse(nitsa_only_borrows_requiem(team.requiem))
+        self.assertIs(nitsa_overlap_partner(team.requiem), team.nitsa)
+        with mock.patch(
+            "src.lw.nitsa_requiem_axis.coordinated_axis_partners", return_value=(team.haniel,)
+        ):
+            self.assertIsNone(nitsa_overlap_partner(team.requiem))
         with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=team.haniel):
-            self.assertFalse(nitsa_only_borrows_requiem(team.requiem))
+            self.assertIsNone(nitsa_overlap_partner(team.requiem))
         self._drop("nitsa")
-        self.assertFalse(nitsa_only_borrows_requiem(team.requiem))
-        self.assertFalse(nitsa_skips_requiem_normals(team.requiem))
+        self.assertIsNone(nitsa_overlap_partner(team.requiem))
+
+    def test_the_opening_goes_haniel_sakiri_requiem(self):
+        team = self.team
+        team.sakiri.casts = []
+        team.on_field(team.nitsa)
+        team.ready.update(SakiriBuffSupport=True, BuffSupport=True, Requiem=True)
+        self.assertEqual(team.nitsa.round_step(), Step.HANIEL)
+        self.assertFalse(nitsa_holds_ultimate(team.haniel))
+        self.assertTrue(nitsa_holds_ultimate(team.sakiri))
+
+        team.on_field(team.haniel)
+        team.ready["BuffSupport"] = False
+        self.assertEqual(team.nitsa.round_step(), Step.SAKIRI)
+
+        team.on_field(team.sakiri)
+        team.ready["SakiriBuffSupport"] = False
+        team.sakiri.casts = [self.game.now]
+        team.sakiri.last_ultimate_time = self.game.now
+        self.assertEqual(team.nitsa.round_step(), Step.REQUIEM)
+        self.assertTrue(requiem_overlap_claims(team.requiem))
+
+    def test_requiem_comes_back_for_the_free_reaction(self):
+        team = self.team
+        team.requiem.last_perform = self.game.now - 1
+        team.requiem.cast_at = self.game.now
+        team.on_field(team.requiem)  # nobody slips in between her skill and Nitsa
+        self.assertEqual(team.nitsa.round_step(), Step.FILL)
+        self.assertEqual(self.allowed(), ["requiem", "nitsa"])
+
+        team.on_field(team.nitsa)
+        self.assertEqual(team.nitsa.round_step(), Step.FILL)
+        self.assertEqual(self.allowed(), ["nitsa"])
+        self.game.now += 3.3
+        self.assertEqual(team.nitsa.round_step(), Step.FREE)
+        self.assertEqual(self.allowed(), ["requiem", "nitsa"])
+        with mock.patch("src.char.BaseChar.BaseChar.switch_next_char") as leave:
+            team.nitsa.switch_next_char()
+        self.assertTrue(leave.call_args.kwargs["free_intro"])
+
+        team.requiem.last_perform = self.game.now
+        self.assertNotEqual(team.nitsa.round_step(), Step.FREE)
+        team.requiem.last_perform = self.game.now - 10
+        self.game.now += 2  # too late for it
+        self.assertNotEqual(team.nitsa.round_step(), Step.FREE)
+
+    def test_no_free_reaction_when_full_or_without_her_passive(self):
+        team = self.team
+        team.requiem.last_perform = self.game.now - 1
+        team.requiem.cast_at = self.game.now
+        team.on_field(team.nitsa)
+        team.nitsa.lw_on_element_reaction(team.requiem)
+        self.game.now += 10
+        team.requiem.cast_at = self.game.now
+        self.assertNotEqual(team.nitsa.round_step(), Step.FILL)
+        self.game.now += 5
+        team.requiem.cast_at = self.game.now
+        self.assertEqual(team.nitsa.round_step(), Step.FILL)  # ready again when she is back
+        self.charge()
+        self.assertNotEqual(team.nitsa.round_step(), Step.FILL)
+
+    def test_full_long_before_sakiris_next_ultimate_bursts_at_once(self):
+        team = self.team
+        team.on_field(team.nitsa)
+        self.charge()
+        for age, step in ((16, Step.BURST), (23, Step.WAIT)):
+            team.sakiri.last_ultimate_time = self.game.now - age
+            self.assertEqual(team.nitsa.round_step(), step)
+
+    def test_the_two_take_turns_until_nitsa_is_full(self):
+        team = self.team
+        team.on_field(team.nitsa)
+        self.assertTrue(requiem_overlap_claims(team.requiem))
+        self.charge()
+        self.assertEqual(team.nitsa.round_step(), Step.WAIT)
+        self.assertFalse(requiem_overlap_claims(team.requiem))
 
     def test_haniel_leads_with_her_skill(self):
         team, haniel = self.team, self.team.haniel

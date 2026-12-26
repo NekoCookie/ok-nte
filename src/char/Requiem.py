@@ -26,8 +26,12 @@ from src.lw.coaxis import (
 from src.lw.combat_templates import MainDps
 from src.lw.nitsa_main_dps import (  # [lw]
     nitsa_allows_switch_in,
-    nitsa_only_borrows_requiem,
-    nitsa_skips_requiem_normals,
+    requiem_overlap_claims,
+)
+from src.lw.nitsa_requiem_axis import (  # [lw]
+    nitsa_overlap_partner,
+    requiem_overlap_turn,
+    requiem_quick_skill,
 )
 from src.lw.requiem_actions import RequiemActionsMixin
 from src.lw.requiem_g_skill import trigger_ready_g  # [lw]
@@ -204,7 +208,7 @@ class Requiem(RequiemActionsMixin, MainDps):
 
     def describe_role(self):
         profile = super().describe_role()
-        if not coaxis_idle_allowed(self) or nitsa_skips_requiem_normals(self):  # [lw]
+        if not coaxis_idle_allowed(self) or nitsa_overlap_partner(self) is not None:  # [lw]
             return replace(profile, max_field_time=0)
         return profile
 
@@ -328,6 +332,19 @@ class Requiem(RequiemActionsMixin, MainDps):
             priority_ready=lambda _: False,
         )
 
+        # [lw] Overlap with Nitsa: G or three normals; after her Q only G.
+        overlap, after_ultimate = (
+            self.planner_action(
+                tags={ActionTag.LEGACY_COMBO, ActionTag.DAMAGE},
+                slot=ActionSlot.LEGACY_COMBO,
+                execute=lambda _, used=used: requiem_overlap_turn(self, used_ultimate=used),
+                name=f"{self}_nitsa_overlap",
+                reason="requiem overlaps with nitsa",
+                priority_ready=lambda _: False,
+            )
+            for used in (False, True)
+        )
+
         def entry():
             if setup_relay(self):  # [lw] 大招准备中, 不站场直接交给下一步
                 yield relay
@@ -336,17 +353,22 @@ class Requiem(RequiemActionsMixin, MainDps):
             # Do not restart the ordinary entry flow with Q or coaxis before switch_next_char().
             if self.should_force_off_field():
                 return
-            # [lw] 妮夏队: 安魂曲只上来放大招, 技能和环合, 不按G也不普攻, 打完就把场让给妮夏。
-            brief = nitsa_skips_requiem_normals(self)
-            if brief:
+            # [lw] 和妮夏合轴: 真技能先放(5秒内换回来有免费环合), 再放大招, 切远程或打 3A 预 4 就走。
+            if nitsa_overlap_partner(self) is not None:
                 self._pending_double_4a = None
+                self._check_combat_alive()
+                if self.skill_available():
+                    if (yield real_skill if self.is_real_skill_now() else free_skill):
+                        return
+                yield after_ultimate if (yield ultimate) else overlap
+                return
             # 续打窗口外部分优先: 闪避那1秒窗口已在 execute_dodge 打了前段前半, 这里无缝接剩余,
             # 跳过技能OCR(免在双4a中间插延迟打乱节奏)。
             if self._pending_double_4a is not None:
                 yield combo_continue
                 return
             # G技能: 图标变了=就绪, 第一优先级按G(在大招/技能之前); 按了就结束本轮决策。
-            if not nitsa_only_borrows_requiem(self) and self._maybe_trigger_g_skill():
+            if self._maybe_trigger_g_skill():
                 return
             # Test switch only disables E/Q. Keep G and an enabled coordinated axis intact
             # so the paired normal-attack timing can still be tested in actual combat.
@@ -364,12 +386,13 @@ class Requiem(RequiemActionsMixin, MainDps):
                     # [lw] 开场真技能留给第一次黯星: 本轮只打合轴/双4a。
                 elif bool((yield free_skill)):
                     return  # 免费技: 留场接平A
-            if used_ultimate or brief:
+            if used_ultimate:
                 return
             yield field_action  # 双4a, 或实战开关启用后的无资源合轴
 
         return self.plan(
-            ultimate, real_skill, free_skill, field_action, combo_continue, entry=entry
+            ultimate, real_skill, free_skill, field_action, combo_continue, entry=entry,
+            claims=requiem_overlap_claims(self),  # [lw]
         )
 
     def _execute_setup_relay(self, context=None):
@@ -403,6 +426,7 @@ class Requiem(RequiemActionsMixin, MainDps):
             setup_relay(self)
             or getattr(self, "_coaxis_switch_pending", False)
             or getattr(self, "_free_skill_switch_pending", False)
+            or nitsa_overlap_partner(self) is not None
         ):
             return
         super().wait_switch_cd()
@@ -442,6 +466,15 @@ class Requiem(RequiemActionsMixin, MainDps):
             and setup_allows_switch_in(self)
             and nitsa_allows_switch_in(self)  # [lw]
         )
+
+    def lw_switch_in_started(self):  # [lw] 合轴按换人按键的时刻卡点
+        self.switch_in_key_at = self.now()
+
+    def real_skill_cast_at(self) -> float:  # [lw]
+        """When this combat's last real skill went on cooldown, or -1."""
+
+        until = getattr(self, "real_skill_return_lock_until", 0.0)
+        return until - self.REAL_SKILL_RETURN_LOCK if until > 0 else -1.0
 
     def real_skill_return_locked(self) -> bool:
         return clock.now() < getattr(self, "real_skill_return_lock_until", 0.0)
@@ -911,6 +944,11 @@ class Requiem(RequiemActionsMixin, MainDps):
     def _try_land_real_skill(self):
         """放一次真技能并确认是否真进了**长CD**(= 放成功)。是→安排 overlap, 返回 True。
         还就绪(没按出去)/进短CD(被闪避打断的假成功)→ 返回 False, 交给 settle 补放/校准。"""
+        if nitsa_overlap_partner(self) is not None:  # [lw] 妮夏等着接 A5, 图标变暗就走
+            if not requiem_quick_skill(self):
+                return False
+            self._mark_real_skill_overlap("cast, icon dark")
+            return True
         if not self.lw_click_skill_with_settlement(  # [lw]
             cooldown=self.REAL_SKILL_CD,
             max_duration=self.REAL_SKILL_RETRY_MAX_DURATION,

@@ -106,3 +106,18 @@ def trigger_ready_g(char, *, not_before: float | None = None) -> bool:
             return True
     char.logger.warning("G技能: 补按达到上限后图标仍就绪, 尚未确认触发")
     return True
+
+
+def press_g_once(char) -> bool:
+    """Press a ready G without waiting for its icon, which changes only 1.2s later."""
+
+    config_task = char._jump_task()
+    if config_task is None or not config_task.config.get(config_task.CONF_G_SKILL_ENABLE):
+        return False
+    char.task.next_frame()
+    confs = char._g_icon_confs()
+    if confs is None or char._g_icon_ready(*confs) is not True:
+        return False
+    char.logger.info(f"G技能: 按一次就走(番茄{confs[1]:.2f}>平底锅{confs[0]:.2f}), 下次上场再看图标")
+    char.task.send_key(char.G_SKILL_KEY, down_time=INPUT_DOWN_TIME)
+    return True

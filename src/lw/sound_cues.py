@@ -27,6 +27,7 @@ BLACKBIRD_HEAVY = "blackbird_heavy"
 BLACKBIRD_A3 = "blackbird_a3"
 BLACKBIRD_A4 = "blackbird_a4"
 PARRY = "parry"
+NITSA_A3 = "nitsa_a3"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,16 @@ CUES = {
     # Also tells when an enhanced E may have been lost to the counter.
     # 21 of 21 at 0.35 or more, anything else 0.14 at most.
     PARRY: SoundCue((CueClip("parry.wav", 0.25),)),
+    # The swing of Nitsa's third normal, three sounds in turn, averaged over a 95s recording of
+    # her normals alone: 23 of 23 at 0.50 or more, anything else 0.18 at most. It starts 0.27s
+    # before the hit, so a normal that misses is heard too.
+    NITSA_A3: SoundCue(
+        (
+            CueClip("nitsa_a3_1.wav", 0.35, 4000),
+            CueClip("nitsa_a3_2.wav", 0.35, 1500),
+            CueClip("nitsa_a3_3.wav", 0.35, 4000),
+        )
+    ),
 }
 
 

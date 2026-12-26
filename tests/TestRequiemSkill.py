@@ -122,36 +122,38 @@ class TestRequiemRealSkillReturnLock(unittest.TestCase):
 
 
 class TestRequiemWithNitsa(unittest.TestCase):
-    def run_entry(self, skips, **state):
+    def run_entry(self, **state):
         requiem = make_requiem(FakeClock(), **state)
         requiem._pending_double_4a = object()
-        requiem._run_double_4a_outside = mock.MagicMock()
         requiem.cast_real_skill = mock.MagicMock(return_value=True)
         requiem._burst_ultimate_ready = mock.MagicMock(
             return_value=state.get("click_ultimate", False)
         )
         with (
-            mock.patch("src.char.Requiem.nitsa_only_borrows_requiem", return_value=True),
-            mock.patch("src.char.Requiem.nitsa_skips_requiem_normals", return_value=skips),
+            mock.patch("src.char.Requiem.nitsa_overlap_partner", return_value=object()),
+            mock.patch("src.char.Requiem.requiem_overlap_claims", return_value=[]),
+            mock.patch("src.char.Requiem.requiem_overlap_turn", return_value=True) as turn,
         ):
             run_requiem_plan(requiem)
-            self.assertEqual(requiem.describe_role().max_field_time == 0, skips)
+            self.assertEqual(requiem.describe_role().max_field_time, 0)
         requiem._maybe_trigger_g_skill.assert_not_called()
-        return requiem
-
-    def test_without_q_or_e_she_leaves_at_once(self):
-        requiem = self.run_entry(True, skill_available=False)
-        requiem._run_double_4a_outside.assert_not_called()
         requiem.idle_normal_attack.assert_not_called()
+        return requiem, turn
 
-    def test_her_ultimate_and_skill_still_come_out(self):
-        requiem = self.run_entry(True, click_ultimate=True)
-        requiem.click_ultimate.assert_called_once()
+    def test_her_real_skill_goes_before_the_ultimate(self):
+        requiem, turn = self.run_entry(click_ultimate=True)
         requiem.cast_real_skill.assert_called_once()
+        requiem.click_ultimate.assert_not_called()
+        turn.assert_not_called()
 
-    def test_she_attacks_while_nitsa_waits(self):
-        requiem = self.run_entry(False, skill_available=False)
-        requiem._run_double_4a_outside.assert_called_once()
+    def test_ultimate_then_g(self):
+        requiem, turn = self.run_entry(skill_available=False, click_ultimate=True)
+        requiem.click_ultimate.assert_called_once()
+        turn.assert_called_once_with(requiem, used_ultimate=True)
+
+    def test_without_q_or_e_she_overlaps(self):
+        requiem, turn = self.run_entry(skill_available=False)
+        turn.assert_called_once_with(requiem, used_ultimate=False)
 
 
 class TestRequiemGInput(unittest.TestCase):

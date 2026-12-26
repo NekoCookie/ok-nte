@@ -1,14 +1,15 @@
 """[lw] Nitsa main-DPS template: her whole burst in one stay, under the supports' buffs.
 
-User 2026-12-27: Sakiri Q+E, Requiem Q+E, then Nitsa plays her full set; Haniel E+Q goes into
-the gap after the burst (3.8s on field before it cost more than her buffs gave). Her set
+The rotation (user 2026-12-27, from a guide): Haniel E+Q, Sakiri Q+E, Requiem's E, Nitsa's Q+E,
+Requiem back for a free reaction, Q and G, then the two overlap (``nitsa_requiem_axis``) until
+Nitsa is full and bursts. Later rounds start with Sakiri once Nitsa is full. Her set
 needs 100 thoughts first (E 30, five normals 40), then E enters Hyperempathy, three more E
 give three layers, the held attack (Checkmate) spends them and strengthens her Q.
 
 What battle reports showed that day:
 
-- The thoughts stay while she is off field, so she fills them before the round and only the
-  burst itself (about 8s) runs under the buffs. No support ultimate starts before that.
+- The thoughts stay while she is off field, so after the opening she fills them before Sakiri's
+  Q and only the burst itself (about 8s) runs under the buffs.
 - Sakiri's Q is the buff that counts (her attack 2411 -> 3532, 20s); Haniel's adds about 180
   attack and crit damage for 10s, her E about 200 attack for 12s, its clock stopped during
   her Q. Ultimate time stops pause all of them.
@@ -23,18 +24,30 @@ from src.char.Nitsa import Nitsa
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.nitsa_gauge import NitsaGauge, read_nitsa_gauge
+from src.lw.nitsa_requiem_axis import (
+    FREE_REACTION_FROM,
+    FREE_REACTION_UNTIL,
+    nitsa_overlap_partner,
+    nitsa_string,
+)
 
 SAKIRI_BUFF = 20.0
 # Seconds since Sakiri's Q, without ultimate time stops.
-REQUIEM_UNTIL = 3.5  # Requiem's Q and E take about 4s
+REQUIEM_UNTIL = 3.5
 REQUIEM_LEAVES = 6.0  # already on field, she still gets her Q out until then
-BURST_UNTIL = SAKIRI_BUFF - 9.0  # the burst up to her Q
+# Sakiri's Q came back after 28s at the earliest (24 fights). Full before this age of it, Nitsa
+# bursts at once: waiting cost 13s and a whole burst (live 2026-12-27 06:39:16).
+SAKIRI_SOON = 22.0
+REACTION_PASSIVE_CD = 18.0  # her passive makes most of a reaction, 300k or more
 
 
 class Step(Enum):
     OFF = "off"  # no round in this team: she bursts whenever she is full
     IDLE = "idle"  # not full, no support ultimate waiting
     CHARGE = "charge"  # Sakiri's Q waits for her thoughts
+    FILL = "fill"  # on field until Requiem can come back for the free reaction
+    FREE = "free"  # Requiem comes back for it
+    HANIEL = "haniel"  # opens the fight
     WAIT = "wait"  # full, waiting for Sakiri's Q
     SAKIRI = "sakiri"
     REQUIEM = "requiem"
@@ -56,14 +69,18 @@ def nitsa_allows_switch_in(char) -> bool:
         return True
     step = nitsa.round_step()
     if char is nitsa:
-        return step in (Step.OFF, Step.IDLE, Step.CHARGE, Step.BURST)
+        return step in (Step.OFF, Step.IDLE, Step.CHARGE, Step.FILL, Step.BURST)
     if step is Step.SAKIRI:
         return char is nitsa.team_sakiri()
-    if step is Step.REQUIEM:
+    if step in (Step.REQUIEM, Step.FREE):
         return char is nitsa.team_requiem()
+    if step is Step.HANIEL:
+        return char is nitsa.team_haniel()
+    if step is Step.CHARGE and char is nitsa.team_requiem():
+        return nitsa_overlap_partner(char) is nitsa
     if char is nitsa.team_haniel() and nitsa.ring_waits_for_requiem():
         return False
-    return step not in (Step.CHARGE, Step.BURST)
+    return step not in (Step.CHARGE, Step.FILL, Step.BURST)
 
 
 def nitsa_holds_ultimate(char) -> bool:
@@ -78,6 +95,8 @@ def nitsa_holds_ultimate(char) -> bool:
         # Her ready Q asks for the field ahead of an element reaction, so it stays hidden until
         # Nitsa has handed her full ring to Requiem (300k or more each time).
         step = nitsa.round_step()
+        if step is Step.HANIEL:
+            return False
         return step not in (Step.OFF, Step.IDLE, Step.WAIT) or nitsa.ring_waits_for_requiem()
     return False
 
@@ -91,29 +110,18 @@ def nitsa_wants_skill_first(char) -> bool:
     )
 
 
-def nitsa_only_borrows_requiem(requiem) -> bool:
-    """Requiem comes in for her Q, E and the reaction only; an overlap team keeps its own play.
+def requiem_overlap_claims(requiem) -> list:
+    """Requiem's turn in the round, or her next stint of the overlap."""
 
-    Reports of 2026-12-27: all of a reaction entry's big hits land within 1.7s, then G (0.9s)
-    and normals (1.5s) made about 20k a second where Nitsa makes 40k. Her two styles deal the
-    same (Q 12.34 against 12.54 x attack), so G buys nothing here.
-    """
-
-    from src.lw.blackbird_sub_dps import team_blackbird
-    from src.lw.coaxis import coordinated_axis_partners
-
-    nitsa = team_nitsa(requiem)
-    return (
-        nitsa is not None
-        and team_blackbird(nitsa) is None
-        and not coordinated_axis_partners(requiem)
-    )
-
-
-def nitsa_skips_requiem_normals(requiem) -> bool:
-    """While Nitsa waits full for Sakiri's Q somebody has to attack, so not then."""
-
-    return nitsa_only_borrows_requiem(requiem) and nitsa_wants_field(requiem)
+    nitsa = nitsa_overlap_partner(requiem)
+    if nitsa is None or requiem.is_current_char:
+        return []
+    step = nitsa.round_step()
+    if step in (Step.REQUIEM, Step.FREE):
+        return [FieldClaim.strict(reason=f"nitsa {step.value}")]
+    if nitsa.is_current_char and step in (Step.OFF, Step.IDLE, Step.CHARGE):
+        return [FieldClaim.normal(reason="requiem overlaps with nitsa")]
+    return []
 
 
 def nitsa_wants_field(char) -> bool:
@@ -129,7 +137,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     CHARGE_LIMIT = 8.0  # one stay; E, five normals and E take about 7.5s
     CHARGE_GUARD = 15.0  # Sakiri's ready Q waits no longer than this for her
-    WAIT_LIMIT = 12.0  # full for this long without Sakiri's Q: burst without it
+    WAIT_LIMIT = 5.0  # full for this long without Sakiri's Q: burst without it
     SKILL_CD = 16.0
     INPUT_INTERVAL = 0.15
     ENTER_LIMIT = 2.5
@@ -161,6 +169,10 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self._second_layer_at = self._third_layer_at = -1.0
         self._ready_frame = None
         self._ready = {}
+        self.switch_in_key_at = -1.0
+        self.string_left_at = -1.0
+        self.unheard_strings = 0
+        self.last_reaction_at = -1.0
 
     # Round
 
@@ -231,6 +243,23 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         ):
             return Step.OFF
         sakiri_ready = self._ultimate_on_screen(sakiri)
+        requiem = self.team_requiem()
+        overlap = requiem is not None and nitsa_overlap_partner(requiem) is self
+        if overlap and (step := self._free_reaction_step(requiem)):
+            return step
+        buff_age = self._elapsed(sakiri.last_ultimate_time)
+        if not sakiri.lw_ultimate_times() and sakiri_ready:
+            haniel = self.team_haniel()
+            if haniel is not None and self._ultimate_on_screen(haniel):
+                return Step.HANIEL
+            return Step.SAKIRI
+        on_field = requiem is not None and requiem.is_current_char
+        if (
+            buff_age < (REQUIEM_LEAVES if on_field else REQUIEM_UNTIL)
+            and not (self.charged and self.is_current_char)  # do not send her off again
+            and self._requiem_ready()
+        ):
+            return Step.REQUIEM
         if not self.charged:
             if not sakiri_ready:
                 self.sakiri_waits_since = -1.0
@@ -240,16 +269,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             waited = self._elapsed(self.sakiri_waits_since)
             return Step.CHARGE if waited < self.CHARGE_GUARD else Step.OFF
         self.sakiri_waits_since = -1.0
-        buff_age = self._elapsed(sakiri.last_ultimate_time)
-        if buff_age < BURST_UNTIL:
-            if self.is_current_char:
-                return Step.BURST  # do not send her off for a mate who became ready late
-            requiem = self.team_requiem()
-            on_field = requiem is not None and requiem.is_current_char
-            if buff_age < (REQUIEM_LEAVES if on_field else REQUIEM_UNTIL) and (
-                self._requiem_ready()
-            ):
-                return Step.REQUIEM
+        if buff_age < SAKIRI_SOON:
             return Step.BURST
         if sakiri_ready:
             return Step.SAKIRI
@@ -260,8 +280,25 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         return (
             requiem is not None
             and not requiem.real_skill_return_locked()
-            and self._ultimate_on_screen(requiem)
+            and (self._ultimate_on_screen(requiem) or requiem.skill_available())
         )
+
+    def _free_reaction_step(self, requiem) -> Step | None:
+        """Between Requiem's real skill and her return for the free reaction."""
+
+        cast_at = requiem.real_skill_cast_at()
+        if cast_at < 0 or requiem.last_perform > cast_at:
+            return None  # she has been back already
+        age = self._elapsed(cast_at)
+        back_at = max(0.0, FREE_REACTION_FROM - age)
+        if self.charged or self._elapsed(self.last_reaction_at) + back_at < REACTION_PASSIVE_CD:
+            return None  # a burst is worth more; without her passive the reaction is weak
+        if requiem.is_current_char or age < FREE_REACTION_FROM:
+            return Step.FILL
+        return Step.FREE if age < FREE_REACTION_UNTIL else None
+
+    def lw_on_element_reaction(self, other):
+        self.last_reaction_at = self.now()
 
     def ring_waits_for_requiem(self) -> bool:
         """Nitsa on field with a full ring that Requiem can come in on."""
@@ -314,7 +351,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         claims = []
         if not self.is_current_char:
             step = self.round_step()
-            if step in (Step.BURST, Step.CHARGE):
+            if step in (Step.BURST, Step.CHARGE, Step.FILL):
                 claims.append(FieldClaim.strict(reason=f"nitsa {step.value}"))
             elif step is not Step.WAIT:
                 claims.append(FieldClaim.normal(reason="nitsa fills her thoughts"))
@@ -326,14 +363,67 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     def _turn(self) -> bool:
         bursted = False
+        step = self.round_step()
+        if step is Step.FILL:
+            self._fill()
+            return True
+        if step in (Step.HANIEL, Step.SAKIRI, Step.REQUIEM, Step.FREE):
+            return True  # a teammate's turn
         gauge = self._look()
         in_burst = gauge is not None and (gauge.hyper or gauge.flames > 0)
         if not self.charged and not in_burst:
-            in_burst = self._charge()
+            requiem = self.team_requiem()
+            if requiem is not None and nitsa_overlap_partner(requiem) is self:
+                self._overlap_stint()
+            else:
+                in_burst = self._charge()
         if in_burst or (self.charged and self.round_step() in (Step.BURST, Step.OFF)):
             bursted = self._burst()
         self._sync_blackbird_ult(release=bursted)
         return True
+
+    def switch_next_char(self, post_action=None, free_intro=False):
+        free_intro = free_intro or self.round_step() is Step.FREE
+        super().switch_next_char(post_action=post_action, free_intro=free_intro)
+
+    # Overlap with Requiem
+
+    def lw_switch_in_started(self):
+        self.switch_in_key_at = self.now()
+
+    def _fill(self) -> None:
+        """Q in the opening, E and normals until Requiem can come back."""
+
+        self._look()
+        casts = self.team_sakiri().lw_ultimate_times()
+        if len(casts) == 1 and self.last_ultimate_time < casts[0] and self.ultimate_available():
+            self.click_ultimate()
+
+        def back():
+            self._look()
+            return self.round_step() is not Step.FILL
+
+        nitsa_string(self, stop=back)
+        while self.round_step() is Step.FILL:
+            self.continues_normal_attack(0.1)
+        self._look()
+
+    def _overlap_stint(self) -> None:
+        """Fifth normal, E and three more, the fourth landing off field; ends once full."""
+
+        gauge = self._look()
+        before = gauge.points if gauge else -1
+
+        def full():
+            self._look()
+            return self.charged
+
+        ended = nitsa_string(self, stop=full)
+        gauge = self._look()
+        self.logger.info(
+            f"nitsa overlap stint: thoughts {before:.0f} -> "
+            f"{gauge.points if gauge else -1:.0f}, {ended}"
+        )
 
     # Reading
 
@@ -353,7 +443,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     # Inputs
 
-    def _press_skill(self) -> None:
+    def press_skill(self) -> None:
         self.send_skill_key(down_time=0.05)
         self.last_skill_time = self.now()
 
@@ -375,7 +465,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             # Her own press, not click_skill(): the thoughts from E can light the icon again,
             # and a retry would then enter Hyperempathy before the buffs.
             if self.now() - pressed_at > 0.4 and self.skill_available():
-                self._press_skill()
+                self.press_skill()
                 pressed_at = self.now()
                 self.sleep(0.1)
                 continue
@@ -431,7 +521,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
                 if not seen_hyper and self.now() - start > self.ENTER_LIMIT:
                     break
                 if gauge.hyper or gauge.full:
-                    self._press_skill()
+                    self.press_skill()
             self.sleep(self.INPUT_INTERVAL)
         return flames
 
