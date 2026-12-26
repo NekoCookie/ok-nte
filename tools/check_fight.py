@@ -40,6 +40,7 @@ A4_AFTER_LEAVING = 1.3
 LATE_RETURN = 0.8  # A4 打中到黑羽上场, 平时 0.7 秒左右
 LATE_HEAVY = 0.36  # 残虹重击第一下平时在收工前约 0.5 秒打中
 TAIL_COVERED = 1.6  # 上一套收工后 1.5-2.0 秒尾巴才打完
+LOG_BREAK = 15.0  # 战斗里日志不会断这么久
 STALL = 2.0  # 这么久谁都没打出伤害 (大招演出除外)
 
 
@@ -67,6 +68,9 @@ def read_fights() -> list[Fight]:
     lines.sort(key=lambda item: item[0])
     fights, current = [], None
     for at, text in lines:
+        if current is not None and at - current.end > LOG_BREAK:
+            fights.append(current)  # ok 被手动停过, 日志里没有脱战那一行
+            current = None
         if current is None and "load_chars count" in text:
             current = Fight(at, at)
         if current is not None:
