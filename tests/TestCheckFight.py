@@ -111,6 +111,19 @@ class TestCheckFight(unittest.TestCase):
         self.assertEqual(checker.faults, [])
         self.assertEqual(len(checker.excused), 1)
 
+    def test_zankou_ultimates_outlast_the_string(self):
+        # Live 2026-12-27 03:26:00-14: A4 played, then two ultimates took 12 seconds.
+        moves = self.GOOD[:2] + [(24.3, "A1"), (24.9, "A2"), (25.5, "A3"), (26.5, "Q2")]
+        lines = [
+            (10.4, "planner switch_next_char (field time) 黑羽 -> 残虹, has_intro False"),
+            (16.3, "ZankouMainDps:click_ultimate end 4.98"),
+            (22.4, "ZankouMainDps:click_ultimate end 5.12"),
+            (24.0, "switch_next_char (A4 queued, back for A5) detected by char index"),
+        ]
+        checker = self.check(moves, lines)
+        self.assertEqual((checker.faults, len(checker.notes)), ([], 1))
+        self.assertTrue(self.check(moves, lines[:1] + lines[3:]).faults)
+
     def test_zankou_without_his_tail(self):
         done = [(11.0, "zankou coordinated axis complete; handing off to planner")]
         heavy = [(10.0, "Melee1"), (10.5, "Branch1"), (10.6, "Branch2"), (11.3, "Branch3")]

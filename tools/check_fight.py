@@ -184,6 +184,9 @@ class Checker:
             # 残虹放大招等离场太久, 本来就从 A1 起; 重击被格挡吃掉时战报里没有重击, 只看日志
             if restarts and self.happened("string restarts at A1", at, end + 0.5):
                 continue
+            if restarts and self.happened(r"ZankouMainDps:click_ultimate end", at, end):
+                self.notes.append((end, "残虹放大招占了场, 黑羽连段过期, 从 A1 重打"))
+                continue
             back = self.happened("planner action Blackbird", at + 0.3, self.over)
             if following is None and not back:
                 continue  # 之后没再轮到她
@@ -221,7 +224,8 @@ class Checker:
 
         for back, _ in self.logged(r"back for A5\) detected", 0, 9e12):
             # 离场的写法有好几种 (大招起手, A1 起手, 接着上次), 从回场往前找
-            leaves = self.logged(r"switch_next_char.* 黑羽 -> ", back - 8, back)
+            # 残虹连放两个大招要占 12 秒以上
+            leaves = self.logged(r"switch_next_char.* 黑羽 -> ", back - 25, back)
             left = max((at for at, _ in leaves), default=back - 1.5)
             if self.hit("Evolve_Melee4", left - 0.3, back):
                 continue
