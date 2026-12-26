@@ -11,8 +11,8 @@ from pathlib import Path
 
 import numpy as np
 from ok import Logger, get_path_relative_to_exe
-from scipy.signal import correlate
 
+from src.lw.sound_cues import SoundCueMixin, cue_fit
 from src.sound_trigger.capture.base import CAPTURE_SAMPLE_RATE
 from src.utils import clock
 
@@ -50,14 +50,13 @@ class SoundDodgeOutcome:
     anchor_monotonic: float
 
 
-class SoundListenerExtMixin:
+class SoundListenerExtMixin(SoundCueMixin):
     """Publish raw match scores before RU trigger debounce or action arbitration."""
 
     AUDIO_DIAGNOSTIC_CAPTURE = False
     AUDIO_DIAGNOSTIC_SECONDS = 1.0
     AUDIO_HISTORY_SECONDS = 1.5
     AUDIO_SAMPLE_LIMIT = 40
-    CUE_MIN_LOUDNESS = 0.02  # quieter pieces fit anything
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -75,6 +74,7 @@ class SoundListenerExtMixin:
         callback = self.on_scores_updated
         if callback is not None:
             callback(dodge_score, counter_score, partial(self.lw_counter_cue_score, stream))
+        self.lw_match_cues(stream)
 
     def lw_counter_cue_score(self, stream: np.ndarray | None) -> float:
         """How well the perfect dodge cue fits its best 25ms of ``stream``, 0-1.
@@ -83,23 +83,7 @@ class SoundListenerExtMixin:
         (switches, skills) hides the cue. This one only divides by the loudness of the piece
         the cue is compared with."""
 
-        sample = getattr(self, "_counter_sample_waveform", None)
-        if stream is None or sample is None or not 0 < len(sample) <= len(stream):
-            return 0.0
-        size = len(sample)
-        cue = sample - np.mean(sample)
-        norm = np.linalg.norm(cue)
-        if norm == 0:
-            return 0.0
-        fit = correlate(stream, cue / norm, mode="valid", method="fft")
-        total = np.concatenate(([0.0], np.cumsum(stream)))
-        power = np.concatenate(([0.0], np.cumsum(np.square(stream))))
-        mean_part = np.square(total[size:] - total[:-size]) / size
-        loudness = np.sqrt(np.maximum(power[size:] - power[:-size] - mean_part, 0.0))
-        audible = loudness > loudness.max() * self.CUE_MIN_LOUDNESS
-        if not audible.any():
-            return 0.0
-        return float(np.max(fit[audible] / loudness[audible]))
+        return cue_fit(stream, getattr(self, "_counter_sample_waveform", None))
 
     def lw_publish_audio_chunk(self, chunk: np.ndarray, ended_at: float | None = None) -> None:
         """Keep a short rolling buffer and finish requested post-dodge WAV samples."""
@@ -286,6 +270,13 @@ class SoundContextExtMixin:
 
     def lw_bind_score_listener(self, listener) -> None:
         listener.on_scores_updated = self.lw_observe_sound_scores
+        listener.lw_cues_wanted = self._lw_cues_wanted
+
+    def _lw_cues_wanted(self) -> bool:
+        task = getattr(self._trigger, "task", None)
+        if task is None or not self._enable_sound_trigger:
+            return False
+        return getattr(task, "_in_combat", False) is True and not task.executor.paused
 
     def _lw_begin_dodge_confirmation(self, task) -> _DodgeConfirmation:
         with self._context_lock:
@@ -618,6 +609,10 @@ class SoundContextExtMixin:
         trigger = self._trigger
         automatic_dodge_at = getattr(trigger, "last_dodge_time", 0.0) if trigger else 0.0
         return max(automatic_dodge_at, self._lw_manual_perfect_dodge_time)
+
+    def lw_sound_cue_heard_at(self, name: str) -> float:
+        listener = self._listener
+        return listener.lw_cue_heard_at(name) if listener is not None else 0.0
 
     def last_dodge_outcome(self) -> SoundDodgeOutcome | None:
         with self._context_lock:

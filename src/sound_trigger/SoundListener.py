@@ -320,6 +320,7 @@ class SoundListener(SoundListenerExtMixin):  # [lw]
                 continue
 
             if self.is_computation_required and not self.is_computation_required():
+                self.lw_match_cues_while_idle(audio_window)  # [lw] 大招动画里也听倾陷等音效
                 continue
 
             norm_window = self._prepare_stream_waveform(audio_window)  # [lw]

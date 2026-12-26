@@ -1,0 +1,145 @@
+"""[lw] Game sounds that tell a combat event, matched on the audio the dodge listener reads.
+
+User 2026-12-26: the break, the parry and others have a clear sound of their own. A sound is
+heard through cutscenes and effects that cover the screen. Checked by replaying 15 minutes of
+recorded fights through the listener's own windows against the battle report's hits.
+"""
+
+import os
+from dataclasses import dataclass
+
+import numpy as np
+from ok import Logger
+from scipy.signal import butter, correlate, sosfiltfilt
+
+from src.utils import clock
+
+logger = Logger.get_logger(__name__)
+
+MIN_LOUDNESS = 0.02  # quieter pieces fit anything
+HIGH_BAND = 4000
+SAME_SOUND = 0.6  # one sound stays in the 0.2s windows of several checks
+
+BOSS_BREAK = "boss_break"
+BLACKBIRD_HEAVY = "blackbird_heavy"
+BLACKBIRD_A3 = "blackbird_a3"
+
+
+@dataclass(frozen=True, slots=True)
+class SoundCue:
+    clips: tuple[tuple[str, float], ...]  # file and threshold; any of them tells it
+    high_band: bool = False  # only above HIGH_BAND
+
+
+CUES = {
+    # 10 of 10 breaks at 0.41 or more, anything else 0.12 at most; heard 0.41s after the break.
+    BOSS_BREAK: SoundCue((("boss_break.wav", 0.25),)),
+    # The Witch form's heavy: 28 of 29, 2 false in 15 minutes; heard 0.30s after its first hit.
+    BLACKBIRD_HEAVY: SoundCue((("blackbird_heavy.wav", 0.45),)),
+    # The rustle under A3's six hits (user 2026-12-26), a sound of its own next to A4's and the
+    # heavy's. Swings and Zankou's hits cover it below 4kHz. 38 of 39 strings from A1, heard
+    # 0.25s after A3's first hit; A1 and A2 before it reach 0.14, 0.38 and 0.47 on the clips.
+    BLACKBIRD_A3: SoundCue(
+        (
+            ("blackbird_a3_1.wav", 0.34),
+            ("blackbird_a3_2.wav", 0.42),
+            ("blackbird_a3_3.wav", 0.50),
+        ),
+        high_band=True,
+    ),
+}
+
+
+def cue_fit(stream: np.ndarray | None, sample: np.ndarray | None) -> float:
+    """How well ``sample`` fits its best piece of ``stream``, 0-1.
+
+    Only divides by the loudness of the piece it is compared with, so other sounds in the
+    window (switches, skills) do not hide it."""
+
+    if stream is None or sample is None or not 0 < len(sample) <= len(stream):
+        return 0.0
+    size = len(sample)
+    cue = sample - np.mean(sample)
+    norm = np.linalg.norm(cue)
+    if norm == 0:
+        return 0.0
+    fit = correlate(stream, cue / norm, mode="valid", method="fft")
+    total = np.concatenate(([0.0], np.cumsum(stream)))
+    power = np.concatenate(([0.0], np.cumsum(np.square(stream))))
+    mean_part = np.square(total[size:] - total[:-size]) / size
+    loudness = np.sqrt(np.maximum(power[size:] - power[:-size] - mean_part, 0.0))
+    audible = loudness > loudness.max() * MIN_LOUDNESS
+    if not audible.any():
+        return 0.0
+    return float(np.max(fit[audible] / loudness[audible]))
+
+
+def _high_band(stream: np.ndarray, rate: int) -> np.ndarray:
+    return sosfiltfilt(butter(4, HIGH_BAND, "highpass", fs=rate, output="sos"), stream)
+
+
+class SoundCueMixin:
+    """For the listener: remembers when each cue was last heard (``clock`` time)."""
+
+    _lw_cue_samples: dict | None = None
+    lw_cues_wanted = None  # callable: a fight goes on
+
+    def lw_match_cues_while_idle(self, audio_window: np.ndarray) -> None:
+        """Dodges are not matched during ultimate cutscenes, the cues still are: live
+        2026-12-26 12:51:26 a break under Zankou's ultimate went unheard (it fits 0.73)."""
+
+        if callable(self.lw_cues_wanted) and self.lw_cues_wanted():
+            self.lw_match_cues(self._prepare_stream_waveform(audio_window))
+
+    def _lw_load_cue_samples(self) -> dict:
+        samples = {}
+        folder = os.path.dirname(getattr(self, "sample_path", None) or "")
+        for name, cue in CUES.items():
+            try:
+                clips = []
+                for file, threshold in cue.clips:
+                    clip = self._load_and_cache(os.path.join(folder, file))
+                    if cue.high_band:
+                        clip = _high_band(clip, self.used_sr)
+                    clips.append((clip, threshold))
+                samples[name] = clips
+            except Exception as error:  # the dodge listener goes on without it
+                logger.warning(f"sound cue {name} not loaded: {error}")
+        return samples
+
+    def lw_match_cues(self, stream: np.ndarray | None) -> None:
+        if stream is None:
+            return
+        if self._lw_cue_samples is None:
+            self._lw_cue_heard_at = {}
+            self._lw_cue_samples = self._lw_load_cue_samples()
+        high = None
+        for name, clips in self._lw_cue_samples.items():
+            heard_in = stream
+            if CUES[name].high_band:
+                if high is None:
+                    high = _high_band(stream, self.used_sr)
+                heard_in = high
+            for clip, threshold in clips:
+                score = cue_fit(heard_in, clip)
+                if score >= threshold:
+                    break
+            else:
+                continue
+            now = clock.now()
+            if now - self._lw_cue_heard_at.get(name, -SAME_SOUND) >= SAME_SOUND:
+                self._lw_cue_heard_at[name] = now
+                logger.info(f"sound cue heard: {name} ({score:.2f})")
+
+    def lw_cue_heard_at(self, name: str) -> float:
+        """0 when it was not heard yet."""
+
+        return getattr(self, "_lw_cue_heard_at", {}).get(name, 0.0)
+
+
+def cue_heard_at(task, name: str) -> float:
+    """When the cue was last heard, 0 without one or without the listener."""
+
+    read = getattr(task, "lw_sound_cue_heard_at", None)
+    value = read(name) if callable(read) else 0.0
+    return value if isinstance(value, float) else 0.0

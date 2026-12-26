@@ -745,6 +745,72 @@ class TestBlackbirdOverlap(unittest.TestCase):
         a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
         self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
+    def test_a3_normals_go_on_until_the_heavy_is_heard(self):
+        # Battle reports 2026-12-26: 25 of 236 rounds lost A3 as both normals came before the
+        # game takes one; the heavy's hit is heard 0.3s after it.
+        for heard_after, was_heard_at, seconds in (
+            (0.24, 90.0, 0.25),  # the usual heavy: out as soon as it is heard
+            (0.6, 90.0, 0.6),  # a late one: both first normals were too early
+            (9.0, 90.0, 0.65),  # missed: no endless wait
+            (0.24, 0.0, 0.1),  # the sound is off: two normals as before
+            (0.24, -200.0, 0.1),
+        ):
+            with self.subTest(heard_after=heard_after, was_heard_at=was_heard_at):
+                char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+                char.clock = 100.0
+
+                def heard(_name, char=char, before=was_heard_at, after=heard_after):
+                    held = [e[1] for e in char.events if e[0] == "hold_start"]
+                    if not held or char.clock < held[0] + 0.9 + after:  # 0.9s heavy
+                        return before
+                    return held[0] + 0.9 + after
+
+                char.task.lw_sound_cue_heard_at = heard
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                names = [e[0] for e in char.events]
+                taps = [e[1] for e in char.events[names.index("hold") :] if e[0] == "tap"]
+                self.assertAlmostEqual(taps[-1] - taps[0], seconds, delta=0.06)
+                for earlier, later in zip(taps, taps[1:]):
+                    self.assertLessEqual(later - earlier, 0.111)
+                self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
+
+    def test_the_string_from_a1_leaves_once_a3_is_heard(self):
+        # User 2026-12-26: her clear sounds are the anchors, not the seconds. A3 landed 1.5-2.3s
+        # after her entry; leaving before it lost the queued A4.
+        for heard_after, was_heard_at, seconds in (
+            (1.4, 90.0, 1.7),  # heard already: out at the set time
+            (2.0, 90.0, 2.0),
+            (0.5, 90.0, 2.4),  # an earlier string's A3 does not count
+            (9.0, 90.0, 2.4),  # missed: no endless wait
+            (2.0, 0.0, 1.7),  # the sound is off: the set time
+            (2.0, -200.0, 1.7),
+        ):
+            with self.subTest(heard_after=heard_after, was_heard_at=was_heard_at):
+                char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
+                char.clock = 100.0
+
+                def heard(_name, char=char, before=was_heard_at, after=heard_after):
+                    return 100.0 + after if char.clock >= 100.0 + after else before
+
+                char.task.lw_sound_cue_heard_at = heard
+                with mock.patch.object(blackbird_coaxis, "first_string_seconds", return_value=1.7):
+                    self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertAlmostEqual(char.clock - 100.0, seconds, delta=0.06)
+                taps = [e[1] for e in char.events if e[0] == "tap"]
+                for earlier, later in zip(taps, taps[1:]):
+                    self.assertLessEqual(later - earlier, 0.111)
+                self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
+    def test_a_q2_right_after_the_heavy_does_not_wait_for_its_sound(self):
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        char.clock = 100.0
+        char.task.lw_sound_cue_heard_at = lambda _name: 90.0
+        char.witch_q2_goes_next = lambda: True
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
+        self.assertAlmostEqual(char.clock, a3_taps[-1], delta=0.02)
+        self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
+
     def test_normals_keep_a_0_1s_beat_from_the_last_ones_start(self):
         # User 2026-10-19: the input and the icon read fit inside the 0.1s (they took 0.15-
         # 0.19s a normal when the 0.1s sleep came after them).

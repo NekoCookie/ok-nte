@@ -710,6 +710,9 @@ class CombatExtMixin(
 
         return SoundCombatContext().last_dodge_outcome()
 
+    def lw_sound_cue_heard_at(self, name: str) -> float:
+        return SoundCombatContext().lw_sound_cue_heard_at(name)
+
     def diag_cast(self, char_index, cast_at, tag):
         """放招诊断(临时, 验证完删): 专门盯三条未实战验证的路径——真技能被闪避打断→重试、
         放招后留场读CD、辅助技能差就绪等待。打印: 角色、走了哪条分支(tag)、当前技能图标

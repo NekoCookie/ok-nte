@@ -1181,6 +1181,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         has_route = getattr(planner, "has_strict_route", None)
         if callable(has_route) and has_route(self):
             return False
+        return self.witch_q2_goes_next()
+
+    def witch_q2_goes_next(self) -> bool:
         if not self.witch_q2_due() or self.sakiri_q_goes_now() or self.daffodill_breaks_boss():
             return False
         # Zankou's ultimate goes next and her Witch form supports it: Q2 would close it.

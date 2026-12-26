@@ -6,6 +6,9 @@ empties the white bar, which stays there for about 6s and then refills at about 
 only ever lower it. So a white bar that rises after a gold E proves the break, whatever
 covered the moment itself (ultimates also flash white there, so the flash proves nothing).
 A health bar that was drained and is full again (next phase or next boss) allows a new one.
+
+The break also has a sound of its own, heard 0.4s later whatever covers the bars; the white bar
+decides when the sound is off or missed.
 """
 
 from collections import deque
@@ -16,6 +19,7 @@ import cv2
 import numpy as np
 from ok import Logger
 
+from src.lw.sound_cues import BOSS_BREAK, cue_heard_at
 from src.utils import clock
 
 logger = Logger.get_logger(__name__)
@@ -54,6 +58,8 @@ NEARLY_BROKEN = 0.30
 WHITE_FALL = 0.05  # below its last top: hit down, not refilling
 WHITE_REFILL = 0.04  # above its last low: the boss broke, a new bar fills
 WHITE_FRESH = 5.0
+
+BREAK_HEARD_FRESH = 5.0  # an older sound belongs to the fight before
 
 FRESH_BAR = 0.9
 FRESH_BAR_RISE = 0.3
@@ -128,6 +134,7 @@ class BossBreakState:
     white_at: float = -1.0
     white_top: float = 0.0  # highest since the bar last refilled
     white_low: float = 1.0  # lowest since then
+    break_heard_at: float = 0.0
 
     def note_gold_skill(self, now: float, bars: BossBars | None) -> None:
         if bars is not None and bars.white > 0:
@@ -140,6 +147,19 @@ class BossBreakState:
             if bars.white > 0:
                 self._follow_white(now, bars.white)
         self._judge_gold_skill(now, bars)
+
+    def hear_break(self, now: float, heard_at: float) -> None:
+        """The boss broke, by whoever: its white bar is empty and refills from here."""
+
+        if heard_at <= self.break_heard_at or now - heard_at > BREAK_HEARD_FRESH:
+            return
+        self.break_heard_at = heard_at
+        cast = self.pending
+        self.white, self.white_at = 0.0, now
+        self.white_top = self.white_low = 0.0
+        self.points.clear()
+        if cast is not None and EMPTY_WINDOW[0] <= heard_at - cast.cast_at <= EMPTY_WINDOW[1]:
+            self._settle(True, f"heard {heard_at - cast.cast_at:.2f}s after it")
 
     def _follow_white(self, now: float, white: float) -> None:
         self.white, self.white_at = white, now
@@ -253,6 +273,7 @@ class BossBreakMixin:
         if now - state.last_read_at < READ_INTERVAL:
             return
         state.last_read_at = now
+        state.hear_break(now, cue_heard_at(self, BOSS_BREAK))
         state.update(now, read_boss_bars(frame))
 
     def lw_note_gold_skill(self, frame) -> None:
