@@ -15,12 +15,16 @@ if TYPE_CHECKING:
 
 logger = Logger.get_logger(__name__)
 
-HOLD_AFTER_KEY = 0.35  # seconds from the first switch key to the hold
-# One switch loop round (frame, key press, reads) can take this long; within it wait for the
+# Battle reports 2026-12-26, 382 holds: at 0.38s after the switch key or sooner none of 324
+# went wrong (54 of them at 0.30-0.34s); at 0.39s or later 7 of 53 became normals A1-A4 or one
+# normal more, and the heavy and its tail were lost.
+HOLD_AFTER_KEY = 0.32  # seconds from the first switch key to the hold
+# One switch loop round (frame, key press, reads) takes up to 0.16s; within this wait for the
 # point instead of running past it.
-HOLD_LOOKAHEAD = 0.08
-# Not confirmed by now: the game is slow to switch and the hold is on Blackbird.
-CONFIRM_LIMIT = 0.65
+HOLD_LOOKAHEAD = 0.12
+# Not confirmed by now: let go. Reports of 9 releases at 0.65s: he was on field in 7 with the
+# heavy already playing, only the switch showed late (0.69-1.12s); none held Blackbird.
+CONFIRM_LIMIT = 1.1
 
 
 @dataclass(slots=True)

@@ -28,8 +28,9 @@ class FakeClock:
 class FakeTask(EarlyHeavyMixin):
     """The inputs and reads of one switch; the target shows ``lands_after`` its first key."""
 
-    def __init__(self, lands_after=0.42):
+    def __init__(self, lands_after=0.42, frame=FRAME):
         self.clock = FakeClock()
+        self.frame = frame
         self.lands_after = lands_after
         self.key_at = None
         self.events = []
@@ -49,7 +50,7 @@ class FakeTask(EarlyHeavyMixin):
         return nullcontext(self.skip)
 
     def next_frame(self):
-        self.clock.time += FRAME
+        self.clock.time += self.frame
         return object()
 
     def last_dodge_time(self):
@@ -126,6 +127,28 @@ class TestEarlyHeavySwitch(unittest.TestCase):
         self.assertFalse(dodged)
         self.assertEqual(task.names(), ["down", "up"])  # one hold, not a second press
         self.assertAlmostEqual(task.events[1][1] - held_at, 0.86, delta=0.02)
+
+    def test_slow_switch_rounds_do_not_push_the_hold_past_the_limit(self):
+        # Battle reports 2026-12-26: from 0.39s on 7 of 53 holds became normals, before 0.38s
+        # none of 324; a round of 0.12-0.16s used to run past the point.
+        for frame in (0.016, 0.03, 0.05, 0.07, 0.09, 0.11):
+            with self.subTest(frame=frame):
+                task = FakeTask(lands_after=0.6, frame=frame)
+                self.switch(task)
+                self.assertEqual(task.names(), ["down"])
+                self.assertLessEqual(task.events[0][1] - task.key_at, 0.38)
+
+    def test_a_switch_that_shows_late_keeps_the_heavy_already_playing(self):
+        # Live 11:41:59: he was on field and mid-heavy, the switch showed 0.80s after the key.
+        for lands_after in (0.7, 0.8, 0.98):
+            with self.subTest(lands_after=lands_after):
+                task = FakeTask(lands_after=lands_after)
+                zankou = self.switch(task)
+                self.assertEqual(task.names(), ["down"])
+                held_at = task.events[0][1]
+                run_coaxis_heavy_until_sound_dodge(zankou, 0.8, 0.0)
+                self.assertEqual(task.names(), ["down", "up"])
+                self.assertAlmostEqual(task.events[1][1] - held_at, 0.8, delta=0.02)
 
     def test_a_switch_that_shows_first_leaves_the_hold_to_the_axis(self):
         task = FakeTask(lands_after=0.1)
