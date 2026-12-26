@@ -113,6 +113,11 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     CHECKMATE_WHOLE = 3.3  # with the heart lit already, only its end can be seen
     CHECKMATE_LAST_HIT = 1.9  # after the heart lights; the last hit is most of its damage
     LOST_CONFIRM = 0.6
+    # The third stage starts about 1.2s after the second layer; its layer lights at once and
+    # its hit follows 0.9s later.
+    THIRD_STAGE_FROM = 1.1
+    THIRD_STAGE_LATEST = 2.6
+    THIRD_STAGE_HIT = 1.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -127,6 +132,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.charged_at = -1.0
         self.sakiri_waits_since = -1.0
         self._logged_step = None
+        self._second_layer_at = self._third_layer_at = -1.0
         self._ready_frame = None
         self._ready = {}
 
@@ -246,6 +252,24 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     def lw_can_switch_in(self):
         return nitsa_allows_switch_in(self)
 
+    def lw_sound_dodge_block_reason(self):
+        """No automatic dodge while the third stage is on its way to hit.
+
+        Reports of 2026-12-27: a dodge there cost the stage 5 times out of 5 (about 150k each),
+        and none of the 21 bursts without one missed it.
+        """
+
+        now = self.now()
+        if self._third_layer_at >= 0:
+            blocked = now - self._third_layer_at < self.THIRD_STAGE_HIT
+        else:
+            since = now - self._second_layer_at
+            blocked = (
+                self._second_layer_at >= 0
+                and self.THIRD_STAGE_FROM <= since < self.THIRD_STAGE_LATEST
+            )
+        return "nitsa third stage" if blocked else None
+
     # Plan
 
     def combat_plan(self):
@@ -358,10 +382,15 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
         start = self.now()
         flames, seen_hyper, lost_at = 0, False, None
+        self._second_layer_at = self._third_layer_at = -1.0
         while self.now() - start < self.ENTER_LIMIT + self.STAGES_LIMIT:
             gauge = self._look()
             if gauge is not None:
                 flames = max(flames, gauge.flames)
+                if flames >= 2 and self._second_layer_at < 0:
+                    self._second_layer_at = self.now()
+                if flames >= 3 and self._third_layer_at < 0:
+                    self._third_layer_at = self.now()
                 if flames >= 3:
                     break
                 if gauge.hyper:

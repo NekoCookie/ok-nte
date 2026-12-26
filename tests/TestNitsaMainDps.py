@@ -260,6 +260,29 @@ class TestTurn(unittest.TestCase):
         self.assertEqual(game.checkmates, 1)
         self.assertIsNone(game.held_since)
 
+    def test_only_the_third_stage_blocks_the_automatic_dodge(self):
+        game = _Game(points=100)
+        team = _team(game)
+        nitsa = team.nitsa
+        team.on_field(nitsa)
+        team.sakiri.last_ultimate_time = game.now
+        self.assertIsNone(nitsa.lw_sound_dodge_block_reason())
+        blocked = []
+        advance = game.advance
+
+        def watched(seconds):
+            advance(seconds)
+            if nitsa.lw_sound_dodge_block_reason():
+                blocked.append((game.now, game.flames))
+
+        game.advance = watched
+        nitsa._turn()
+
+        self.assertTrue(blocked)
+        self.assertLess(blocked[-1][0] - blocked[0][0], 1.5)
+        self.assertTrue(all(flames >= 2 for _, flames in blocked))
+        self.assertIsNone(nitsa.lw_sound_dodge_block_reason())
+
     def test_a_lost_press_is_repeated(self):
         game = _Game(points=100)
         game.lost_presses = 1
@@ -425,6 +448,40 @@ class TestRound(unittest.TestCase):
         self.team.new_frame()
         self.assertEqual(team.nitsa.round_step(), Step.OFF)
         self.assertFalse(nitsa_holds_ultimate(team.sakiri))
+
+    def _drop(self, *mates):
+        chars = self.team.task.chars
+        for mate in mates:
+            chars.remove(getattr(self.team, mate))
+        for index, char in enumerate(chars):
+            char.index = index
+
+    def test_the_round_skips_a_missing_support(self):
+        for missing, follows in (("haniel", Step.REQUIEM), ("requiem", Step.HANIEL)):
+            with self.subTest(missing=missing):
+                self.setUp()
+                team = self.team
+                self._drop(missing)
+                self.charge()
+                team.ready.update(SakiriBuffSupport=True, Requiem=True, BuffSupport=True)
+                self.assertEqual(team.nitsa.round_step(), Step.SAKIRI)
+                team.ready["SakiriBuffSupport"] = False
+                team.sakiri.last_ultimate_time = self.game.now
+                team.new_frame()
+                self.assertEqual(team.nitsa.round_step(), follows)
+                team.ready.update(Requiem=False, BuffSupport=False)
+                team.new_frame()
+                self.assertEqual(team.nitsa.round_step(), Step.BURST)
+
+    def test_without_sakiri_nobody_waits_for_a_round(self):
+        team = self.team
+        self._drop("sakiri")
+        self.charge()
+        team.ready.update(Requiem=True, BuffSupport=True)
+        self.assertEqual(team.nitsa.round_step(), Step.OFF)
+        self.assertFalse(nitsa_holds_ultimate(team.haniel))
+        self.assertTrue(nitsa_allows_switch_in(team.nitsa))
+        self.assertTrue(nitsa_allows_switch_in(team.haniel))
 
     def test_a_dead_nitsa_restricts_nobody(self):
         team = self.team
