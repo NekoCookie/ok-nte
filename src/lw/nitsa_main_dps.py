@@ -19,10 +19,11 @@ What battle reports showed that day:
 The step of the round is derived from what is observable, never stored; every wait is bounded.
 """
 
+from dataclasses import replace
 from enum import Enum
 
 from src.char.Nitsa import Nitsa
-from src.combat.planner import ActionSlot, ActionTag, FieldClaim
+from src.combat.planner import ActionSlot, ActionTag, FieldClaim, Planner
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.nitsa_gauge import NitsaGauge, read_nitsa_gauge
 from src.lw.nitsa_requiem_axis import (
@@ -145,7 +146,9 @@ def nitsa_wants_field(char) -> bool:
     """Whether another main DPS should not stay on field by default."""
 
     nitsa = team_nitsa(char)
-    return nitsa is not None and nitsa is not char and nitsa.round_step() is not Step.WAIT
+    if nitsa is None or nitsa is char or nitsa.rides_along():
+        return False
+    return nitsa.round_step() is not Step.WAIT
 
 
 class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
@@ -191,6 +194,40 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.unheard_strings = 0
         self.last_reaction_at = -1.0
         self.last_burst_at = -1.0
+
+    # With Blackbird
+
+    def rides_along(self) -> bool:
+        """In Blackbird's team she stays off field.
+
+        One fight each on 2026-12-27 with Zankou, Blackbird and Daffodill: a 17s stay of hers
+        and Blackbird's Witch form in its place dealt about the same without ultimate time
+        stops (30s and 31s); her ultimate's stop made the fight 6s longer to watch.
+        """
+
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        return team_blackbird(self) is not None
+
+    def describe_role(self):
+        profile = super().describe_role()
+        if not self.rides_along():
+            return profile
+        return replace(
+            profile,
+            field_preference=Planner.FieldPreference.SETUP_ONLY,
+            max_field_time=0,
+        )
+
+    def _ride_along_plan(self):
+        """No claim on the field; when she is on it, her ready Q and nothing else.
+
+        Blackbird's second ultimate is not held for a burst that does not come.
+        """
+
+        plan = self.plan()
+        self.register_ultimate(plan, can_execute=lambda: self.is_current_char)
+        return plan
 
     # Round
 
@@ -359,6 +396,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     def combat_plan(self):
         if self.lw_skills_disabled_for_test():
             return self.plan()
+        if self.rides_along():
+            return self._ride_along_plan()
         turn = self.planner_action(
             tags={ActionTag.LEGACY_COMBO, ActionTag.DAMAGE, ActionTag.FIELD_TIME},
             slot=ActionSlot.LEGACY_COMBO,

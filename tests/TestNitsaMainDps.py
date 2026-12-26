@@ -9,6 +9,7 @@ import numpy as np
 from src.char.core.CharRegistry import char_registry
 from src.char.Nitsa import Nitsa
 from src.char.Requiem import Requiem
+from src.combat.planner import Planner
 from src.lw import nitsa_gauge as ng
 from src.lw import nitsa_requiem_axis as axis
 from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
@@ -562,6 +563,28 @@ class TestRound(unittest.TestCase):
             self.assertIsNone(nitsa_overlap_partner(team.requiem))
         self._drop("nitsa")
         self.assertIsNone(nitsa_overlap_partner(team.requiem))
+
+    def test_with_blackbird_she_rides_along(self):
+        # Live 2026-12-27 07:48:18: a 17s stay kept Blackbird's Witch form off the field.
+        team = self.team
+        nitsa = team.nitsa
+        del nitsa.click_ultimate  # the plan takes the bound method
+        team.on_field(team.haniel)
+        self.assertTrue(nitsa.combat_plan().claims)
+        self.assertGreater(nitsa.describe_role().max_field_time, 0)
+        self.assertTrue(nitsa_wants_field(team.haniel))
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=team.haniel):
+            plan = nitsa.combat_plan()
+            self.assertFalse(plan.claims)
+            self.assertEqual([a.slot for a in plan.actions], [Planner.ActionSlot.ULTIMATE])
+            self.assertFalse(plan.actions[0].is_allowed())
+            self.assertFalse(nitsa_wants_field(team.haniel))
+            role = nitsa.describe_role()
+            self.assertEqual(role.max_field_time, 0)
+            self.assertEqual(role.field_preference, Planner.FieldPreference.SETUP_ONLY)
+            team.on_field(nitsa)
+            self.assertTrue(plan.actions[0].is_allowed())
+        nitsa._sync_blackbird_ult.assert_not_called()
 
     def test_haniel_stays_out_of_the_buff_until_the_burst(self):
         team = self.team
