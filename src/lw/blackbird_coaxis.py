@@ -328,12 +328,15 @@ def q1_inputs(char, since_q1: float) -> list[tuple[str, float]]:
 
     User: the game refuses the switch until a normal triggers A3, so a Q1_A4 that ends
     within the cutscene still sends one normal (live 2026-10-18: 3.0s sent none).
+    Like the string from A1 she leaves on the sound of A3: in 23 Q1s it came within 0.1s of the
+    set time 22 times and once 0.46s after it, where leaving before it lost the queued A4
+    (live 2026-12-26 21:04:24).
     """
 
     remaining = seconds(char, Q1_A4) - since_q1
     if remaining <= 0:
         return [("tap", 0.0)]
-    return [("attack", remaining)]
+    return [("attack", max(0.0, remaining - A3_HEARD_EARLIER)), ("a3_heard", remaining)]
 
 
 def mark_stint_end(char) -> None:

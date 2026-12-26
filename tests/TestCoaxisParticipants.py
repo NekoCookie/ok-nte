@@ -809,6 +809,28 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     self.assertLessEqual(later - earlier, 0.111)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
+    def test_the_q1_string_leaves_once_a3_is_heard(self):
+        # Live 2026-12-26 21:04:24: A3 came 0.46s after the set time, she was gone and A4 only
+        # played on her return.
+        set_time = blackbird_coaxis.DEFAULTS[blackbird_coaxis.Q1_A4] - 3.2
+        for heard_after, was_heard_at, seconds in (
+            (set_time - 0.1, 90.0, set_time - 0.1),
+            (set_time + 0.46, 90.0, set_time + 0.46),
+            (0.5, 90.0, set_time + 0.7),  # too soon for the A3 of this string
+            (9.0, 90.0, set_time + 0.7),  # missed: no endless wait
+            (set_time + 0.46, 0.0, set_time),  # the sound is off: the set time
+        ):
+            with self.subTest(heard_after=heard_after, was_heard_at=was_heard_at):
+                char = self.attack_char(blackbird_coaxis.STAGE_OPENED, unlock_taps=99)
+                char.clock = 100.0
+
+                def heard(_name, char=char, before=was_heard_at, after=heard_after):
+                    return 100.0 + after if char.clock >= 100.0 + after else before
+
+                char.task.lw_sound_cue_heard_at = heard
+                self.assertTrue(blackbird_coaxis.run_q1_stint(char, 3.2))
+                self.assertAlmostEqual(char.clock - 100.0, seconds, delta=0.06)
+
     def test_a_q2_right_after_the_heavy_waits_only_after_a_freeze(self):
         for frozen_at, held in ((0.0, 0.9), (100.5, 2.1)):
             with self.subTest(frozen_at=frozen_at):
