@@ -45,19 +45,11 @@ CUES = {
     BOSS_BREAK: SoundCue((CueClip("boss_break.wav", 0.25),)),
     # The Witch form's heavy: 28 of 29, 2 false in 15 minutes; heard 0.30s after its first hit.
     BLACKBIRD_HEAVY: SoundCue((CueClip("blackbird_heavy.wav", 0.45),)),
-    # The rustle under A3's six hits (user 2026-12-26), a sound of its own next to A4's and the
-    # heavy's. Swings and Zankou's hits cover it below 4kHz.
-    BLACKBIRD_A3: SoundCue(
-        (
-            CueClip("blackbird_a3_1.wav", 0.34, 4000),
-            CueClip("blackbird_a3_2.wav", 0.42, 4000),
-            CueClip("blackbird_a3_3.wav", 0.55, 4000),
-            # Its first 0.05s, heard about 0.2s after the hit. With all five 61 of 63 strings, none
-            # too early; A1 and A2 before it reach 0.52 on the third, 0.59 and 0.39 on these.
-            CueClip("blackbird_a3_4.wav", 0.60, 7000),
-            CueClip("blackbird_a3_5.wav", 0.40, 7000),
-        )
-    ),
+    # The rustle under A3's six hits (user 2026-12-26: very clear, nothing else like it). The
+    # game plays the same sound every time; the clip is its first 0.1s from the owner's recording
+    # of A3 on its own. 62 of 63 strings at 0.20 or more, heard 0.15s after the hit, 0.14 at most
+    # before A3; pieces cut from fights carried hits along and mistook others for it at 0.59.
+    BLACKBIRD_A3: SoundCue((CueClip("blackbird_a3.wav", 0.17, 1500),)),
     # Only for the log so far. A4: 25 of 28 in fights the clip is not from, others 0.13 at most.
     BLACKBIRD_A4: SoundCue((CueClip("blackbird_a4.wav", 0.25, 4000),)),
     # 21 of 21 at 0.35 or more, anything else 0.14 at most.
