@@ -170,6 +170,14 @@ SKILL_LIT_RATIO = 0.08
 # out by 0.36s; the earliest real unlock read was 0.64s. Reads inside this window are
 # ignored and a later lit read counts at once (it used to need 0.3s of staying lit).
 SWITCH_IN_FLASH_WINDOW = 0.5
+# An enhanced E pressed 0.03-0.51s after a parry was lost in 9 of 38 (battle reports of
+# 2026-12-26): the counter came out instead, no E and no heavy followed. Pressed later or before
+# the parry it always went out. The parry is heard about 0.2s after it.
+PARRY_HEARD_BEFORE_SKILL = 0.4
+SKILL_CAST_DARK = 0.2  # a press dims the icon for a moment even when it does not cast
+SKILL_RECAST_AFTER = 0.5  # a cast darkens the icon within 0.21-0.54s
+SKILL_RECAST_INTERVAL = 0.25
+SKILL_RECAST_LIMIT = 2.5  # from the first press; the counter hits about 1s after the parry
 SKILL_CAST = "cast"
 SKILL_MISSED = "missed"
 SKILL_DODGED = "dodged"
@@ -491,7 +499,7 @@ def _run_inputs(
     normals = _NormalLog(char, label)
     icon = _IconWatch(char)
     tail_stage = None
-    heavy_at = char.now()
+    heavy_at = skill_at = char.now()
     pending = list(inputs)
     try:
         while pending:
@@ -530,6 +538,7 @@ def _run_inputs(
                 normals.hit()
             elif kind == "skill":
                 result = _cast_enhanced_skill(char, dodge_at, normals, icon)
+                skill_at = char.now()
                 if result == SKILL_DODGED:
                     return False, tail_stage
                 if result == SKILL_MISSED:
@@ -537,6 +546,11 @@ def _run_inputs(
                     # 04:16: a missed E left A3_QUEUED and the next return waited 2s again).
                     return True, STAGE_FIRST
             elif kind == "heavy":
+                result = _recast_skill_lost_to_parry(char, skill_at, dodge_at, icon)
+                if result == SKILL_DODGED:
+                    return False, tail_stage
+                if result == SKILL_MISSED:
+                    return True, STAGE_FIRST
                 heavy_at = char.now()
                 if value > 0:
                     waits = _heavy_awaited(char, heavy_at, heavy_at + value)
@@ -701,6 +715,42 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     normals.capture("enhanced_e")
     char.send_skill_key(down_time=0.05, action_name="blackbird_enhanced_skill")
     return outcome(SKILL_CAST)
+
+
+def _recast_skill_lost_to_parry(char, pressed_at, dodge_at, icon: _IconWatch) -> str:
+    """After a parry around the press: press the enhanced E again while its icon stays lit."""
+
+    task = getattr(char, "task", None)
+    parried_at = cue_heard_at(task, PARRY)
+    if parried_at <= 0 or parried_at < pressed_at - PARRY_HEARD_BEFORE_SKILL:
+        return SKILL_CAST
+    presses = 1
+    last_press = pressed_at
+    dark_since = None
+    while char.now() - pressed_at < SKILL_RECAST_LIMIT:
+        now = char.now()
+        if not icon.lit():
+            dark_since = now if dark_since is None else dark_since
+            if now - dark_since >= SKILL_CAST_DARK - BEAT_TOLERANCE:
+                if presses > 1:
+                    char.logger.info(
+                        f"blackbird enhanced E was lost to a parry; out "
+                        f"{last_press - pressed_at:.2f}s later on press {presses}"
+                    )
+                char.sleep(max(0.0, last_press + seconds(char, SKILL_HEAVY) - char.now()))
+                return SKILL_CAST if last_sound_dodge_time(char) == dodge_at else SKILL_DODGED
+        else:
+            dark_since = None
+            wait = SKILL_RECAST_AFTER if presses == 1 else SKILL_RECAST_INTERVAL
+            if now - last_press >= wait - BEAT_TOLERANCE:
+                char.send_skill_key(down_time=0.05, action_name="blackbird_enhanced_skill")
+                last_press = char.now()
+                presses += 1
+        char.sleep(SKILL_POLL_INTERVAL)
+        if last_sound_dodge_time(char) != dodge_at:
+            return SKILL_DODGED
+    char.logger.info(f"blackbird enhanced E lost to a parry; still lit after {presses} presses")
+    return SKILL_MISSED
 
 
 @overlap_stint_scope

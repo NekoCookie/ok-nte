@@ -809,6 +809,39 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     self.assertLessEqual(later - earlier, 0.111)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
+    def test_an_enhanced_e_lost_to_a_parry_is_pressed_again(self):
+        # Live 2026-12-26 23:53:53 and 2026-12-27 00:10:04: the counter came out instead of the
+        # E, the heavy was held for nothing and counted as a round.
+        for parry_after, needed, pressed, rounds in (
+            (-0.2, 3, 3, 1),  # heard just before the press
+            (0.15, 3, 3, 1),  # or just after it
+            (0.15, 1, 1, 1),  # it did go out: no other press
+            (-1.0, 3, 1, 1),  # an old parry does not count
+            (0.15, 99, None, 0),  # never: no heavy, the string starts over
+        ):
+            with self.subTest(parry_after=parry_after, needed=needed):
+                char = self.attack_char(
+                    blackbird_coaxis.STAGE_SECOND, presses_needed=needed, blink=0.1
+                )
+                char.clock = 100.0
+
+                def heard(name, char=char, after=parry_after):
+                    presses = [e[1] for e in char.events if e[0] == "gold_skill"]
+                    if name != blackbird_coaxis.PARRY or not presses:
+                        return 0.0
+                    parried_at = presses[0] + after
+                    return parried_at if char.clock >= parried_at else 0.0
+
+                char.task.lw_sound_cue_heard_at = heard
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                names = [e[0] for e in char.events]
+                if pressed is not None:
+                    self.assertEqual(names.count("gold_skill"), pressed)
+                self.assertEqual(names.count("hold"), rounds)
+                self.assertEqual(getattr(char, "witch_heavy_rounds", 0), rounds)
+                stage = blackbird_coaxis.STAGE_A3_QUEUED if rounds else blackbird_coaxis.STAGE_FIRST
+                self.assertEqual(char.witch_axis_stage, stage)
+
     def test_the_q1_string_leaves_once_a3_is_heard(self):
         # Live 2026-12-26 21:04:24: A3 came 0.46s after the set time, she was gone and A4 only
         # played on her return.

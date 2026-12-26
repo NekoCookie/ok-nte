@@ -54,7 +54,7 @@ CUES = {
     # A4 slams the ground; its first 0.1s, also from the owner's recording. 136 of 140 in fights
     # at 0.19 or more, heard 0.15s after the hit, anything else 0.13 at most.
     BLACKBIRD_A4: SoundCue((CueClip("blackbird_a4.wav", 0.17, 4000),)),
-    # Only for the log so far.
+    # Also tells when an enhanced E may have been lost to the counter.
     # 21 of 21 at 0.35 or more, anything else 0.14 at most.
     PARRY: SoundCue((CueClip("parry.wav", 0.25),)),
 }
