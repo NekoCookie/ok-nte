@@ -1486,6 +1486,29 @@ def _real_skill_handoff_running(char: "BaseChar", partner: "BaseChar") -> bool:
     return isinstance(until, (int, float)) and char.now() < until
 
 
+# Battle reports 2026-12-26/27: his tail plays on for 1.5-2.0s after the end of his stint. When
+# nobody else can come in he goes on at once, but a hold begun in the tail is not taken: only
+# normals came after it, heavy and tail were lost (live 23:54:26, 00:10:36; at 00:53:43 it was
+# held 1.47s, 0.7s past the tail, and still gave none). So it goes down when the tail is over.
+# No normals until then: one of them would come between the tail and the heavy.
+TAIL_COVER_UNTIL = 0.6  # a stint begun sooner than this only covers the tail
+TAIL_PLAYS_FOR = 2.0
+TAIL_WAIT_POLL = 0.05
+
+
+def _tail_playing_for(char: "BaseChar", dodge_at: float) -> float | None:
+    """Seconds since his last whole stint while its tail still plays with him on field."""
+
+    played = getattr(char, "lw_axis_played", None)
+    if played is None:
+        return None
+    played_at, dodge_then = played
+    since = char.now() - played_at
+    if dodge_then != dodge_at or getattr(char, "lw_entry_started_at", -1.0) > played_at:
+        return None
+    return since if since < TAIL_PLAYS_FOR else None
+
+
 @overlap_stint_scope
 def perform_zankou_combat_axis(
     char: "BaseChar",
@@ -1500,6 +1523,13 @@ def perform_zankou_combat_axis(
         settings = replace(settings, zankou_gold_skill_interrupt=True)
     dodge_at = last_sound_dodge_time(char)
     dodges = 0
+    tail_for = _tail_playing_for(char, dodge_at)
+    covers_tail = tail_for is not None and tail_for < TAIL_COVER_UNTIL
+    if tail_for is not None and not covers_tail:
+        char.logger.info(f"zankou stays on field {tail_for:.2f}s into his tail; heavy after it")
+        tail_over = char.now() + TAIL_PLAYS_FOR - tail_for
+        while (left := tail_over - char.now()) > 0 and last_sound_dodge_time(char) == dodge_at:
+            char.sleep(min(TAIL_WAIT_POLL, left))
     while True:
         dodge_outcome = None
         # Entry timing is handled before this action. The combat axis always begins
@@ -1510,6 +1540,7 @@ def perform_zankou_combat_axis(
             dodge_at,
         )
         if dodged:
+            covers_tail = False  # the dodge ended the tail
             dodges += 1
             _log_zankou_sound_dodge_recovery(
                 char,
@@ -1561,9 +1592,12 @@ def perform_zankou_combat_axis(
             if parried_ago <= PARRY_IN_AXIS:
                 # His heavy becomes the counter then (battle reports 2026-12-26, 6 rounds).
                 char.logger.info(f"zankou parried {parried_ago:.2f}s ago; the heavy may be lost")
+            if not covers_tail:
+                char.lw_axis_played = (char.now(), dodge_at)
             _finish_zankou_axis(char, partner, reason="zankou coordinated axis complete")
             return True
 
+        covers_tail = False
         dodges += 1
         _log_zankou_sound_dodge_recovery(
             char,

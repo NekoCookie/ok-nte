@@ -1429,6 +1429,33 @@ class TestRequiemZankouAxis(unittest.TestCase):
         for earlier, later in zip(taps, taps[1:]):
             self.assertAlmostEqual(later - earlier, 0.1, delta=0.011)
 
+    def test_zankou_staying_on_field_begins_the_next_heavy_after_his_tail(self):
+        # Live 2026-12-26 23:54:26: the second stint covers the tail of the first; the third began
+        # its hold in that tail, and only normals came out.
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.8}
+        )
+        zankou = FakeCombatChar(config_task)
+        zankou.clock = 100.0
+
+        def stint(gap=0.03):
+            zankou.clock += gap
+            zankou.events.clear()
+            begun = zankou.clock
+            with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"):
+                perform_zankou_combat_axis(zankou, SimpleNamespace(), FakeCombatChar(config_task))
+            first_tap = next(at for name, at, *_ in zankou.events if name == "tap")
+            return first_tap - begun
+
+        usual = stint()
+        played_at = zankou.clock
+        self.assertAlmostEqual(stint(), usual, delta=0.02)  # covers the tail
+        zankou.clock = played_at + 1.2
+        self.assertAlmostEqual(stint(0.0) + 1.2, 2.0 + usual, delta=0.05)
+        self.assertAlmostEqual(stint(), usual, delta=0.02)  # the tail of the third
+        zankou.lw_entry_started_at = zankou.clock  # he left and came back
+        self.assertAlmostEqual(stint(1.0), usual, delta=0.02)
+
     def test_zankou_and_requiem_stints_play_out_without_combat_checks(self):
         # User 2026-10-19: a check never breaks an overlap stint.
         from src.lw.coaxis import overlap_stint_active
