@@ -39,6 +39,7 @@ A4_HEARD_AFTER = 0.15  # 打中后这么久才听到
 A4_AFTER_LEAVING = 1.3
 LATE_RETURN = 0.8  # A4 打中到黑羽上场, 平时 0.7 秒左右
 LATE_HEAVY = 0.36  # 残虹重击第一下平时在收工前约 0.5 秒打中
+TAIL_COVERED = 1.6  # 上一套收工后 1.5-2.0 秒尾巴才打完
 STALL = 2.0  # 这么久谁都没打出伤害 (大招演出除外)
 
 
@@ -227,41 +228,53 @@ class Checker:
             self.add(left, left - 0.5, due, "离场后 A4 没在场下打出, 没有合轴")
 
     def check_zankou(self) -> None:
-        """残虹 aza: 普攻一下 -> 重击 -> 尾巴 6 下。"""
+        """残虹 aza: 普攻一下 -> 重击 -> 尾巴 6 下。
 
+        重击或整条尾巴没打出来是失误; 只少几下多半是 boss 移动打空, 只提示 (用户 2026-12-27)。"""
+
+        played = None  # 上一套正经打的收工时刻
         for done, _ in self.logged("zankou coordinated axis complete", 0, 9e12):
+            stayed = played is not None and done - played < 4.5
+            stayed = stayed and not self.happened("switch_next_char", played, done - 0.01)
+            if stayed and done - played < TAIL_COVERED:
+                continue  # 留在场上等上一套的尾巴打完, 这一套本来就打不出东西
+            begun = done - 1.5 if not stayed else max(done - 1.5, played + 1.0)
+            played = done
             if self.over - done < 2.5:
                 continue
             self.tails += 1
-            entered = max(self.hit(ZANKOU + "Melee1_D", done - 2.5, done), default=done - 1.5)
+            entered = max(self.hit(ZANKOU + "Melee1_D", done - 2.5, done), default=begun)
             later = done + 12.0  # 尾巴可能在大招演出里才打完
             following = min(
-                self.hit(ZANKOU + "Melee1_D", done, later)
+                self.hit(ZANKOU + "Melee1_D", done + 0.3, later)
                 + self.hit(ZANKOU + "MagicUltra", done, later)
                 + [later]
             )
-            tail = [name for name in TAIL if self.hit(f"{ZANKOU}{name}_D", done, following)]
-            heavy = self.hit(ZANKOU + "Branch3", done - 0.4, following)
-            if len(tail) == len(TAIL):
-                if not heavy:
+            heavy = self.hit(ZANKOU + "Branch", begun, min(following, done + 1.2))
+            since = heavy[0] if heavy else done
+            tail = [name for name in TAIL if self.hit(f"{ZANKOU}{name}_D", since, following)]
+            if heavy and len(tail) == len(TAIL):
+                if not self.hit(ZANKOU + "Branch3", begun, following):
                     self.notes.append((done, "残虹重击最后一下没打中, 尾巴正常"))
                 continue
-            text = "残虹尾巴没打全" if tail else "残虹没打出尾巴"
+            if heavy and tail:
+                missed = len(TAIL) - len(tail)
+                self.notes.append((done, f"残虹尾巴有 {missed} 段没伤害, 多半是 boss 移动打空 (推断)"))
+                continue
             if not tail and self.hit(ZANKOU + "MagicUltra", following, following + 0.1):
                 continue  # 接着就是她自己的大招
-            twice = self.hit(ZANKOU + "Melee2_D", entered, done)
-            first = min(self.hit(ZANKOU + "Branch1", entered, following), default=done)
-            if twice:
-                cause = "重击前多打了一下普攻 (A1 A2 重击)"
-            elif self.hit("Parry", entered, done + 1.5):
+            if self.hit("Parry", entered, done + 1.5):
                 cause = "格挡, 重击变成了反击"
-            elif tail or not heavy:
-                cause = "多半是后几下没碰到 boss (推断)"
-            elif done - first < LATE_HEAVY:
+            elif not heavy and stayed:
+                cause = "连着站场, 上一套尾巴还没打完就按了重击"
+            elif heavy and self.hit(ZANKOU + "Melee2_D", entered, done):
+                cause = "重击前多打了一下普攻 (A1 A2 重击)"
+            elif heavy and done - heavy[0] < LATE_HEAVY:
                 cause = "重击出得晚, 可能是后面那下普攻按早了没收下 (推断)"
             else:
                 cause = ""
-            self.add(done, entered, min(following, done + 2.5), text, cause)
+            text = "残虹没打出尾巴" if heavy else "残虹重击没打出来"
+            self.add(done, min(entered, begun), min(following, done + 2.5), text, cause)
 
     def check_stalls(self) -> None:
         cutscenes = [

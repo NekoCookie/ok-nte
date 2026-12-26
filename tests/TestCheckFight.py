@@ -121,9 +121,21 @@ class TestCheckFight(unittest.TestCase):
         self.assertIn("多打了一下普攻", faults[0][2])
         late = [(10.0, "Melee1"), (10.7, "Branch1"), (10.8, "Branch2"), (11.4, "Branch3")]
         self.assertIn("重击出得晚", self.check(self.GOOD, done, late).faults[0][2])
-        self.assertIn("没碰到 boss", self.check(self.GOOD, done, heavy[:3]).faults[0][2])
-        faults = self.check(self.GOOD, done, heavy + tail[:2]).faults
-        self.assertEqual([text for _, text, _ in faults], ["残虹尾巴没打全"])
+        # User 2026-12-27: a few hits short is the boss moving, no heavy at all is a fault.
+        checker = self.check(self.GOOD, done, heavy + tail[:2])
+        self.assertEqual(checker.faults, [])
+        self.assertEqual(len(checker.notes), 1)
+        faults = self.check(self.GOOD, done, [(10.0, "Melee1"), (10.5, "Melee2")]).faults
+        self.assertEqual([text for _, text, _ in faults], ["残虹重击没打出来"])
+
+    def test_zankou_staying_on_field_covers_his_tail_once(self):
+        # Live 2026-12-26 23:54:23-26: the second stint only waits for the first one's tail.
+        done = [(at, "zankou coordinated axis complete") for at in (11.0, 12.2, 13.4)]
+        hits = [(10.0, "Melee1"), (10.5, "Branch1"), (11.2, "Branch3")]
+        hits += [(11.8 + index / 7, part) for index, part in enumerate(check_fight.TAIL)]
+        checker = self.check(self.GOOD, done, hits + [(13.0, "Melee1"), (13.5, "Melee2")])
+        self.assertEqual([at for at, _, _ in checker.faults], [13.4])
+        self.assertIn("连着站场", checker.faults[0][2])
 
 
 if __name__ == "__main__":
