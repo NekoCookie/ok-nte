@@ -34,7 +34,12 @@ class _EarlyHeavy:
 
 
 def early_heavy_wanted(current_char, switch_to) -> bool:
-    """Blackbird leaves with her string queued and Zankou's next action is his heavy."""
+    """Blackbird leaves and Zankou's next action is his heavy.
+
+    Battle reports 2026-12-26, 40 fights: he lost his tail 22 times to one normal more before
+    the heavy, 21 of them where this only covered a queued string (after a dodge or outside the
+    Witch form). Logs 2026-12-25/26: 434 of 485 such entries began with his overlap heavy; the
+    others let go of it in his ultimate or as he leaves."""
 
     from src.lw import blackbird_coaxis
     from src.lw.blackbird_sub_dps import BlackbirdSubDps
@@ -49,10 +54,7 @@ def early_heavy_wanted(current_char, switch_to) -> bool:
         return False
     if blackbird_coaxis.a5_stint_pending(current_char):
         return True  # his ultimate is reserved
-    return (
-        current_char.witch_axis_stage == blackbird_coaxis.STAGE_A3_QUEUED
-        and not switch_to.ultimate_available()
-    )
+    return not switch_to.ultimate_available()
 
 
 def release_early_heavy(char, reason: str) -> None:

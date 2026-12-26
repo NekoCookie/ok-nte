@@ -258,8 +258,13 @@ class TestEarlyHeavyWanted(unittest.TestCase):
         self.assertFalse(self.wanted(blackbird_coaxis.STAGE_SECOND, has_intro=True))
         self.assertFalse(self.wanted(blackbird_coaxis.STAGE_SECOND, opening=True))
         self.assertFalse(self.wanted(blackbird_coaxis.STAGE_SECOND, partner=False))
-        self.assertFalse(self.wanted(blackbird_coaxis.STAGE_FIRST))
-        self.assertFalse(self.wanted(None))
+        self.assertFalse(self.wanted(None, ultimate=True))
+
+    def test_a_broken_string_or_no_witch_form_needs_it_too(self):
+        # Live 2026-12-26 21:04:07 (after a dodge) and 21:05:00 (no Witch form): the clicks of
+        # the switch became A1 A2 before the heavy and his tail was lost.
+        self.assertTrue(self.wanted(blackbird_coaxis.STAGE_FIRST))
+        self.assertTrue(self.wanted(None))
 
     def test_only_blackbird_to_zankou(self):
         self.assertFalse(self.wanted(blackbird_coaxis.STAGE_SECOND, target=BlackbirdSubDps))
