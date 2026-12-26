@@ -52,8 +52,8 @@ CUES = {
             CueClip("blackbird_a3_1.wav", 0.34, 4000),
             CueClip("blackbird_a3_2.wav", 0.42, 4000),
             CueClip("blackbird_a3_3.wav", 0.55, 4000),
-            # Its first 0.05s, heard about 0.2s after the hit. With all five 61 of 63 strings, none too
-            # early; A1 and A2 before it reach 0.52 on the third, 0.59 and 0.39 on these.
+            # Its first 0.05s, heard about 0.2s after the hit. With all five 61 of 63 strings, none
+            # too early; A1 and A2 before it reach 0.52 on the third, 0.59 and 0.39 on these.
             CueClip("blackbird_a3_4.wav", 0.60, 7000),
             CueClip("blackbird_a3_5.wav", 0.40, 7000),
         )
