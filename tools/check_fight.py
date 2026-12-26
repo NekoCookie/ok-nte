@@ -274,7 +274,8 @@ class Checker:
             if not tail and self.hit(ZANKOU + "MagicUltra", following, following + 0.1):
                 continue  # 接着就是她自己的大招
             if self.hit("Parry", entered, done + 1.5):
-                cause = "格挡, 重击变成了反击"
+                # 重击刚打完时格挡, 反击占掉的是接尾巴的那下普攻 (战报 2026-12-26/27)
+                cause = "重击打完后格挡, 尾巴没接上" if heavy else "格挡反击顶掉了重击"
             elif not heavy and stayed:
                 cause = "连着站场, 上一套尾巴还没打完就按了重击"
             elif heavy and self.hit(ZANKOU + "Melee2_D", entered, done):
