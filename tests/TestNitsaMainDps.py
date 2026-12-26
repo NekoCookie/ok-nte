@@ -181,6 +181,7 @@ def _team(game, chars=()):
     requiem.real_skill_return_locked = lambda: False
     haniel.recently_used_resource = lambda: False
     haniel.has_skill_resource = lambda: False
+    nitsa.is_cycle_full = lambda: False
     nitsa._reset_round()
     nitsa.now = lambda: game.now
     nitsa.sleep = lambda seconds, *_a, **_k: game.advance(seconds)
@@ -361,7 +362,7 @@ class TestRound(unittest.TestCase):
         self.assertFalse(nitsa_holds_ultimate(team.sakiri))
         self.assertTrue(nitsa_holds_ultimate(team.haniel))
 
-    def test_order_is_sakiri_requiem_haniel_nitsa(self):
+    def test_order_is_sakiri_requiem_nitsa(self):
         team = self.team
         self.charge()
         team.ready.update(SakiriBuffSupport=True, Requiem=True, BuffSupport=True)
@@ -377,14 +378,32 @@ class TestRound(unittest.TestCase):
         team.on_field(team.requiem)
         team.ready["Requiem"] = False
         self.game.now += 4
-        self.assertEqual(self.allowed(), ["requiem", "haniel"])
+        self.assertEqual(self.allowed(), ["requiem", "nitsa"])
+        self.assertTrue(nitsa_holds_ultimate(team.haniel))
+        self.assertEqual(team.nitsa.round_step(), Step.BURST)
+
+    def test_haniel_comes_after_the_burst_but_not_before_the_reaction(self):
+        team = self.team
+        team.sakiri.last_ultimate_time = self.game.now - 12
+        team.ready["BuffSupport"] = True
+        team.on_field(team.nitsa)
+        team.nitsa.is_cycle_full = lambda: True
+        self.assertEqual(team.nitsa.round_step(), Step.IDLE)
+        self.assertEqual(self.allowed(), ["sakiri", "requiem", "nitsa"])
+        self.assertTrue(nitsa_holds_ultimate(team.haniel))
+
+        team.on_field(team.requiem)
+        self.assertIn("haniel", self.allowed())
         self.assertFalse(nitsa_holds_ultimate(team.haniel))
 
-        team.on_field(team.haniel)
-        team.ready["BuffSupport"] = False
-        self.game.now += 2
-        self.assertEqual(self.allowed(), ["haniel", "nitsa"])
-        self.assertEqual(team.nitsa.round_step(), Step.BURST)
+        # No reaction coming: she does not wait for one.
+        team.on_field(team.nitsa)
+        team.nitsa.is_cycle_full = lambda: False
+        self.assertFalse(nitsa_holds_ultimate(team.haniel))
+        team.nitsa.is_cycle_full = lambda: True
+        self._drop("requiem")
+        team.new_frame()
+        self.assertFalse(nitsa_holds_ultimate(team.haniel))
 
     def test_requiem_on_field_still_gets_her_ultimate_out(self):
         # Live 2026-12-27 04:05:56: her G and two dodges took the turn, her Q stayed unused.
@@ -400,7 +419,7 @@ class TestRound(unittest.TestCase):
         team, haniel = self.team, self.team.haniel
         self.charge()
         team.ready["BuffSupport"] = True
-        team.sakiri.last_ultimate_time = self.game.now - 4
+        team.sakiri.last_ultimate_time = self.game.now - 12
         team.on_field(haniel)
         self.assertFalse(nitsa_wants_skill_first(team.sakiri))
         order, cast = [], {"skill": False}
@@ -457,7 +476,7 @@ class TestRound(unittest.TestCase):
             char.index = index
 
     def test_the_round_skips_a_missing_support(self):
-        for missing, follows in (("haniel", Step.REQUIEM), ("requiem", Step.HANIEL)):
+        for missing, follows in (("haniel", Step.REQUIEM), ("requiem", Step.BURST)):
             with self.subTest(missing=missing):
                 self.setUp()
                 team = self.team

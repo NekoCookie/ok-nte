@@ -171,7 +171,7 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
         """[lw] Haniel in Nitsa's round: E first, and Q only once E is on cooldown.
 
         Her Q stops the clock of the speaker her E throws, so its attack buff (about +200 for
-        the team) covers the whole burst (user 2026-12-27). Q 0.5s after the E key lost the
+        the team) lasts about 22s (user 2026-12-27). Q 0.5s after the E key lost the
         speaker three times out of three: the key was dropped or the throw was cut off.
         """
 

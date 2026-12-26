@@ -1,6 +1,7 @@
 """[lw] Nitsa main-DPS template: her whole burst in one stay, under the supports' buffs.
 
-User 2026-12-27: Sakiri Q+E, Requiem Q+E, Haniel E+Q, then Nitsa plays her full set. Her set
+User 2026-12-27: Sakiri Q+E, Requiem Q+E, then Nitsa plays her full set; Haniel E+Q goes into
+the gap after the burst (3.8s on field before it cost more than her buffs gave). Her set
 needs 100 thoughts first (E 30, five normals 40), then E enters Hyperempathy, three more E
 give three layers, the held attack (Checkmate) spends them and strengthens her Q.
 
@@ -27,7 +28,6 @@ SAKIRI_BUFF = 20.0
 # Seconds since Sakiri's Q, without ultimate time stops.
 REQUIEM_UNTIL = 3.5  # Requiem's Q and E take about 4s
 REQUIEM_LEAVES = 6.0  # already on field, she still gets her Q out until then
-HANIEL_UNTIL = 8.5  # Haniel's take about 2s
 BURST_UNTIL = SAKIRI_BUFF - 9.0  # the burst up to her Q
 
 
@@ -38,7 +38,6 @@ class Step(Enum):
     WAIT = "wait"  # full, waiting for Sakiri's Q
     SAKIRI = "sakiri"
     REQUIEM = "requiem"
-    HANIEL = "haniel"
     BURST = "burst"
 
 
@@ -62,8 +61,8 @@ def nitsa_allows_switch_in(char) -> bool:
         return char is nitsa.team_sakiri()
     if step is Step.REQUIEM:
         return char is nitsa.team_requiem()
-    if step is Step.HANIEL:
-        return char is nitsa.team_haniel()
+    if char is nitsa.team_haniel() and nitsa.ring_waits_for_requiem():
+        return False
     return step not in (Step.CHARGE, Step.BURST)
 
 
@@ -76,13 +75,20 @@ def nitsa_holds_ultimate(char) -> bool:
     if char is nitsa.team_sakiri():
         return nitsa.round_step() not in (Step.OFF, Step.SAKIRI)
     if char is nitsa.team_haniel():
-        return nitsa.round_step() not in (Step.OFF, Step.HANIEL)
+        # Her ready Q asks for the field ahead of an element reaction, so it stays hidden until
+        # Nitsa has handed her full ring to Requiem (300k or more each time).
+        step = nitsa.round_step()
+        return step not in (Step.OFF, Step.IDLE, Step.WAIT) or nitsa.ring_waits_for_requiem()
     return False
 
 
 def nitsa_wants_skill_first(char) -> bool:
     nitsa = team_nitsa(char)
-    return nitsa is not None and char is nitsa.team_haniel() and nitsa.round_step() is Step.HANIEL
+    return (
+        nitsa is not None
+        and char is nitsa.team_haniel()
+        and nitsa.round_step() is not Step.OFF
+    )
 
 
 def nitsa_gives_requiem_a_turn(requiem) -> bool:
@@ -224,8 +230,6 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
                 self._requiem_ready()
             ):
                 return Step.REQUIEM
-            if buff_age < HANIEL_UNTIL and self._haniel_ready():
-                return Step.HANIEL
             return Step.BURST
         if sakiri_ready:
             return Step.SAKIRI
@@ -239,11 +243,16 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             and self._ultimate_on_screen(requiem)
         )
 
-    def _haniel_ready(self) -> bool:
-        haniel = self.team_haniel()
-        if haniel is None or haniel.recently_used_resource():
-            return False
-        return self._ultimate_on_screen(haniel) or haniel.has_skill_resource()
+    def ring_waits_for_requiem(self) -> bool:
+        """Nitsa on field with a full ring that Requiem can come in on."""
+
+        requiem = self.team_requiem()
+        return (
+            self.is_current_char
+            and requiem is not None
+            and not requiem.real_skill_return_locked()
+            and self.is_cycle_full()
+        )
 
     def buffed(self) -> bool:
         sakiri = self.team_sakiri()
