@@ -35,7 +35,8 @@ NEXT = {
 }  # fmt: skip
 TAIL = ("Melee5", "Melee5_1", "Melee5_2", "Melee6")
 SLOW_SWITCH = 0.8  # 平时 0.5-0.6 秒
-LATE_RETURN = 0.85  # A4 打中到黑羽上场, 平时 0.7 秒左右
+A4_HEARD_AFTER = 0.15  # 打中后这么久才听到
+LATE_RETURN = 0.8  # A4 打中到黑羽上场, 平时 0.7 秒左右
 LATE_HEAVY = 0.4  # 残虹重击第一下平时在收工前约 0.5 秒打中
 STALL = 2.0  # 这么久谁都没打出伤害 (大招演出除外)
 
@@ -190,7 +191,13 @@ class Checker:
             if move in ("A1", "A2") and restarts and at - broken_at < 1.5:
                 continue  # 上一处断了以后离场, 回来又从 A1 起, 不重复算
             broken_at = end
-            cause = self.late_return(at, end) if move == "A4" else ""
+            a4_at = at if move == "A4" else None
+            if move == "A3":  # A4 没打中 boss 时战报里没有, 用声音定时间
+                heard = self.logged("sound cue heard: blackbird_a4", at, end)
+                a4_at = next((heard_at - A4_HEARD_AFTER for heard_at, _ in heard), None)
+                if a4_at is not None:
+                    move, expected = "A4 (没打中 boss)", "A5"
+            cause = self.late_return(a4_at, end) if a4_at is not None else ""
             self.add(end, at, end, f"{move} 之后该接 {expected}, 实际是 {actual}", cause)
 
     def late_return(self, a4_at: float, end: float) -> str:

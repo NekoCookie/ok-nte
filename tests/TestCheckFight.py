@@ -54,6 +54,18 @@ class TestCheckFight(unittest.TestCase):
         self.assertIn("A4 之后该接 A5, 实际是 A1", faults[0][1])
         self.assertIn("0.875", faults[0][2])
 
+    def test_an_a4_that_hit_nothing_is_timed_by_its_sound(self):
+        # Live 2026-12-26 21:18:04.
+        moves = [(10.0, "A3"), (12.4, "A1"), (12.9, "A2"), (13.9, "A3"), (15.2, "Q2")]
+        lines = [
+            (11.4, "sound_cues:sound cue heard: blackbird_a4 (0.55)"),
+            (12.15, "switch_next_char (A4 queued, back for A5) detected by char index"),
+        ]
+        faults = self.check(moves, lines).faults
+        self.assertEqual(len(faults), 1)
+        self.assertIn("之后该接 A5, 实际是 A1", faults[0][1])
+        self.assertIn("0.90 秒黑羽才上场", faults[0][2])
+
     def test_a_missing_heavy_is_one_fault(self):
         # Live 2026-12-26 15:32:33: the A3 normals became A1 A2, she left and came back to A1.
         moves = self.GOOD[:4] + [(14.4, "A1"), (14.9, "A2"), (16.6, "A1"), (17.1, "A2")]
