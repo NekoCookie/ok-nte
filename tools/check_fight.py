@@ -162,11 +162,9 @@ class Checker:
     def check_string(self, moves: list[list]) -> None:
         """黑羽每一段后面接的是不是该接的那段。"""
 
-        after_heavy = False  # 重击后排的 A3
         broken_at = -9.0
         for index, (at, move, _) in enumerate(moves):
             following = moves[index + 1] if index + 1 < len(moves) else None
-            queued_after_heavy, after_heavy = after_heavy, move == "重击"
             expected = NEXT.get(move)
             if move == "A4":
                 self.rounds += 1
@@ -177,9 +175,9 @@ class Checker:
             if actual in (expected, "强化E", "Q1", "Q2"):
                 continue
             restarts = actual in ("A1", "A2")  # A2: A1 没打中
-            if restarts and (move == "重击" or queued_after_heavy):
-                if self.happened("string restarts at A1", at, end + 0.5):
-                    continue  # 残虹放大招等, 本来就从 A1 起
+            # 残虹放大招等离场太久, 本来就从 A1 起; 重击被格挡吃掉时战报里没有重击, 只看日志
+            if restarts and self.happened("string restarts at A1", at, end + 0.5):
+                continue
             back = self.happened("planner action Blackbird", at + 0.3, self.over)
             if following is None and not back:
                 continue  # 之后没再轮到她

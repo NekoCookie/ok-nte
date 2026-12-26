@@ -84,6 +84,12 @@ class TestCheckFight(unittest.TestCase):
         self.assertEqual(checker.faults, [])
         self.assertEqual(len(checker.notes), 1)
 
+    def test_a_restart_counts_no_fault_when_a_parry_ate_the_heavy(self):
+        # Live 2026-12-26 23:53:55: no enhanced E and no heavy in the report, then two ultimates.
+        moves = self.GOOD[:3] + [(15.4, "A3"), (16.7, "A4"), (29.5, "A1"), (30.0, "强化E")]
+        checker = self.check(moves, [(29.2, "stand-in 12.55s; string restarts at A1")])
+        self.assertEqual([at for at, _, _ in checker.faults], [15.4])
+
     def test_a4_has_to_come_while_she_is_away(self):
         lines = [
             (10.2, "planner switch_next_char (field time) 黑羽 -> 残虹, has_intro False"),
