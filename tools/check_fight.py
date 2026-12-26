@@ -223,7 +223,8 @@ class Checker:
             if self.happened("sound cue heard: blackbird_a4", left, back + 0.2):
                 self.notes.append((left, "A4 场下打出但没打中"))
                 continue
-            self.add(left, left - 0.5, min(back, left + A4_AFTER_LEAVING), "离场后 A4 没在场下打出, 没有合轴")
+            due = min(back, left + A4_AFTER_LEAVING)
+            self.add(left, left - 0.5, due, "离场后 A4 没在场下打出, 没有合轴")
 
     def check_zankou(self) -> None:
         """残虹 aza: 普攻一下 -> 重击 -> 尾巴 6 下。"""
