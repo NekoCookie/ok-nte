@@ -251,6 +251,10 @@ class Checker:
                 + [later]
             )
             heavy = self.hit(ZANKOU + "Branch", begun, min(following, done + 1.2))
+            if self.hit(ZANKOU + "MagicBranch", begun, done + 1.2) and self.hit(
+                ZANKOU + "MagicMelee3", done, done + 3.0
+            ):
+                continue  # 另一种形态, 重击和尾巴叫别的名字
             since = heavy[0] if heavy else done
             tail = [name for name in TAIL if self.hit(f"{ZANKOU}{name}_D", since, following)]
             if heavy and len(tail) == len(TAIL):
