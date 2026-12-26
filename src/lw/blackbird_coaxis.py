@@ -50,7 +50,15 @@ from src.lw.requiem_zankou_axis import (
     last_sound_dodge_time,
     run_coaxis_heavy_until_sound_dodge,
 )
-from src.lw.sound_cues import BLACKBIRD_A3, BLACKBIRD_A4, BLACKBIRD_HEAVY, cue_heard_at
+from src.lw.sound_cues import (
+    BLACKBIRD_A3,
+    BLACKBIRD_A4,
+    BLACKBIRD_HEAVY,
+    BOSS_BREAK,
+    PARRY,
+    cue_heard_at,
+    cues_work,
+)
 from src.utils import clock
 
 ENABLE = "黑羽参与合轴"
@@ -176,11 +184,14 @@ STAGE_SECOND = 1
 STAGE_A3_QUEUED = 2
 # User 2026-10-19: two normals queue A3, right as the heavy is released and 0.1s later.
 A3_TAP_INTERVAL = 0.1
-# Battle reports 2026-12-26, 236 rounds: the game takes the A3 normal from about 0.2s after the
-# heavy's first hit on. In 25 both normals came sooner, A3 was lost and she started over at A1.
-# The hit is heard 0.3s after it, so the normals go on until then. The latest heavy hit 0.41s
-# after the release: a normal at the limit still queues A3 when the sound was missed.
-A3_HEAVY_HEARD_LIMIT = 0.62
+# Battle reports 2026-12-26, 507 rounds: held down, the heavy comes by itself 0.35s after the
+# enhanced E's last hit. A parry or a break freezes the E; with its last hit after the release
+# there was no heavy in 19 of 20, the A3 normals became A1 and the string was lost. So the hold
+# goes on until the heavy is heard, 0.3s after its hit; the game takes the A3 normal from 0.2s
+# after the hit on (25 of 236 rounds lost A3 to normals that came sooner).
+HEAVY_HEARD_LATER = 0.7  # after the set hold: the latest without a freeze was 0.41 + 0.3s
+HEAVY_HEARD_LATER_FROZEN = 1.2  # the E's last hit came up to 0.5s after the set hold
+FREEZE_HEARD_BEFORE = 0.6  # before the hold: from about the E's key on
 # Battle reports 2026-12-26: she has to leave between about 0.1s and 0.25s after A3's first hit.
 # Sooner, A4 is not queued (20 of 43 strings played it off field, 93 of 98 later ones did); later,
 # Zankou's stint ends more than 0.3s after A4's hit and A5 breaks (83 of 116 went on, 128 of 132
@@ -190,7 +201,6 @@ A3_HEARD_LATER = 0.7  # after it: missed, no endless wait
 A4_OFF_FIELD_WITHIN = 3.0  # a stand-in stays 1-2s
 A4_CUE_DELAY = 0.15  # heard this long after its first hit
 A3_HEARD_POLL = 0.025  # the listener's own step
-CUE_FRESH = 120.0  # not heard for so long: the sound is off, two normals as before
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
 # logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
 A3_RETURN_ALLOWANCE = 0.35
@@ -515,8 +525,6 @@ def _run_inputs(
                 if last_sound_dodge_time(char) != dodge_at:
                     return False, tail_stage
                 normals.hit()
-                if not _tap_until_heavy_heard(char, normals, heavy_at, tick, value, dodge_at):
-                    return False, tail_stage
             elif kind == "skill":
                 result = _cast_enhanced_skill(char, dodge_at, normals, icon)
                 if result == SKILL_DODGED:
@@ -528,14 +536,17 @@ def _run_inputs(
             elif kind == "heavy":
                 heavy_at = char.now()
                 if value > 0:
-                    dodged, _, _ = run_coaxis_heavy_until_sound_dodge(char, value, dodge_at)
+                    waits = _heavy_awaited(char, heavy_at, heavy_at + value)
+                    dodged, _, _ = run_coaxis_heavy_until_sound_dodge(
+                        char, value, dodge_at, waits
+                    )
                     if dodged:
                         return False, tail_stage
                 # Only reached after a cast enhanced E: one enhanced E -> heavy round.
                 char.witch_heavy_rounds = getattr(char, "witch_heavy_rounds", 0) + 1
                 char.logger.info(
                     f"blackbird enhanced E -> heavy round {char.witch_heavy_rounds} "
-                    "in this Witch form"
+                    f"in this Witch form ({_heavy_heard_text(char, heavy_at)})"
                 )
             else:
                 char.sleep(value)
@@ -554,7 +565,7 @@ def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
     task = getattr(char, "task", None)
     since = normals.start + duration - A3_HEARD_EARLIER
     heard_at = cue_heard_at(task, BLACKBIRD_A3)
-    sound_on = heard_at > 0 and char.now() - heard_at <= CUE_FRESH
+    sound_on = cues_work(task, char.now())
     limit = normals.start + duration + (A3_HEARD_LATER if sound_on else 0.0)
     while (not sound_on or heard_at < since) and char.now() < limit - BEAT_TOLERANCE:
         beat = min(limit, char.now() + COAXIS_NORMAL_ATTACK_INTERVAL)
@@ -575,32 +586,33 @@ def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
     return True
 
 
-def _tap_until_heavy_heard(char, normals, heavy_at, released_at, interval, dodge_at) -> bool:
-    """More A3 normals until the heavy is heard landing; False when a sound dodge came.
+def _heavy_awaited(char, heavy_at, set_end):
+    """Whether the hold has to go on past its set end: the heavy was not heard yet."""
 
-    Q2 on the spot plays A3 out before it, so it does not wait."""
-
-    q2_next = getattr(char, "witch_q2_goes_next", None)
-    if callable(q2_next) and q2_next():
-        char.logger.info("blackbird A3 queued after the heavy (Q2 goes next)")
-        return True
     task = getattr(char, "task", None)
-    heard_at = cue_heard_at(task, BLACKBIRD_HEAVY)
-    if heard_at > 0 and char.now() - heard_at <= CUE_FRESH:
-        while heard_at < heavy_at and char.now() - released_at < A3_HEAVY_HEARD_LIMIT:
-            beat = char.now() + interval
-            while heard_at < heavy_at and char.now() < beat - BEAT_TOLERANCE:
-                char.sleep(min(A3_HEARD_POLL, beat - char.now()))
-                heard_at = cue_heard_at(task, BLACKBIRD_HEAVY)
-            if last_sound_dodge_time(char) != dodge_at:
-                return False
-            normals.hit()
-    heard = f"heard {heard_at - released_at:+.2f}s" if heard_at >= heavy_at else "not heard"
-    char.logger.info(
-        f"blackbird A3 queued after the heavy ({char.now() - released_at:.2f}s of normals after "
-        f"the release, heavy {heard})"
-    )
-    return True
+
+    def waiting() -> bool:
+        now = char.now()
+        if cue_heard_at(task, BLACKBIRD_HEAVY) >= heavy_at or not cues_work(task, now):
+            return False
+        frozen_at = max(cue_heard_at(task, PARRY), cue_heard_at(task, BOSS_BREAK))
+        if frozen_at >= heavy_at - FREEZE_HEARD_BEFORE:
+            return now < set_end + HEAVY_HEARD_LATER_FROZEN
+        # Q2 on the spot plays A3 out before it, so an ordinary heavy is not waited for.
+        q2_next = getattr(char, "witch_q2_goes_next", None)
+        if callable(q2_next) and q2_next():
+            return False
+        return now < set_end + HEAVY_HEARD_LATER
+
+    return waiting
+
+
+def _heavy_heard_text(char, heavy_at) -> str:
+    held = f"held {char.now() - heavy_at:.2f}s"
+    heard_at = cue_heard_at(getattr(char, "task", None), BLACKBIRD_HEAVY)
+    if heard_at < heavy_at:
+        return f"{held}, heavy not heard"
+    return f"{held}, heavy heard {heard_at - heavy_at:.2f}s in"
 
 
 def _lit_during_normals(char, icon: "_IconWatch") -> bool:

@@ -745,33 +745,41 @@ class TestBlackbirdOverlap(unittest.TestCase):
         a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
         self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
-    def test_a3_normals_go_on_until_the_heavy_is_heard(self):
-        # Battle reports 2026-12-26: 25 of 236 rounds lost A3 as both normals came before the
-        # game takes one; the heavy's hit is heard 0.3s after it.
-        for heard_after, was_heard_at, seconds in (
-            (0.24, 90.0, 0.25),  # the usual heavy: out as soon as it is heard
-            (0.6, 90.0, 0.6),  # a late one: both first normals were too early
-            (9.0, 90.0, 0.65),  # missed: no endless wait
-            (0.24, 0.0, 0.1),  # the sound is off: two normals as before
-            (0.24, -200.0, 0.1),
+    def test_the_heavy_is_held_until_it_is_heard(self):
+        # Live 2026-12-26 15:32:33: the set hold ended before the enhanced E did, no heavy came
+        # and the A3 normals became A1. A parry or a break freezes the E for up to 0.5s.
+        for heard_in, was_heard_at, frozen_at, held in (
+            (0.7, 90.0, 0.0, 0.9),  # never shorter than set
+            (1.15, 90.0, 0.0, 1.15),  # the usual heavy
+            (1.5, 90.0, 0.0, 1.5),
+            (9.0, 90.0, 0.0, 1.6),  # missed: no endless hold
+            (2.0, 90.0, 100.5, 2.0),  # a freeze during the E
+            (9.0, 90.0, 100.5, 2.1),
+            (9.0, 90.0, 95.0, 1.6),  # an old one does not count
+            (9.0, 0.0, 0.0, 0.9),  # the sound is off: the set hold
+            (9.0, -200.0, 0.0, 0.9),
+            (1.5, 0.0, 95.0, 1.5),  # the first heavy: another cue was heard before it
         ):
-            with self.subTest(heard_after=heard_after, was_heard_at=was_heard_at):
+            with self.subTest(heard_in=heard_in, was=was_heard_at, frozen_at=frozen_at):
                 char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
                 char.clock = 100.0
 
-                def heard(_name, char=char, before=was_heard_at, after=heard_after):
-                    held = [e[1] for e in char.events if e[0] == "hold_start"]
-                    if not held or char.clock < held[0] + 0.9 + after:  # 0.9s heavy
-                        return before
-                    return held[0] + 0.9 + after
+                def heard(name, char=char, was=was_heard_at, after=heard_in, frozen=frozen_at):
+                    if name in (blackbird_coaxis.PARRY, blackbird_coaxis.BOSS_BREAK):
+                        return frozen if char.clock >= frozen else 0.0
+                    starts = [e[1] for e in char.events if e[0] == "hold_start"]
+                    if not starts or char.clock < starts[0] + after:
+                        return was
+                    return starts[0] + after
 
                 char.task.lw_sound_cue_heard_at = heard
                 self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                started = [e[1] for e in char.events if e[0] == "hold_start"][0]
                 names = [e[0] for e in char.events]
                 taps = [e[1] for e in char.events[names.index("hold") :] if e[0] == "tap"]
-                self.assertAlmostEqual(taps[-1] - taps[0], seconds, delta=0.06)
-                for earlier, later in zip(taps, taps[1:]):
-                    self.assertLessEqual(later - earlier, 0.111)
+                self.assertAlmostEqual(taps[0] - started, held, delta=0.06)
+                self.assertEqual(len(taps), 2)
+                self.assertAlmostEqual(taps[1] - taps[0], 0.1, delta=0.011)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
     def test_the_string_from_a1_leaves_once_a3_is_heard(self):
@@ -801,15 +809,21 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     self.assertLessEqual(later - earlier, 0.111)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
-    def test_a_q2_right_after_the_heavy_does_not_wait_for_its_sound(self):
-        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
-        char.clock = 100.0
-        char.task.lw_sound_cue_heard_at = lambda _name: 90.0
-        char.witch_q2_goes_next = lambda: True
-        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-        a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
-        self.assertAlmostEqual(char.clock, a3_taps[-1], delta=0.02)
-        self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
+    def test_a_q2_right_after_the_heavy_waits_only_after_a_freeze(self):
+        for frozen_at, held in ((0.0, 0.9), (100.5, 2.1)):
+            with self.subTest(frozen_at=frozen_at):
+                char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+                char.clock = 100.0
+                char.task.lw_sound_cue_heard_at = lambda name, frozen=frozen_at: (
+                    90.0 if name == blackbird_coaxis.BLACKBIRD_HEAVY else frozen
+                )
+                char.witch_q2_goes_next = lambda: True
+                self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                started = [e[1] for e in char.events if e[0] == "hold_start"][0]
+                a3_taps = [e[1] for e in char.events if e[0] == "tap"][-2:]
+                self.assertAlmostEqual(a3_taps[0] - started, held, delta=0.06)
+                self.assertAlmostEqual(char.clock, a3_taps[-1], delta=0.02)
+                self.assertAlmostEqual(a3_taps[1] - a3_taps[0], 0.1, delta=0.011)
 
     def test_normals_keep_a_0_1s_beat_from_the_last_ones_start(self):
         # User 2026-10-19: the input and the icon read fit inside the 0.1s (they took 0.15-

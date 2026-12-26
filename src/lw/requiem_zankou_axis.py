@@ -1135,12 +1135,18 @@ def _run_normal_attacks_until_sound_dodge(
     return False, False, dodge_at, None
 
 
+HOLD_WAIT_POLL = 0.025  # the sound listener's own step
+
+
 def run_coaxis_heavy_until_sound_dodge(
     char: "BaseChar",
     duration: float,
     dodge_at: float,
+    still_waiting=None,
 ) -> tuple[bool, float, "SoundDodgeOutcome | None"]:
-    """Hold attack while polling sound outcomes; release immediately when dodge input starts."""
+    """Hold attack while polling sound outcomes; release immediately when dodge input starts.
+
+    After ``duration`` the hold goes on as long as ``still_waiting()`` says so."""
 
     task = getattr(char, "task", None)
     mouse_down = getattr(task, "mouse_down", None)
@@ -1157,8 +1163,9 @@ def run_coaxis_heavy_until_sound_dodge(
     deadline = held_at + max(0.0, duration)
     char._coaxis_heavy_held = True
     try:
-        while char.now() < deadline:
-            char.sleep(min(COAXIS_NORMAL_ATTACK_INTERVAL, deadline - char.now()))
+        while (left := deadline - char.now()) > 0 or (still_waiting and still_waiting()):
+            step = min(COAXIS_NORMAL_ATTACK_INTERVAL, left) if left > 0 else HOLD_WAIT_POLL
+            char.sleep(step)
             dodged, dodge_at, dodge_outcome = _sound_dodge_since(char, dodge_at)
             if dodged:
                 return True, dodge_at, dodge_outcome

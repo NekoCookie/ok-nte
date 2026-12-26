@@ -19,6 +19,7 @@ from src.utils import clock
 logger = Logger.get_logger(__name__)
 
 MIN_LOUDNESS = 0.02  # quieter pieces fit anything
+CUES_FRESH = 120.0  # none heard for so long: the sound is off
 SAME_SOUND = 0.6  # one sound stays in the 0.2s windows of several checks
 
 BOSS_BREAK = "boss_break"
@@ -182,6 +183,13 @@ class SoundCueMixin:
         """0 when it was not heard yet."""
 
         return getattr(self, "_lw_cue_heard_at", {}).get(name, 0.0)
+
+
+def cues_work(task, now: float) -> bool:
+    """Any cue was heard lately, so one that is missing was not played yet."""
+
+    heard_at = max(cue_heard_at(task, name) for name in CUES)
+    return heard_at > 0 and now - heard_at <= CUES_FRESH
 
 
 def cue_heard_at(task, name: str) -> float:
