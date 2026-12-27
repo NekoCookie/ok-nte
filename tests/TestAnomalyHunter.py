@@ -49,6 +49,20 @@ class TestAnomalyHunterClaimFallback(unittest.TestCase):
         with patch.object(BaseStaminaTask, "run"):
             hunter.run()
 
+    def test_a_boss_locked_while_waiting_is_not_unlocked_by_the_walk(self):  # [lw]
+        # User 2026-12-28: middle click toggles the lock; the respawn wait had locked already.
+        for locked in (True, False):
+            with self.subTest(locked=locked):
+                hunter = AnomalyHunter.__new__(AnomalyHunter)
+                hunter._in_combat = locked
+                hunter.middle_click = Mock()
+                hunter.send_key_down = Mock()
+                hunter.send_key_up = Mock()
+                hunter.sleep = Mock()
+                hunter.wait_until = Mock(return_value=True)
+                self.assertTrue(hunter.walk_until_combat())
+                self.assertEqual(hunter.middle_click.call_count, 0 if locked else 1)
+
     def test_claim_failure_retries_when_keep_is_disabled_or_absent(self):
         for keep_reward_dungeon in (False, None):
             with self.subTest(keep_reward_dungeon=keep_reward_dungeon):

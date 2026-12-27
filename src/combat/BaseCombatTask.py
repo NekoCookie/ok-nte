@@ -1173,7 +1173,8 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
     ):
         ret = False
         try:
-            self.middle_click(after_sleep=0.2)
+            if not self._in_combat:  # [lw] 已锁定 BOSS 时再按中键会取消锁定(追猎原地刷新)
+                self.middle_click(after_sleep=0.2)
             self.send_key_down(direction)
             if run:
                 self.sleep(0.1)
