@@ -951,12 +951,17 @@ def _opening_blackbird_dark_star(
         return daffodill
     log_info = getattr(getattr(task, "logger", None), "info", None)
     daffodill_full = _ring_full_in_a_few_frames(daffodill)
-    has_intro = _switch_target_has_intro(planner, daffodill, blackbird, daffodill_full)
+    source = daffodill
+    if not daffodill_full:  # a full ring opens the Dark Star with Blackbird right away
+        source = _opening_iroi_skill(daffodill, switch_to_char, get_current_char)
+        if source is None:
+            return None
+    has_intro = _switch_target_has_intro(planner, source, blackbird, daffodill_full)
     if callable(log_info):
         log_info(f"combat opening daffodill ring full {daffodill_full}; to blackbird")
     switch_to_char(
         blackbird,
-        current_char=daffodill,
+        current_char=source,
         has_intro=has_intro,
         log_prefix="lw opening daffodill to blackbird",
         send_switch_attack=False,
@@ -993,6 +998,32 @@ def _opening_blackbird_dark_star(
     _consume_opening_intro(daffodill)
     _attack_until(daffodill, arrived + OPENING_SWITCH_GAP)
     return daffodill
+
+
+def _opening_iroi_skill(
+    daffodill: "BaseChar", switch_to_char, get_current_char
+) -> "BaseChar | None":
+    """Iroi's team buff before the Dark Star opens, so Zankou's ultimate gets both.
+
+    Returns who is on field afterwards, None when the switch failed.
+    """
+
+    from src.lw.iroi_support import team_iroi
+
+    iroi = team_iroi(daffodill)
+    if iroi is None or not iroi.skill_available():
+        return daffodill
+    switch_to_char(
+        iroi,
+        current_char=daffodill,
+        has_intro=False,
+        log_prefix="lw opening daffodill to iroi",
+        send_switch_attack=False,
+    )
+    if get_current_char(raise_exception=False) is not iroi:
+        return None
+    iroi.perform_opening_skill()
+    return iroi
 
 
 def _switch_target_has_intro(planner, current: "BaseChar", target: "BaseChar", full) -> bool:

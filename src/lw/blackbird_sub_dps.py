@@ -283,6 +283,11 @@ def preferred_reaction_target(source):
     blackbird = team_blackbird(source)
     if blackbird is source and blackbird.stint_opens_dark_star:
         return blackbird.team_purple()
+    if blackbird is not None and source is blackbird.team_zankou():
+        # Iroi is next to him on the ring too, but only purple stores the flame.
+        from src.lw.iroi_support import team_iroi
+
+        return blackbird.team_purple() if team_iroi(source) is not None else None
     if blackbird is None or source is not blackbird.team_purple():
         return None
     step = blackbird.setup_step()
