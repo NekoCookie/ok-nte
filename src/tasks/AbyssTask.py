@@ -1,12 +1,13 @@
 from ok import TaskDisabledException
 
 from src.combat.BaseCombatTask import BaseCombatTask
+from src.lw.abyss_daily import AbyssDailyMixin  # [lw]
 from src.lw.abyss_ext import AbyssAbort, AbyssTaskMixin  # [lw]
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.ui.icons import task_icon
 
 
-class AbyssTask(AbyssTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
+class AbyssTask(AbyssDailyMixin, AbyssTaskMixin, NTEOneTimeTask, BaseCombatTask):  # [lw]
     """轨外之境自动挑战, 从第一个未满星站点开始逐站推进。  # [lw]"""
 
     def __init__(self, *args, **kwargs):

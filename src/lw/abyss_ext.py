@@ -420,6 +420,7 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
     _abyss_played_halves = ()
     _abyss_next_half = None
     _abyss_last_half_check = 0.0
+    _abyss_special_route_only = False
 
     def configure_abyss(self):
         self.default_config.update({
@@ -512,7 +513,8 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
 
     # ---------- navigation ----------
 
-    def abyss_open_route(self) -> AbyssRoute | None:
+    def abyss_open_route_list(self) -> tuple[list[AbyssRoute], int]:
+        """F1 -> 轨外之境: the routes from top to bottom and the number of unread rows."""
         self.ensure_main()
         self.open_f1_domain()
         tabs = self._abyss_ocr(self.TAB_ROI, TAB_RE)
@@ -525,7 +527,14 @@ class AbyssTaskMixin(AbyssLinesMixin, AbyssPresetMixin):
         read = read or self._abyss_last_route_read
         if not read:
             raise AbyssAbort("未识别到轨外之境路线列表")
-        routes, unread_rows = read
+        return read
+
+    def abyss_open_route(self) -> AbyssRoute | None:
+        routes, unread_rows = self.abyss_open_route_list()
+        if self._abyss_special_route_only:  # the daily routine ignores the one-off route
+            from src.lw.abyss_daily import special_route
+
+            routes, unread_rows = [special_route(routes, unread_rows)], 0
         if unread_rows and select_route(routes) is None:
             # An unreadable seal row must never be treated as a finished route.
             raise AbyssAbort(f"有 {unread_rows} 条路线的印鉴数未识别, 请截图反馈")

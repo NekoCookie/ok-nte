@@ -10,6 +10,7 @@ from ok import TaskDisabledException
 from ok.util.config import Config
 
 from src.lw.daily_routine_ext import DailyRoutineExtMixin  # [lw]
+from src.tasks.AbyssTask import AbyssTask  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
 from src.tasks.daily.CinemaDateTask import CinemaDateTask
 from src.tasks.daily.CoffeeTask import CoffeeTask
@@ -50,6 +51,7 @@ DAILY_ROUTINE_ENTRIES = (
     DailyRoutineEntry("gift", GiftTask),
     DailyRoutineEntry("store_purchase", StoreTask),
     DailyRoutineEntry("volleyball_weekly", VolleyballTask, daily_config=True),  # [lw] 排球: 刷经验+周赛
+    DailyRoutineEntry("abyss", AbyssTask, daily_config=True),  # [lw] 轨外之境
 )
 
 
