@@ -1441,6 +1441,20 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertEqual(kinds, ["hold", "hold"] + ["tap"] * taps + ["hold", "gold_skill"])
         self.assertEqual(self.switch_path(task)[0][:3], (zankou, daffodill, True))
 
+    def test_a_counter_in_the_first_overlap_rings_into_daffodill_at_once(self):
+        # Live 2026-12-28, last station: the heavy after the counter never came out, 6 of 6;
+        # simulated, leaving at once beats one more overlap here.
+        with mock.patch(
+            "src.lw.requiem_zankou_axis._gold_skill_held_for_dark_star", return_value=True
+        ):
+            task, _sakiri, zankou, daffodill, _blackbird = self.daffodill_opening(
+                zankou_starts=True, gold_at=5.0, dodges=[(0.3, True)]
+            )
+
+        kinds = [event[0] for event in zankou.events if event[0] in {"hold", "tap", "gold_skill"}]
+        self.assertEqual(kinds[:4], ["hold", "tap", "tap", "hold"])  # broken, counter, gold E
+        self.assertEqual(self.switch_path(task)[0][:3], (zankou, daffodill, True))
+
     def test_perfect_dodge_counter_is_covered_too(self):
         task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening(
             zankou_starts=True, gold_at=0.7, dodges=[(0.3, True)], first_overlap=False

@@ -18,7 +18,7 @@ from src.lw.coaxis import (
     partner_switch_in_ready,
     sleep_to_beat,
 )
-from src.lw.early_heavy import take_early_heavy
+from src.lw.early_heavy import release_early_heavy, take_early_heavy
 from src.lw.sound_cues import PARRY, cue_heard_at
 from src.utils import clock
 
@@ -38,6 +38,13 @@ GOLD_SKILL_INPUT_RETRY_INTERVAL = 0.1
 GOLD_SKILL_COOLDOWN = 5.0  # in game, after any E of his
 GOLD_SKILL_COOLING_MIN = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
+# His counter after a perfect dodge, from its first tap: it lands after about 0.55s and his next
+# normal 0.7s later. Battle reports 2026-12-27/28: held 0.8s from about 0.6s on, 0 of 12
+# heavies came out. Tested 2026-12-28 with the hold ending 0.8s after: 0.65 loses the tail,
+# 0.85 and 1.05 bring heavy and tail.
+COUNTER_PLAYS_FOR = 0.95
+COUNTER_ON_ENTRY = 0.6  # a perfect dodge this recent is still waiting for its counter
+COUNTER_TAP_DELAY = 0.05  # usual time from the perfect dodge sound to that first tap
 OPENING_DODGE_HEAVY_RETRIES = 2  # heavies repeated after ordinary dodges broke them
 # Zankou stays away this long after the opening's gold E, so that it plays out off field.
 OPENING_GOLD_SKILL_COVER = 1.0
@@ -1130,6 +1137,11 @@ def _run_opening_heavy_axis(zankou: "BaseChar", settings: CoordinatedAxisSetting
             zankou, plain, dodge_at, outcome, keep_first_for_dark_star=True
         ):
             return
+        if _counter_playing(zankou):
+            # User 2026-12-28: the counter has hit the boss, so the fight is on and the ring
+            # works; simulated, one more overlap here costs more than it deals.
+            zankou.logger.info("combat opening zankou countered; no overlap again before leaving")
+            return
         dodge_at = last_sound_dodge_time(zankou)
     zankou.logger.info("combat opening zankou heavy restarted after every dodge; moving on")
 
@@ -1149,8 +1161,9 @@ def _opening_dodge_counter(
     first gold E for the first Dark Star; the gold E opening casts it anyway."""
 
     _log_zankou_sound_dodge_recovery(zankou, settings.zankou_dodge_normal_attack_duration, outcome)
-    _run_zankou_dodge_recovery(zankou, settings, dodge_at, outcome)
-    if keep_first_for_dark_star and _gold_skill_held_for_dark_star(zankou):
+    held = keep_first_for_dark_star and _gold_skill_held_for_dark_star(zankou)
+    _run_zankou_dodge_recovery(zankou, settings, dodge_at, outcome, leaves=held)
+    if held:
         return False
     find_one = _wait_for_zankou_gold_skill(zankou, detect_timeout)
     log_info = getattr(getattr(zankou, "logger", None), "info", None)
@@ -1219,7 +1232,8 @@ def run_coaxis_heavy_until_sound_dodge(
 ) -> tuple[bool, float, "SoundDodgeOutcome | None"]:
     """Hold attack while polling sound outcomes; release immediately when dodge input starts.
 
-    After ``duration`` the hold goes on as long as ``still_waiting()`` says so."""
+    After ``duration`` the hold goes on as long as ``still_waiting()`` says so. Held into his
+    counter, the charge only begins once that is over: ``duration`` counts from there."""
 
     task = getattr(char, "task", None)
     mouse_down = getattr(task, "mouse_down", None)
@@ -1233,7 +1247,7 @@ def run_coaxis_heavy_until_sound_dodge(
     if held_at is None:
         held_at = char.now()
         mouse_down()
-    deadline = held_at + max(0.0, duration)
+    deadline = max(held_at, _counter_over_at(char)) + max(0.0, duration)
     char._coaxis_heavy_held = True
     try:
         while (left := deadline - char.now()) > 0 or (still_waiting and still_waiting()):
@@ -1257,19 +1271,67 @@ def run_coaxis_heavy_until_sound_dodge(
     return dodged, dodge_at, dodge_outcome
 
 
+def _counter_over_at(char: "BaseChar") -> float:
+    """When his last counter ends, on the ``char.now()`` clock; 0 without one."""
+
+    over_at = getattr(char, "lw_counter_over_at", 0.0)
+    return over_at if isinstance(over_at, float) else 0.0
+
+
+def _counter_playing(char: "BaseChar") -> bool:
+    return _counter_over_at(char) > char.now()
+
+
+def _perfect_dodge_on_entry(char: "BaseChar") -> "SoundDodgeOutcome | None":
+    """His own perfect dodge while the switch to him was being confirmed.
+
+    Its counter comes with his next attack input, so the heavy of the stint was lost in it
+    (battle reports 2026-12-27/28: 8 of 8). The mate who just left may have dodged as well;
+    that counter is not his and his heavy came out (2 of 2)."""
+
+    key_at = getattr(char, "switch_in_key_at", None)
+    dodge_at = last_sound_dodge_time(char)
+    if not isinstance(key_at, float) or dodge_at <= key_at:
+        return None
+    outcome = last_sound_dodge_outcome(char)
+    if not bool(getattr(outcome, "perfect_dodge", False)):
+        return None
+    anchor = getattr(outcome, "anchor_monotonic", 0.0)
+    if not 0.0 <= char.now() - anchor < COUNTER_ON_ENTRY or _counter_over_at(char) > anchor:
+        return None  # long over, or countered already
+    return outcome
+
+
+def _leaves_with_the_counter(char: "BaseChar", dodges: int) -> bool:
+    """Blackbird waits and the counter brings no gold E to stay for."""
+
+    return _blackbird_waits(char, dodges) is not None and (
+        _gold_skill_held_for_dark_star(char) or _gold_skill_cooling(char)
+    )
+
+
 def _run_zankou_dodge_recovery(
     char: "BaseChar",
     settings: CoordinatedAxisSettings,
     dodge_at: float,
     dodge_outcome: "SoundDodgeOutcome | None",
+    *,
+    leaves: bool = False,
 ) -> float:
-    """Perfect: tap twice then wait from its sound; ordinary already finished its global wait."""
+    """Perfect: tap twice then wait from its sound; ordinary already finished its global wait.
+
+    ``leaves``: he goes right after the taps. The counter still lands (tested 2026-12-28, the
+    switch key 0.03-0.26s before it: 3 of 3, the ring reaction as well)."""
 
     while True:
         if not bool(getattr(dodge_outcome, "perfect_dodge", False)):
+            char.lw_counter_over_at = 0.0  # the dodge cut the counter off
             return dodge_at
 
+        # On entry the first tap comes late; the counter lands that much later.
         anchor = getattr(dodge_outcome, "anchor_monotonic", char.now())
+        anchor = max(anchor, char.now() - COUNTER_TAP_DELAY)
+        char.lw_counter_over_at = char.now() + COUNTER_PLAYS_FOR
         deadline = anchor + settings.zankou_dodge_normal_attack_duration
         restart = False
 
@@ -1291,6 +1353,8 @@ def _run_zankou_dodge_recovery(
         if restart:
             continue
 
+        if leaves:
+            deadline = 0.0
         # Keep the next held attack away from the second click even when the configured
         # sound-anchored recovery window has already elapsed due to scheduling jitter.
         deadline = max(deadline, char.now() + COAXIS_NORMAL_ATTACK_INTERVAL)
@@ -1477,23 +1541,24 @@ def _zankou_should_yield_to_planner(char: "BaseChar") -> bool:
     return bool(callable(should_yield_to_support) and should_yield_to_support())
 
 
+def _blackbird_waits(char: "BaseChar", dodges: int) -> "BaseChar | None":
+    from src.lw import blackbird_coaxis
+    from src.lw.blackbird_sub_dps import team_blackbird
+
+    blackbird = team_blackbird(char) if dodges == 1 else None
+    if blackbird is None or getattr(blackbird, "is_dead", False):
+        return None
+    waits = blackbird_coaxis.a5_stint_pending(blackbird) or blackbird_coaxis.a3_continues(blackbird)
+    return blackbird if waits else None
+
+
 def _hand_back_to_waiting_blackbird(char: "BaseChar", dodges: int) -> bool:
     """User 2026-10-18: a dodge in Zankou's stint while Blackbird waits for her A5 (or her
     A3 string is still going) sends him back to her instead of restarting his heavy; after
     a second dodge her string is lost either way and he plays his stint out."""
 
-    from src.lw import blackbird_coaxis
-    from src.lw.blackbird_sub_dps import team_blackbird
-
-    if dodges != 1:
-        return False
-    blackbird = team_blackbird(char)
-    if blackbird is None or getattr(blackbird, "is_dead", False):
-        return False
-    if not (
-        blackbird_coaxis.a5_stint_pending(blackbird)
-        or blackbird_coaxis.a3_continues(blackbird)
-    ):
+    blackbird = _blackbird_waits(char, dodges)
+    if blackbird is None:
         return False
     log_info = getattr(getattr(char, "logger", None), "info", None)
     if callable(log_info):
@@ -1603,15 +1668,19 @@ def perform_zankou_combat_axis(
         tail_over = char.now() + TAIL_PLAYS_FOR - tail_for
         while (left := tail_over - char.now()) > 0 and last_sound_dodge_time(char) == dodge_at:
             char.sleep(min(TAIL_WAIT_POLL, left))
+    entry_dodge = _perfect_dodge_on_entry(char)
     while True:
-        dodge_outcome = None
         # Entry timing is handled before this action. The combat axis always begins
         # with heavy attack, while the standalone tester keeps its own switch delay.
-        dodged, dodge_at, dodge_outcome = run_coaxis_heavy_until_sound_dodge(
-            char,
-            settings.zankou_hold_duration,
-            dodge_at,
-        )
+        if entry_dodge is not None:
+            release_early_heavy(char, "counter first")
+            dodged, dodge_outcome, entry_dodge = True, entry_dodge, None
+        else:
+            dodged, dodge_at, dodge_outcome = run_coaxis_heavy_until_sound_dodge(
+                char,
+                settings.zankou_hold_duration,
+                dodge_at,
+            )
         if dodged:
             covers_tail = False  # the dodge ended the tail
             dodges += 1
@@ -1626,6 +1695,7 @@ def perform_zankou_combat_axis(
                 settings,
                 dodge_at,
                 dodge_outcome,
+                leaves=_leaves_with_the_counter(char, dodges),
             )
             dodges += dodge_at != first_dodge_at  # another dodge chained in the recovery
             if _try_zankou_gold_skill_after_dodge(char, context, partner, settings):
@@ -1683,6 +1753,7 @@ def perform_zankou_combat_axis(
             settings,
             dodge_at,
             dodge_outcome,
+            leaves=_leaves_with_the_counter(char, dodges),
         )
         dodges += dodge_at != first_dodge_at  # another dodge chained in the recovery
         if _try_zankou_gold_skill_after_dodge(char, context, partner, settings):

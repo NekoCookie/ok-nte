@@ -15,6 +15,7 @@ from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot
 from src.lw.blackbird_sub_dps import SetupStep
 from src.lw.requiem_zankou_axis import (
+    COUNTER_PLAYS_FOR,
     axis_settings_from_config,
     RequiemZankouAxisTester,
     coordinated_axis_settings,
@@ -1402,7 +1403,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [(name, round(duration, 2)) for name, duration in zankou.events if name == "hold"],
-            [("hold", 0.4), ("hold", 1.8)],
+            [("hold", 0.4), ("hold", 2.3)],
         )
         self.assertEqual(
             [(name, round(at, 2)) for name, at in zankou.events if name == "hold_start"],
@@ -1413,11 +1414,11 @@ class TestRequiemZankouAxis(unittest.TestCase):
             [
                 ("tap", 0.4),
                 ("tap", 0.5),
-                ("tap", 2.66),
-                ("tap", 2.76),
-                ("tap", 2.86),
-                ("tap", 2.96),
-                ("tap", 3.06),
+                ("tap", 3.16),
+                ("tap", 3.26),
+                ("tap", 3.36),
+                ("tap", 3.46),
+                ("tap", 3.56),
             ],
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
@@ -1497,6 +1498,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
         blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
         blackbird.is_dead = False
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND  # A4 queued, back for A5
+        blackbird.dark_star_opened = blackbird.opening_turn_complete = True
         zankou.task.chars = [zankou, blackbird]
         return zankou, blackbird, FakeCombatChar(config_task)
 
@@ -1511,6 +1513,62 @@ class TestRequiemZankouAxis(unittest.TestCase):
             [round(duration, 2) for name, duration in zankou.events if name == "hold"], [0.4]
         )
         self.assertIs(finish.call_args.args[1], blackbird)
+
+    def entry_dodge(self, zankou, perfect=True, key_at=99.5):
+        """He is confirmed on field at 100.0 after a dodge at 99.7, heard perfect at 99.9."""
+        zankou.clock = 100.0
+        zankou.switch_in_key_at = key_at
+        zankou._last_dodge_time = 99.7
+        zankou._last_dodge_outcome = SimpleNamespace(
+            perfect_dodge=perfect, result="x", anchor_monotonic=99.9
+        )
+
+    def test_his_perfect_dodge_on_entry_counters_before_the_heavy(self):
+        # Battle reports 2026-12-27/28: the counter came with the heavy's press and ate it.
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.8}
+        )
+        for case, perfect, key_at, countered in (
+            ("his own", True, 99.5, True),
+            ("the mate who left dodged", True, 99.8, False),
+            ("ordinary dodge", False, 99.5, False),
+        ):
+            with self.subTest(case=case):
+                zankou = FakeCombatChar(config_task)
+                self.entry_dodge(zankou, perfect, key_at)
+                with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"):
+                    perform_zankou_combat_axis(
+                        zankou, SimpleNamespace(), FakeCombatChar(config_task)
+                    )
+                inputs = [e for e in zankou.events if e[0] in {"tap", "hold_start", "hold"}]
+                if not countered:
+                    self.assertEqual(inputs[0], ("hold_start", 100.0))
+                    self.assertAlmostEqual(inputs[1][1], 0.8, delta=0.02)
+                    continue
+                self.assertEqual([name for name, *_ in inputs[:4]], ["tap", "tap", "hold_start", "hold"])
+                released = inputs[2][1] + inputs[3][1]
+                self.assertAlmostEqual(released, 100.0 + COUNTER_PLAYS_FOR + 0.8, delta=0.02)
+
+    def test_a_counter_on_entry_hands_back_to_a_waiting_blackbird(self):
+        zankou, blackbird, requiem = self.waiting_blackbird_pair(())
+        self.entry_dodge(zankou)
+        with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis") as finish:
+            perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem)
+        self.assertEqual([name for name, *_ in zankou.events if name in {"tap", "hold"}], ["tap"] * 2)
+        self.assertIs(finish.call_args.args[1], blackbird)
+
+    def test_he_leaves_right_after_the_counter_taps_without_a_gold_e_to_wait_for(self):
+        # Tested 2026-12-28: the counter lands although the switch key comes 0.26s before it.
+        left_after = {}
+        for held in (True, False):
+            zankou, _blackbird, requiem = self.waiting_blackbird_pair((0.4,))
+            with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"), mock.patch(
+                "src.lw.requiem_zankou_axis._gold_skill_held_for_dark_star", return_value=held
+            ):
+                perform_zankou_combat_axis(zankou, SimpleNamespace(), requiem)
+            left_after[held] = zankou.clock - 0.4
+        self.assertAlmostEqual(left_after[True], 0.2, delta=0.03)
+        self.assertAlmostEqual(left_after[False], 0.45, delta=0.03)
 
     def test_a_second_zankou_dodge_plays_his_stint_out(self):
         zankou, _blackbird, requiem = self.waiting_blackbird_pair((0.4, 0.95))
@@ -1612,7 +1670,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [(event[0], round(event[1], 2)) for event in zankou.events if event[0] == "hold"],
-            [("hold", 0.4), ("hold", 1.8)],
+            [("hold", 0.4), ("hold", 2.3)],  # the charge begins after the counter
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
 
@@ -1818,7 +1876,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [(name, round(duration, 2)) for name, duration in zankou.events if name == "hold"],
-            [("hold", 1.8), ("hold", 1.8)],
+            [("hold", 1.8), ("hold", 2.31)],
         )
         self.assertEqual(
             [(name, round(at, 2)) for name, at in zankou.events if name == "tap"],
@@ -1826,11 +1884,11 @@ class TestRequiemZankouAxis(unittest.TestCase):
                 ("tap", 1.81),
                 ("tap", 1.91),
                 ("tap", 2.01),
-                ("tap", 4.16),
-                ("tap", 4.26),
-                ("tap", 4.36),
-                ("tap", 4.46),
-                ("tap", 4.56),
+                ("tap", 4.67),
+                ("tap", 4.77),
+                ("tap", 4.87),
+                ("tap", 4.97),
+                ("tap", 5.07),
             ],
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
