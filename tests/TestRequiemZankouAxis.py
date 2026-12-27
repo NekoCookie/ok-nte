@@ -1403,7 +1403,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [(name, round(duration, 2)) for name, duration in zankou.events if name == "hold"],
-            [("hold", 0.4), ("hold", 2.3)],
+            [("hold", 0.4), ("hold", 2.1)],
         )
         self.assertEqual(
             [(name, round(at, 2)) for name, at in zankou.events if name == "hold_start"],
@@ -1414,11 +1414,11 @@ class TestRequiemZankouAxis(unittest.TestCase):
             [
                 ("tap", 0.4),
                 ("tap", 0.5),
+                ("tap", 2.96),
+                ("tap", 3.06),
                 ("tap", 3.16),
                 ("tap", 3.26),
                 ("tap", 3.36),
-                ("tap", 3.46),
-                ("tap", 3.56),
             ],
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
@@ -1670,7 +1670,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [(event[0], round(event[1], 2)) for event in zankou.events if event[0] == "hold"],
-            [("hold", 0.4), ("hold", 2.3)],  # the charge begins after the counter
+            [("hold", 0.4), ("hold", 2.1)],  # the charge begins after the counter
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")
 
@@ -1876,7 +1876,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [(name, round(duration, 2)) for name, duration in zankou.events if name == "hold"],
-            [("hold", 1.8), ("hold", 2.31)],
+            [("hold", 1.8), ("hold", 2.11)],
         )
         self.assertEqual(
             [(name, round(at, 2)) for name, at in zankou.events if name == "tap"],
@@ -1884,11 +1884,11 @@ class TestRequiemZankouAxis(unittest.TestCase):
                 ("tap", 1.81),
                 ("tap", 1.91),
                 ("tap", 2.01),
+                ("tap", 4.47),
+                ("tap", 4.57),
                 ("tap", 4.67),
                 ("tap", 4.77),
                 ("tap", 4.87),
-                ("tap", 4.97),
-                ("tap", 5.07),
             ],
         )
         self.assertAxisHandoff(zankou, requiem, "zankou coordinated axis complete")

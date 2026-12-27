@@ -40,9 +40,9 @@ GOLD_SKILL_COOLING_MIN = 0.1
 OPENING_GOLD_SKILL_DETECT_TIMEOUT = 0.4
 # His counter after a perfect dodge, from its first tap: it lands after about 0.55s and his next
 # normal 0.7s later. Battle reports 2026-12-27/28: held 0.8s from about 0.6s on, 0 of 12
-# heavies came out. Tested 2026-12-28 with the hold ending 0.8s after: 0.65 loses the tail,
-# 0.85 and 1.05 bring heavy and tail.
-COUNTER_PLAYS_FOR = 0.95
+# heavies came out. Tested 2026-12-28 with the hold ending 0.8s after: 0.70 brings the
+# tail 1 of 3 times, 0.75 heavy and tail 11 of 11 times.
+COUNTER_PLAYS_FOR = 0.75
 COUNTER_ON_ENTRY = 0.6  # a perfect dodge this recent is still waiting for its counter
 COUNTER_TAP_DELAY = 0.05  # usual time from the perfect dodge sound to that first tap
 OPENING_DODGE_HEAVY_RETRIES = 2  # heavies repeated after ordinary dodges broke them
