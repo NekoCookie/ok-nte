@@ -321,30 +321,6 @@ class SakiriBuffSupport(BuffSupport):
 
     SKILL_DOWN_TIME = 0.25
     SKILL_COOLDOWN = 16.0  # 早雾技能CD 16s
-    ULTIMATE_STOP_TAIL = 1.15  # her Q cooldown starts to count 1.05s after the Q is seen over
-
-    def _click_during_ultimate_unfreeze(self):
-        """[lw] No normals at the end of her Q: E would land inside one, see click_skill."""
-
-    def click_skill(self, down_time=0.25, post_sleep=0, send_click=True, time_out=0):
-        """[lw] Her E is the held one (user 2026-12-27), also right after her Q.
-
-        The time stop of her Q goes on for a second after it looks over, and a hold seems to
-        count no time in it: 0.25s at 0.1, 0.6 and 0.7s and even 1s from 0.1s came out as the
-        tap (33 of 38 casts in the battle reports), without a Q before it 0.25s came out held
-        10 of 10 times. The boss and the buffs stand still as well, so waiting is free.
-        """
-
-        since = self.now() - getattr(self, "_ultimate_done_at", float("-inf"))
-        if since < self.ULTIMATE_STOP_TAIL:
-            send_click = False
-            self.sleep(self.ULTIMATE_STOP_TAIL - since)
-        return super().click_skill(
-            down_time=max(down_time, self.SKILL_DOWN_TIME),
-            post_sleep=post_sleep,
-            send_click=send_click,
-            time_out=time_out,
-        )
 
     def skill_available(self, *args, **kwargs):
         return not nitsa_skips_sakiri_skill(self) and super().skill_available(*args, **kwargs)
@@ -380,7 +356,6 @@ class SakiriBuffSupport(BuffSupport):
         if clicked:
             times = self.lw_ultimate_times()
             times.append(self.last_ultimate_time)
-            self._ultimate_done_at = self.now()
             self.logger.info(f"sakiri ultimate {len(times)} of this combat")
         return clicked
 

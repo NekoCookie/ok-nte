@@ -912,7 +912,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
             ):
                 self.logger.info("ultimate unfreeze cause cd changed")
                 return True
-            elif not self.available("ultimate", check_cd=False):
+            elif not self.lw_ultimate_lit():  # [lw] a held Q is no sign that the stop ended
                 self.logger.info("ultimate unfreeze cause ultimate not available")
                 return True
 

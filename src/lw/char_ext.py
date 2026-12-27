@@ -60,6 +60,18 @@ class CharExtMixin(_CharProxy):
 
         return team_ultimates_held(self) or nitsa_holds_ultimate(self)
 
+    def lw_ultimate_lit(self) -> bool:
+        """The game's own Q icon after a cast, whatever the team rules hold back.
+
+        ``available`` reads a held Q as not ready. Right after Sakiri's Q that ended the wait
+        for the time stop after 0.1s instead of 1.2s, and the hold of her E fell into the stop
+        and came out as the tap (33 of 44 casts, 2026-12-27; never in Zankou's team).
+        """
+
+        if self.lw_ultimate_held():
+            return self.task.available("ultimate", check_cd=False)
+        return self.available("ultimate", check_cd=False)
+
     def lw_switch_in_started(self):
         """The switch key went out: overlaps count from here, not from the confirmed switch."""
 

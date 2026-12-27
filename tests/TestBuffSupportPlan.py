@@ -624,20 +624,33 @@ class TestSakiriSupportInheritsBuffPlan(unittest.TestCase):
         # 长按常量: 早雾 0.25s(vs 普通辅助 0.01)
         self.assertEqual(SakiriBuffSupport.SKILL_DOWN_TIME, 0.25)
 
-    def test_her_skill_waits_for_the_end_of_her_ultimates_time_stop(self):
-        # User 2026-12-27: pressed within a second of her Q, E came out as the tap.
-        for since, waited, click in ((0.0, 1.15, False), (0.5, 0.65, False), (5.0, 0.0, True)):
-            with self.subTest(since=since):
+    def test_a_held_ultimate_does_not_end_the_wait_for_her_time_stop(self):
+        # User 2026-12-28: in Nitsa's team her Q is held again right after the cast. Read as
+        # "Q gone" that ended the wait after 0.1s, and the held E came out as the tap.
+        for held in (True, False):
+            with self.subTest(held=held):
+                now = [100.0]
                 c = SakiriBuffSupport.__new__(SakiriBuffSupport)
-                slept = []
-                c.now = lambda: 100.0
-                c.sleep = lambda sec, **_: slept.append(sec)
-                c._ultimate_done_at = 100.0 - since
-                with mock.patch.object(BaseChar, "click_skill", return_value=True) as press:
-                    self.assertTrue(c.click_skill(down_time=0.05))
-                self.assertAlmostEqual(sum(slept), waited)
-                self.assertEqual(press.call_args.kwargs["send_click"], click)
-                self.assertEqual(press.call_args.kwargs["down_time"], 0.25)
+                c.index = 1
+                c.logger = mock.Mock()
+                c.clock = mock.Mock(now=lambda now=now: now[0])
+                c.has_cd = lambda name: True
+                c.click_with_interval = mock.Mock()
+                c.lw_ultimate_held = lambda held=held: held
+                task = c.task = mock.Mock()
+                task.available.return_value = True
+                c.available = lambda name, check_cd=True, held=held: not held
+                task.find_one = lambda *_a, now=now, **_k: now[0] < 101.2  # stop ends, cd runs
+
+                def wait_until(condition, time_out, now=now, **_):
+                    end = now[0] + time_out
+                    while not (done := condition()) and now[0] < end:
+                        now[0] += 0.05
+                    return done
+
+                task.wait_until = wait_until
+                with mock.patch("src.char.BaseChar.gf.isolate_text_to_black"):
+                    self.assertAlmostEqual(c._wait_ultimate_unfreeze(100.0), 1.2, delta=0.06)
 
     def test_her_skill_in_a_gap_is_pressed_once_and_never_overstays(self):
         # Live 2026-12-27 18:52:47: a second press kept her 1.8s and cost Nitsa's fifth normal.
