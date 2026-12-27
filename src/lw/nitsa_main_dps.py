@@ -735,6 +735,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     def _burst(self) -> bool:
         start = self.now()
         buffed = self.buffed()
+        spend_ultimate = buffed or self.round_step() is Step.OFF
         flames = self._empathy()
         entered = self.now() - start
         self.charged = False
@@ -744,9 +745,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.last_burst_at = start
         checkmate = self._checkmate()
         ultimate = False
-        # Without Sakiri's buff as well. Kept for the next burst (live 2026-12-27 21:24:35) it came
-        # 30s later and hit nothing, the boss was dead; until then no energy was gained either.
-        if self.ultimate_available():
+        if spend_ultimate and self.ultimate_available():
             ultimate = bool(self.click_ultimate())
         # User 2026-12-27: a ready skill goes before she leaves; it also starts the next bar.
         skill = nitsa_quick_skill(self)
