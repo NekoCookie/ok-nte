@@ -49,6 +49,7 @@ OPENING_SWITCH_CONFIRM = 0.35  # usual time from the switch key to the confirmed
 OPENING_SWITCH_SLOW = 0.5  # a switch not shown by then: attack while the key repeats
 OPENING_SWITCH_GAP = 1.0  # the game refuses a switch this soon after the last one (BaseChar)
 OPENING_RING_READ_INTERVAL = 0.05
+OPENING_HANDED_OVER = object()  # the scripted opening is done; the planner goes on from here
 GOLD_SKILL_AFTER_SAKIRI_ULTIMATE = 2  # user 2026-11-07: after Sakiri's second ultimate
 
 
@@ -663,14 +664,15 @@ def run_zankou_opening_gold_skill(task) -> bool:
     if dark_star_team and not settings.opening_zankou_heavy_only:
         daffodill = _team_daffodill(zankou)
     if daffodill is not None:
-        # User 2026-11-07: with Daffodill the gold E opening rings straight into her for Q,
-        # E and R (no overlap turn first, for speed), then Blackbird for a Dark Star, then
-        # back to Zankou for the usual heavy -> gold E.
-        if zankou_switched_at is not None:
-            # User 2026-11-09: just switched in, Zankou plays one overlap turn instead of
-            # bare normals while the game's switch gap runs out; on field he rings at once.
-            _run_opening_heavy_axis(zankou, settings)
+        # User 2026-11-07: with Daffodill the gold E opening rings into her for Q, E and R,
+        # then Blackbird for a Dark Star, then back to Zankou for the usual heavy -> gold E.
+        # User 2026-12-28: Zankou always plays one overlap turn first. World bosses only
+        # count as a fight once hit: before that his ring is not restored and a switch
+        # triggers no reaction. Simulated total damage is the same as ringing at once.
+        _run_opening_heavy_axis(zankou, settings)
+        if zankou_switched_at is not None:  # the game's switch gap
             _attack_until(zankou, zankou_switched_at + OPENING_SWITCH_GAP)
+        _ring_full_in_a_few_frames(zankou)  # the first hit may only just have filled it
         # User 2026-12-19: the opening prepares the gold E, so Daffodill's Q, E and R and
         # Blackbird's Dark Star come first with or without Zankou's ring; without it the
         # switch to her is an ordinary one (no Scorch, no stored flame).
@@ -929,6 +931,8 @@ def _opening_daffodill_turn(
     )
     if last is None:
         return False
+    if last is OPENING_HANDED_OVER:
+        return True
     ring_full = _ring_full_in_a_few_frames(last)
     has_intro = _switch_target_has_intro(planner, last, zankou, ring_full)
     if callable(log_info):
@@ -959,6 +963,10 @@ def _opening_blackbird_dark_star(
     Daffodill's full ring opens it on Blackbird's entry, which stays silent; otherwise
     Blackbird fills her ring (normal E, unless already full) and rings straight back into
     Daffodill. Returns who is on field for the switch to Zankou, None when a switch failed.
+
+    A boss that respawns in place meets Blackbird still in the last fight's Witch form, where
+    her normal E does not go out (live 2026-12-28). User: she overlaps with Zankou then. The
+    planner does that, with his first gold E kept for the Dark Star after her enhanced E.
     """
 
     blackbird = _team_blackbird(zankou)
@@ -996,7 +1004,15 @@ def _opening_blackbird_dark_star(
             log_info("combat opening blackbird normal E fills her ring for the dark star")
         blackbird.click_skill()
         blackbird_full = _ring_full_in_a_few_frames(blackbird)
+        # Looked for only now, so the usual opening pays no extra icon read.
+        if not blackbird_full and _witch_form_shows(blackbird, log_info):
+            return OPENING_HANDED_OVER
     _attack_until(blackbird, arrived + OPENING_SWITCH_GAP)
+    if not blackbird_full:
+        # No Dark Star without her ring: Daffodill would only stand there for the switch gap.
+        if callable(log_info):
+            log_info("combat opening blackbird ring not full; no dark star, back to zankou")
+        return blackbird
     back_intro = _switch_target_has_intro(planner, blackbird, daffodill, blackbird_full)
     if callable(log_info):
         log_info(f"combat opening blackbird ring full {blackbird_full}; back to daffodill")
@@ -1013,6 +1029,15 @@ def _opening_blackbird_dark_star(
     _consume_opening_intro(daffodill)
     _attack_until(daffodill, arrived + OPENING_SWITCH_GAP)
     return daffodill
+
+
+def _witch_form_shows(blackbird: "BaseChar", log_info) -> bool:
+    on_screen = getattr(blackbird, "witch_form_on_screen", None)
+    if not callable(on_screen) or not on_screen():
+        return False
+    if callable(log_info):
+        log_info("combat opening blackbird is still in her witch form; overlap takes over")
+    return True
 
 
 def _opening_iroi_skill(
