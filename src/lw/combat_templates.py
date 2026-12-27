@@ -183,8 +183,8 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
     def click_skill(self, down_time=0.05, post_sleep=0, send_click=True, time_out=0):
         """[lw] No normals between the E keys of Haniel in Nitsa's round.
 
-        RU clicks a normal 0.01s before each key. On 2026-12-27 26 of 48 first keys had no effect
-        and up to four normals came out before her E.
+        RU clicks a normal 0.01s before each key. In the reports of 2026-12-27 up to four of them
+        came out before her E, which then hit 2.0s after the switch key instead of 1.0s.
         """
 
         return super().click_skill(
