@@ -2,7 +2,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Callable, Optional
 
-from ok import Logger
+from ok import Logger, TaskDisabledException  # [lw]
 
 from src.lw.sound_ext import SoundContextExtMixin  # [lw]
 from src.sound_trigger.DodgeCounterTrigger import DodgeCounterTrigger
@@ -242,7 +242,10 @@ class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
 
     def _execute_pending_action_async(self, action, task):
         def execute():
-            self.execute_pending_action(expected_action=action, expected_task=task)
+            try:  # [lw]
+                self.execute_pending_action(expected_action=action, expected_task=task)
+            except TaskDisabledException:  # [lw] 子线程里到此为止, 任务线程会自己收到
+                pass  # [lw]
 
         threading.Thread(
             target=execute,
@@ -300,6 +303,8 @@ class SoundCombatContext(SoundContextExtMixin):  # [lw] 插入用户扩展基类
                 dodge_result = self.DODGE_RESULT_MANUAL_PERFECT  # [lw]
             elif action == "counter":
                 trigger.execute_counter_attack()
+        except TaskDisabledException:  # [lw] 停止信号只发一次, 不能吞
+            raise  # [lw]
         except Exception as e:
             logger.error("Failed to execute sound action", e)
         finally:

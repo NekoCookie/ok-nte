@@ -5,6 +5,7 @@ from dataclasses import replace
 import cv2
 import numpy as np
 import win32con
+from ok import TaskDisabledException  # [lw]
 
 from src.combat import requiem_combo
 from src.combat.planner import ActionSlot, ActionTag, FollowupStep
@@ -642,6 +643,8 @@ class Requiem(RequiemActionsMixin, MainDps):
             try:
                 task.run_combo_once(io)
                 return
+            except TaskDisabledException:  # [lw] 点了停止, 别退回默认连招接着打
+                raise  # [lw]
             except NotInCombatException:
                 raise  # 脱战(combo中途打空/目标死)必须一路抛到战斗循环收手, 别被下面的兜底吞掉
             except Exception as e:

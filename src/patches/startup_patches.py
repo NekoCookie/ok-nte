@@ -22,6 +22,9 @@ def install_startup_patches():
     from src.lw.task_preempt import install_task_preempt_patch  # [lw] 新任务启动时停掉旧任务
 
     install_task_preempt_patch()  # [lw]
+    from src.lw.stop_signal import install_stop_signal_patch  # [lw] 停止信号被吞掉时重发
+
+    install_stop_signal_patch()  # [lw]
     from src.lw.city_delivery_patch import install_city_delivery_patch  # [lw] 运通全城插件外部补丁
 
     install_city_delivery_patch()  # [lw]

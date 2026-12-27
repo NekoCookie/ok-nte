@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Callable, Optional
 
-from ok import Logger
+from ok import Logger, TaskDisabledException  # [lw]
 
 from src.utils import clock
 
@@ -67,6 +67,8 @@ class DodgeCounterTrigger:
             self.dodge_action()
             self._last_dodge_time = now
             logger.info("Dodge executed successfully")
+        except TaskDisabledException:  # [lw] 停止信号只发一次, 不能吞
+            raise  # [lw]
         except Exception as e:
             logger.error("Dodge execution error", e)
         finally:
@@ -95,6 +97,8 @@ class DodgeCounterTrigger:
             self.counter_action()
             self._last_counter_time = now
             logger.info("Counter attack executed successfully")
+        except TaskDisabledException:  # [lw] 停止信号只发一次, 不能吞
+            raise  # [lw]
         except Exception as e:
             logger.error("Counter execution error", e)
         finally:

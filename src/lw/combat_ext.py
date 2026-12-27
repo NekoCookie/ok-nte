@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-from ok import Logger, safe_get
+from ok import Logger, TaskDisabledException, safe_get
 
 from src import text_white_color
 from src.char.BaseChar import BaseChar, Element
@@ -227,6 +227,8 @@ class CombatExtMixin(
 
         try:
             return self._lw_field_index_by_icon(chars, index, frame)
+        except TaskDisabledException:
+            raise
         except Exception as error:  # a second look must not stop the team from loading
             logger.debug(f"on-field icon check failed: {error}")
             return index
@@ -256,6 +258,8 @@ class CombatExtMixin(
             index = self._lw_check_field_index(
                 self.chars, read if read >= 0 else current_char.index
             )
+        except TaskDisabledException:
+            raise
         except Exception as error:  # a second look must not stop the fight
             logger.info(f"opening field char check failed: {error}")
             return current_char
