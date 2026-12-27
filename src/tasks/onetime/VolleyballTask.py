@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from ok import TaskDisabledException
 
+from src.lw.volleyball_daily import VolleyballDailyMixin  # [lw]
 from src.lw.volleyball_diagnostics import (  # [lw]
     VolleyballDiagnosticsMixin,
     record_volleyball_frame,
@@ -60,6 +61,7 @@ class VolleyballMatchState(StrEnum):
 
 class VolleyballTask(
     VolleyballDiagnosticsMixin,
+    VolleyballDailyMixin,
     VolleyballWeeklyMixin,
     VolleyballExpMixin,
     VolleyballSpikeExtMixin,
@@ -268,6 +270,8 @@ class VolleyballTask(
             self.lw_stop_volleyball_diagnostics()  # [lw]
 
     def do_run(self):
+        if self.lw_daily_weekly_skip():  # [lw] 日常: 没到开始日或都市活力已用完
+            return None  # [lw]
         self.lw_reset_weekly_flow()  # [lw]
         self._lw_mode_override = None  # [lw] Set when weekly hands over to exp farming.
         self.match_count = 0
@@ -312,7 +316,7 @@ class VolleyballTask(
                         and self.lw_weekly_complete()
                         and not self.lw_weekly_continue_exp()
                     ):
-                        return
+                        return True  # [lw] 日常据此记为成功
                     match_started = False
                     self.reset_match_state()
                     # [lw] Resets must not remove the OCR interval while advancing weekly menus.

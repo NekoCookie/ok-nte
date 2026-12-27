@@ -712,7 +712,7 @@ class TestVolleyballWeekly(unittest.TestCase):
         self.task.should_handle_match_end = Mock(return_value=True)
         self.task.handle_match_end = Mock(return_value=True)
         self.task.sleep = Mock()
-        VolleyballTask.auto_play(self.task)
+        self.assertTrue(VolleyballTask.auto_play(self.task))
         self.task.handle_match_end.assert_called_once()
         self.task.sleep.assert_not_called()
 

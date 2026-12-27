@@ -22,6 +22,7 @@ from src.tasks.NTEOneTimeTask import NTEOneTimeTask
 from src.tasks.onetime.AnomalyHunter import AnomalyHunter
 from src.tasks.onetime.AnomalyPilgrimage import AnomalyPilgrimage
 from src.tasks.onetime.AnomalyTask import AnomalyTask
+from src.tasks.onetime.VolleyballTask import VolleyballTask  # [lw]
 
 __all__ = ["DailyRoutineEntry", "DailyRoutineTask", "format_failed_item", "selection_is_complete"]
 
@@ -48,6 +49,7 @@ DAILY_ROUTINE_ENTRIES = (
     DailyRoutineEntry("furniture", FurnitureTask),
     DailyRoutineEntry("gift", GiftTask),
     DailyRoutineEntry("store_purchase", StoreTask),
+    DailyRoutineEntry("volleyball_weekly", VolleyballTask, daily_config=True),  # [lw] 排球周赛
 )
 
 
@@ -630,6 +632,7 @@ class DailyRoutineTask(DailyRoutineExtMixin, NTEOneTimeTask, BaseNTETask):  # [l
     def _active_task_context(self, task_id, task, task_config=None):
         if task_config is None:
             task_config = self.daily_task_config(task_id, task)
+            task_config = self.lw_merge_task_config(task, task_config)  # [lw]
         previous_task = self._active_routine_task
         previous_interval = self.sleep_check_interval
         original_config = task.config

@@ -191,6 +191,14 @@ class DailyRoutineExtMixin:
         if callable(switch):
             switch()
 
+    @staticmethod
+    def lw_merge_task_config(task, daily_config):
+        """A task that needs its own settings in the routine too merges them itself."""
+
+        if callable(getattr(type(task), "lw_daily_config", None)):
+            return task.lw_daily_config(daily_config)
+        return daily_config
+
     def lw_is_retrying_task(self, task_id):
         return task_id in getattr(self, "_active_retry_task_ids", frozenset())
 
