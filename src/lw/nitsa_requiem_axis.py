@@ -40,6 +40,7 @@ REQUIEM_LEAVES_AFTER_INTRO = 1.15  # from the end of the entry, which already pr
 DODGE_RESTARTS = 2
 THIRD_HEARD_LEAVES = 0.45  # her third normal is heard about 0.15s before it hits
 THIRD_UNHEARD_GRACE = 1.5  # past the seconds, for a sound that may still come
+THIRD_DEAF_AFTER_SKILL = 1.0
 UNHEARD_STRINGS = 2  # so many in a row: the listener is off, go by the seconds
 G_LEAVE = 0.1
 SKILL_REPEAT = 0.25
@@ -99,6 +100,21 @@ def _press_until_dark(char, press) -> bool:
     return False
 
 
+def nitsa_fifth_waits(nitsa) -> bool:
+    """Her fourth normal is landing off field and the fifth still goes on from it."""
+
+    return 0 <= nitsa.now() - nitsa.string_left_at < STRING_KEPT
+
+
+def nitsa_quick_skill(nitsa) -> bool:
+    """Her ready E on the way out, without normals."""
+
+    if not nitsa.skill_available() or not _press_until_dark(nitsa, nitsa.press_skill):
+        return False
+    nitsa.sleep(SKILL_LEAVE)
+    return True
+
+
 def nitsa_string(nitsa, *, stop) -> str:
     """The fifth normal if her string is still open, E when ready, then three normals and leave.
 
@@ -117,6 +133,14 @@ def nitsa_string(nitsa, *, stop) -> str:
     while True:
         if stop():
             return "full"
+        # Dodges first: live 2026-12-27 18:03:37 one cut the third normal just heard, and she
+        # left for a fourth that never came.
+        if nitsa.task.last_dodge_time() != dodge:
+            dodge = nitsa.task.last_dodge_time()
+            heard_from = nitsa.now()
+            if restarts < DODGE_RESTARTS:
+                restarts += 1
+                skill_from, third = 0.0, nitsa.now() + NITSA_THIRD_AFTER_DODGE
         heard = cue_heard_at(nitsa.task, NITSA_A3)
         if heard > heard_from:
             if nitsa.now() >= heard + THIRD_HEARD_LEAVES:
@@ -125,12 +149,6 @@ def nitsa_string(nitsa, *, stop) -> str:
         elif nitsa.now() >= third + NITSA_LEAVES + grace:
             nitsa.unheard_strings, how = nitsa.unheard_strings + 1, "timed"
             break
-        if nitsa.task.last_dodge_time() != dodge:
-            dodge = nitsa.task.last_dodge_time()
-            heard_from = nitsa.now()
-            if restarts < DODGE_RESTARTS:
-                restarts += 1
-                skill_from, third = 0.0, nitsa.now() + NITSA_THIRD_AFTER_DODGE
         # E pressed inside a normal waits for its end, so count from the dark icon.
         ready = not tried and nitsa.now() >= skill_from and nitsa.skill_available()
         if ready and not nitsa.charged:
@@ -138,7 +156,8 @@ def nitsa_string(nitsa, *, stop) -> str:
             third = nitsa.now() + (
                 NITSA_THIRD_AFTER_SKILL if cast else NITSA_THIRD - SWITCH_CONFIRM
             )
-            heard_from = nitsa.now()
+            # Live 2026-12-27 18:34:38: E cut the third normal off right after its sound.
+            heard_from = nitsa.now() + (THIRD_DEAF_AFTER_SKILL if cast else 0.0)
             continue
         clicked = _attack(nitsa, clicked)
     nitsa.string_left_at = nitsa.now()

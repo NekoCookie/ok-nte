@@ -60,6 +60,11 @@ class CharExtMixin(_CharProxy):
 
         return team_ultimates_held(self) or nitsa_holds_ultimate(self)
 
+    def lw_switch_in_started(self):
+        """The switch key went out: overlaps count from here, not from the confirmed switch."""
+
+        self.switch_in_key_at = self.now()
+
     def lw_portrait_unreliable(self) -> bool:
         """True while a character state redraws the team portrait; team shrink is ignored."""
 

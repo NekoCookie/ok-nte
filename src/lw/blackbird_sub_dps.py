@@ -1566,6 +1566,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def lw_switch_in_started(self):
         """The switch back to her starts: the stand-in's field time ends here."""
 
+        super().lw_switch_in_started()
         self.switch_in_requested_at = self._stamp()
 
     def lw_on_element_reaction(self, other):

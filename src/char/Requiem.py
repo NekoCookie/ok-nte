@@ -471,9 +471,6 @@ class Requiem(RequiemActionsMixin, MainDps):
             and nitsa_allows_switch_in(self)  # [lw]
         )
 
-    def lw_switch_in_started(self):  # [lw] 合轴按换人按键的时刻卡点
-        self.switch_in_key_at = self.now()
-
     def real_skill_cast_at(self) -> float:  # [lw]
         """When this combat's last real skill went on cooldown, or -1."""
 

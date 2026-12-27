@@ -13,6 +13,8 @@ from src.combat.planner import Planner
 from src.lw import nitsa_gauge as ng
 from src.lw import nitsa_requiem_axis as axis
 from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
+from src.lw import gap_fill
+from src.lw.gap_fill import gap_fill_plan
 from src.lw.nitsa_main_dps import (
     NitsaMainDps,
     Step,
@@ -107,6 +109,8 @@ class _Game:
                 self.checkmates = 1
             if held > 2.6:
                 self.flames = 0
+        elif self.checkmates and self.hyper:
+            self.flames, self.hyper = 0, False  # Checkmate ends it; the ordinary E is back
 
     def press(self):
         if self.lost_presses:
@@ -187,6 +191,9 @@ def _team(game, chars=()):
     requiem.skill_available = lambda *_a: False
     requiem.cast_at, requiem.last_perform = -1.0, -1.0
     requiem.real_skill_cast_at = lambda: requiem.cast_at
+    sakiri.skill_available = haniel.skill_available = lambda *_a: True
+    ready["SakiriBuffSupport"] = False
+    sakiri.last_perform = haniel.last_perform = 0.0
     sakiri.casts = [game.now - 60]
     sakiri.lw_ultimate_times = lambda: sakiri.casts
     haniel.recently_used_resource = lambda: False
@@ -358,6 +365,7 @@ class TestTurn(unittest.TestCase):
         game = _Game()
         team = _team(game)
         team.task.chars.remove(team.requiem)
+        team.nitsa.lw_gap_filler = lambda: None  # nobody to come in
         team.on_field(team.nitsa)
 
         team.nitsa._turn()
@@ -382,7 +390,9 @@ class TestTurn(unittest.TestCase):
         team.nitsa.click_ultimate.assert_called_once()
         self.assertFalse(team.nitsa.buff_waits_for_burst())
         self.assertFalse(team.nitsa.charged)
-        self.assertEqual(game.skill_ready_at, 0.0)  # the ordinary E was never cast
+        # User 2026-12-27: her own E waits for the end of the burst, then goes before she leaves.
+        self.assertGreater(game.skill_ready_at - 16, 100 + 5)
+        self.assertEqual(sum(at > game.now - 1.5 for _, at, *_ in game.pressed), 1)
         self.assertLess(game.now - 100, 9.0)
         self.assertIsNone(game.held_since)
 
@@ -397,7 +407,8 @@ class TestTurn(unittest.TestCase):
         self.assertEqual(game.checkmates, 1)
         self.assertIsNone(game.held_since)
 
-    def test_only_the_third_stage_blocks_the_automatic_dodge(self):
+    @mock.patch("src.lw.nitsa_main_dps.low_health", return_value=False)
+    def test_only_the_third_stage_blocks_the_automatic_dodge(self, low_health):
         game = _Game(points=100)
         team = _team(game)
         nitsa = team.nitsa
@@ -419,6 +430,29 @@ class TestTurn(unittest.TestCase):
         self.assertLess(blocked[-1][0] - blocked[0][0], 1.5)
         self.assertTrue(all(flames >= 2 for _, flames in blocked))
         self.assertIsNone(nitsa.lw_sound_dodge_block_reason())
+
+    def test_nearly_dead_she_dodges_in_the_third_stage_too(self):
+        # Live 2026-12-27 18:23:00: 355 health left, the dodge was skipped and she died.
+        game = _Game()
+        team = _team(game)
+        team.nitsa._third_layer_at = game.now
+        bar = np.zeros((1440, 2560, 3), np.uint8)
+        for filled, reason in ((0.5, "nitsa third stage"), (0.2, None)):
+            with self.subTest(filled=filled):
+                team.task.frame = bar.copy()
+                team.task.frame[1350:1359, 1087 : 1087 + int(387 * filled)] = 255
+                self.assertEqual(team.nitsa.lw_sound_dodge_block_reason(), reason)
+
+    def test_full_and_waiting_she_keeps_attacking(self):
+        # Live 2026-12-27 18:22:51: no dodge went out and she lost half her health.
+        game = _Game(points=100)
+        team = _team(game)
+        team.on_field(team.nitsa)
+        team.nitsa._look()
+        self.assertEqual(team.nitsa.round_step(), Step.WAIT)
+        team.nitsa.continues_normal_attack = mock.Mock()
+        team.nitsa._turn()
+        team.nitsa.continues_normal_attack.assert_called_once()
 
     def test_a_lost_press_is_repeated(self):
         game = _Game(points=100)
@@ -657,6 +691,88 @@ class TestRound(unittest.TestCase):
             ready[0] = True
             team.new_frame()
             self.assertFalse(zankou_overlap_claims(zankou))
+
+    def test_her_waiting_fifth_normal_beats_a_mates_skill(self):
+        # Live 2026-12-27 17:54:14: Sakiri's E came in between and the string was lost.
+        team, nitsa = self.team, self.team.nitsa
+        team.on_field(team.requiem)
+        self.assertEqual(nitsa.round_step(), Step.IDLE)
+        nitsa.string_left_at = self.game.now - 1.2
+        self.assertEqual(nitsa.combat_plan().claims[0].level.value, "strict")
+        nitsa.string_left_at = self.game.now - 1.5
+        self.assertEqual(nitsa.combat_plan().claims[0].level.value, "normal")
+
+    def test_any_mate_fills_the_gap_unless_requiem_does(self):
+        # User 2026-12-27: not only one partner; whoever comes in steals damage and energy.
+        for requiem_dead, sakiri_skill, sakiri_ultimate, expected in (
+            (False, True, False, None),  # Requiem overlaps with her
+            (True, True, False, "sakiri"),  # her E is ready and quick
+            (True, False, False, "haniel"),  # normals: the longest off field
+            (True, True, True, "haniel"),  # Sakiri needs no energy
+        ):
+            with self.subTest(dead=requiem_dead, skill=sakiri_skill, q=sakiri_ultimate):
+                team = _team(_Game())
+                nitsa = team.nitsa
+                team.requiem.is_dead = requiem_dead
+                team.sakiri.skill_available = lambda ready=sakiri_skill: ready
+                team.haniel.skill_available = lambda: False
+                team.sakiri.last_perform, team.haniel.last_perform = 90.0, 80.0
+                team.ready["SakiriBuffSupport"] = sakiri_ultimate
+                team.on_field(nitsa)
+                filler = nitsa.lw_gap_filler()
+                self.assertIs(filler, getattr(team, expected) if expected else None)
+                if filler is None:
+                    continue
+                for mate in (team.sakiri, team.haniel):
+                    if mate is not filler:
+                        self.assertIsNone(gap_fill_plan(mate))
+                self.assertEqual(gap_fill_plan(filler).claims, [])  # her third is not out yet
+                nitsa.string_left_at = team.nitsa.now() - 0.05
+                self.assertEqual(gap_fill_plan(filler).claims[0].level.value, "normal")
+                self.assertTrue(nitsa_allows_switch_in(filler))
+                team.on_field(filler)
+                filler.skill_available = lambda: False  # cast: still her gap
+                self.assertIsNotNone(gap_fill_plan(filler))
+                self.assertEqual(nitsa.combat_plan().claims[0].level.value, "strict")
+                nitsa.string_left_at = nitsa.now() - axis.STRING_KEPT - 0.1
+                self.assertIsNone(gap_fill_plan(filler))
+
+    def test_a_filler_is_back_in_time_however_slow_her_switch_was(self):
+        # Live 2026-12-27 18:39:51: normals are free to stop, a fixed stay still lost the string.
+        for skill, entered in ((False, 0.35), (False, 0.8), (True, 0.35)):
+            with self.subTest(skill=skill, entered=entered):
+                game = _Game()
+                team = _team(game)
+                sakiri, nitsa = team.sakiri, team.nitsa
+                nitsa.string_left_at = game.now - entered
+                sakiri.now = lambda game=game: game.now
+                sakiri.sleep = game.advance
+                sakiri.normal_attack = mock.Mock()
+                sakiri.skill_available = lambda skill=skill: skill
+                sakiri.lw_gap_skill = mock.Mock(
+                    side_effect=lambda until, g=game: g.advance(until - g.now) or True
+                )
+                gap_fill._fill(sakiri, nitsa)
+                self.assertEqual(sakiri.lw_gap_skill.call_count, int(skill))
+                self.assertLess(game.now - nitsa.string_left_at, axis.STRING_KEPT - 0.05)
+                self.assertTrue(nitsa.lw_gap_open())
+
+    def test_she_goes_on_with_her_string_after_sakiris_skill(self):
+        game = _Game()
+        team = _team(game)
+        team.requiem.is_dead = True
+        team.sakiri.skill_available = team.haniel.skill_available = lambda: True
+        team.ready["SakiriBuffSupport"] = True  # nobody to come in again
+        team.on_field(team.nitsa)
+        team.nitsa.switch_in_key_at = game.now - 0.35
+        team.nitsa.string_left_at = team.nitsa.switch_in_key_at - 1.2
+        with mock.patch.object(team.nitsa, "_charge") as charge:
+            team.nitsa._turn()
+        charge.assert_not_called()
+        self.assertAlmostEqual(game.pressed[0][1] - 100, axis.NITSA_FIFTH_DONE - 0.35, delta=0.1)
+        with mock.patch.object(team.nitsa, "_charge") as charge:
+            team.nitsa._turn()  # nobody came in: no second string
+        charge.assert_called_once()
 
     def test_a_frame_she_keeps_does_not_break_her_plan(self):
         # Live 2026-12-27 08:12:46: registering her Q compared the kept frame with a method.

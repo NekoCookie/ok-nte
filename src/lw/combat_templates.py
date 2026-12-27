@@ -331,6 +331,25 @@ class SakiriBuffSupport(BuffSupport):
             time_out=time_out,
         )
 
+    def lw_gap_skill(self, until):
+        """[lw] Her E in a mate's gap: it hits 1.0s after the switch key, the rest off field.
+
+        One press only. Repeating a lost one kept her on field for 1.8s and cost Nitsa's fifth
+        normal (live 2026-12-27 18:52:47); a lost E is still ready for the next gap.
+        """
+
+        self.send_skill_key(down_time=self.SKILL_DOWN_TIME)
+        cast = False
+        while self.now() < until:
+            self.sleep(0.03)
+            self.task.next_frame()
+            cast = cast or not self.skill_available()
+        if cast:
+            self.last_skill_time = self.now()
+            self.task.note_skill_on_cd(self.index, cd=self.SKILL_COOLDOWN)
+            self.update_resource_after_perform(False, True)
+        return cast
+
     def skill_resource_claim(self):
         """[lw] Sakiri's E only pulls enemies, no buff (user 2026-11-07): a low claim (200)
         beats plain overlap field time (195) but nothing holding a resource, such as

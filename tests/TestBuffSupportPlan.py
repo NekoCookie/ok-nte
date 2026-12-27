@@ -639,6 +639,26 @@ class TestSakiriSupportInheritsBuffPlan(unittest.TestCase):
                 self.assertEqual(press.call_args.kwargs["send_click"], click)
                 self.assertEqual(press.call_args.kwargs["down_time"], 0.25)
 
+    def test_her_skill_in_a_gap_is_pressed_once_and_never_overstays(self):
+        # Live 2026-12-27 18:52:47: a second press kept her 1.8s and cost Nitsa's fifth normal.
+        for dark_at, cast in ((0.45, True), (9.0, False)):
+            with self.subTest(cast=cast):
+                now, keys = [0.0], []
+                c = SakiriBuffSupport.__new__(SakiriBuffSupport)
+                c.index = 1
+                c.task = mock.Mock()
+                c.now = lambda now=now: now[0]
+                c.sleep = lambda sec, now=now, **_: now.__setitem__(0, now[0] + sec)
+                c.send_skill_key = lambda down_time, now=now, keys=keys: (
+                    keys.append(down_time), now.__setitem__(0, now[0] + down_time)
+                )
+                c.skill_available = lambda now=now, at=dark_at: now[0] < at
+                c.update_resource_after_perform = mock.Mock()
+                self.assertEqual(c.lw_gap_skill(0.8), cast)
+                self.assertEqual(keys, [SakiriBuffSupport.SKILL_DOWN_TIME])
+                self.assertAlmostEqual(now[0], 0.8, delta=0.05)
+                self.assertEqual(c.task.note_skill_on_cd.called, cast)
+
     def test_without_main_dps_delegates_ru_sakiri(self):
         from src.char.Sakiri import Sakiri
 

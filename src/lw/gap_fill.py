@@ -1,0 +1,97 @@
+"""[lw] Any mate steals damage and energy while a queued normal plays out off field.
+
+User 2026-12-27: overlapping is free damage, so whenever a character can leave with a normal
+queued somebody should come in, not only the one tuned partner; a support hits weakly, but her
+normals charge her ultimate.
+
+The owner of the string answers ``lw_gap_filler()`` (who comes in, None for nobody or while a
+tuned overlap takes the gap), ``lw_gap_open()`` (the queued normal is on its way) and
+``lw_gap_closes_at()`` (back later than this, the string is lost). The
+planner asks here for every character's plan; the filler gets the plan below instead of her
+own, so nothing in the characters has to know about it.
+"""
+
+from src.combat.planner import ActionSlot, ActionTag, FieldClaim
+
+# Normals can stop at any moment, so the stay ends by the owner's clock: this long before her
+# string would be lost, enough to decide the switch and press the key. A fixed 1.2s from the
+# filler's own switch lost it (live 2026-12-27 18:39:51, back after 1.41s).
+BACK_BEFORE_LOST = 0.18
+NORMAL_INTERVAL = 0.1
+
+
+def gap_owner(char):
+    """The mate whose gap this character fills."""
+
+    for mate in getattr(getattr(char, "task", None), "chars", None) or ():
+        if mate is None or mate is char or getattr(mate, "is_dead", False):
+            continue
+        filler = getattr(mate, "lw_gap_filler", None)
+        if callable(filler) and filler() is char:
+            return mate
+    return None
+
+
+def choose_filler(owner, ultimate_ready):
+    """A mate still charging: one with a quick ready E first, then the longest off field.
+
+    A mate with her ultimate ready has no use for the energy, and one with a longer E keeps her
+    own turn for it.
+    """
+
+    candidates = []
+    for mate in getattr(owner.task, "chars", None) or ():
+        if mate is None or mate is owner or getattr(mate, "is_dead", False):
+            continue
+        if ultimate_ready(mate):
+            continue
+        skill = bool(mate.skill_available())
+        quick = callable(getattr(mate, "lw_gap_skill", None))
+        if skill and not quick:
+            continue
+        candidates.append((not skill, getattr(mate, "last_perform", 0), mate.index, mate))
+    return min(candidates, key=lambda item: item[:3])[3] if candidates else None
+
+
+def gap_fill_plan(char):
+    """The short stay of a filler, or None for the character's own plan.
+
+    Before the gap opens the plan asks for nothing: a ready E on its own would bring her in
+    early (live 2026-12-27 18:29:27).
+    """
+
+    owner = gap_owner(char)
+    if owner is None or char.lw_skills_disabled_for_test():
+        return None
+    if not owner.lw_gap_open() and not owner.is_current_char:
+        return None
+    fill = char.planner_action(
+        tags={ActionTag.LEGACY_COMBO, ActionTag.DAMAGE},
+        slot=ActionSlot.LEGACY_COMBO,
+        execute=lambda _: _fill(char, owner),
+        name=f"{char}_gap_fill",
+        reason=f"fills {owner}'s gap",
+        priority_ready=lambda _: False,
+    )
+    claims = []
+    if owner.is_current_char and owner.lw_gap_open():
+        claims.append(FieldClaim.normal(reason=f"fills {owner}'s gap"))
+
+    def entry():
+        yield fill
+
+    return char.plan(fill, claims=claims, entry=entry)
+
+
+def _fill(char, owner) -> bool:
+    until = owner.lw_gap_closes_at() - BACK_BEFORE_LOST
+    skill = getattr(char, "lw_gap_skill", None)
+    cast = bool(callable(skill) and char.skill_available() and skill(until))
+    normals = 0
+    while char.now() < until:
+        tick = char.now()
+        char.normal_attack()
+        normals += 1
+        char.sleep(max(0.01, NORMAL_INTERVAL - (char.now() - tick)))
+    char.logger.info(f"gap filled: skill {cast}, {normals} clicks")
+    return True

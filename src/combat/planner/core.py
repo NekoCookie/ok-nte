@@ -853,7 +853,7 @@ class CombatPlanner(CombatPlannerExtMixin, _PlannerRuntime):  # [lw]
         if char.index in cache:
             return cache[char.index]
         with self._frame(char, "build", cache=cache):
-            plan = char.combat_plan()
+            plan = self.lw_gap_fill_plan(char) or char.combat_plan()  # [lw]
             actions, entry = plan._prepare(char)
         if any(
             action._registered_method is not None

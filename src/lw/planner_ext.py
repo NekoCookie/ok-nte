@@ -26,6 +26,13 @@ class CombatPlannerExtMixin:
         except (AttributeError, RuntimeError, TypeError):
             return True
 
+    def lw_gap_fill_plan(self, char: "BaseChar"):
+        """The short stay of whoever fills a mate's gap, None for the character's own plan."""
+
+        from src.lw.gap_fill import gap_fill_plan
+
+        return gap_fill_plan(char)
+
     def lw_ignores_switch_cooldown(self, current_char, target) -> bool:
         """A finished overlap turn exempts enabled partners from the planner cooldown."""
 

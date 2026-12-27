@@ -26,13 +26,19 @@ from src.char.Nitsa import Nitsa
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim, Planner
 from src.lw.coaxis import coordinated_axis_partners
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.gap_fill import choose_filler
 from src.lw.nitsa_gauge import NitsaGauge, read_nitsa_gauge
 from src.lw.nitsa_requiem_axis import (
     FREE_REACTION_FROM,
     FREE_REACTION_UNTIL,
+    STRING_KEPT,
+    nitsa_fifth_waits,
     nitsa_overlap_partner,
+    nitsa_quick_skill,
     nitsa_string,
+    switched_in_at,
 )
+from src.lw.own_health import low_health
 
 SAKIRI_BUFF = 20.0
 # Seconds since Sakiri's Q, without ultimate time stops.
@@ -78,6 +84,8 @@ def nitsa_allows_switch_in(char) -> bool:
         return char is nitsa.team_requiem()
     if step is Step.CHARGE and char is nitsa.team_requiem():
         return nitsa_overlap_partner(char) is nitsa
+    if step is Step.CHARGE and nitsa.lw_gap_open() and char is nitsa.lw_gap_filler():
+        return True
     if (
         step is not Step.OFF
         and char is nitsa.team_haniel()
@@ -207,6 +215,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self._ready = {}
         self.switch_in_key_at = -1.0
         self.string_left_at = -1.0
+        self._gap_filler = None
         self.unheard_strings = 0
         self.last_reaction_at = -1.0
         self.last_burst_at = -1.0
@@ -252,6 +261,39 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             and bool(coordinated_axis_partners(zankou))
             and not self.rides_along()
         )
+
+    def lw_gap_filler(self):
+        """Who comes in while her fourth normal lands off field (``gap_fill``).
+
+        Reports of 2026-12-27: with a mate in between, the fifth normal comes 2.20s after the
+        third instead of 2.06s. Requiem and Zankou have their own overlap with her.
+        """
+
+        if not self.is_current_char:
+            # Settled when she left: the filler's cast must not change who fills this gap.
+            return self._gap_filler if self.lw_gap_open() else None
+        requiem = self.team_requiem()
+        if (
+            self.charged
+            or self.round_step() not in (Step.OFF, Step.IDLE, Step.CHARGE)
+            or (requiem is not None and nitsa_overlap_partner(requiem) is self)
+            or self._blackbird() is not None
+        ):
+            self._gap_filler = None
+        else:
+            self._gap_filler = choose_filler(self, self._ultimate_on_screen)
+        return self._gap_filler
+
+    def lw_gap_open(self) -> bool:
+        return nitsa_fifth_waits(self)
+
+    def lw_gap_closes_at(self) -> float:
+        return self.string_left_at + STRING_KEPT
+
+    def _blackbird(self):
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        return team_blackbird(self)
 
     def _mates_have_ultimates(self, blackbird) -> bool:
         return bool(
@@ -443,7 +485,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
                 self._second_layer_at >= 0
                 and self.THIRD_STAGE_FROM <= since < self.THIRD_STAGE_LATEST
             )
-        return "nitsa third stage" if blocked else None
+        # Live 2026-12-27 18:23:00: with 355 health left the hit she did not dodge killed her.
+        return "nitsa third stage" if blocked and not low_health(self.task.frame) else None
 
     # Plan
 
@@ -464,6 +507,10 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             step = self.round_step()
             if step in (Step.BURST, Step.CHARGE, Step.FILL):
                 claims.append(FieldClaim.strict(reason=f"nitsa {step.value}"))
+            elif step in (Step.IDLE, Step.OFF) and nitsa_fifth_waits(self):
+                # Live 2026-12-27 17:54:14: 0.03s short of her switch cooldown, Sakiri's E took
+                # the slot and the string was lost. A strict claim waits for her.
+                claims.append(FieldClaim.strict(reason="nitsa's fifth normal waits"))
             elif step is not Step.WAIT:
                 claims.append(FieldClaim.normal(reason="nitsa fills her thoughts"))
 
@@ -479,13 +526,21 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             self._fill()
             return True
         if step in (Step.SAKIRI, Step.REQUIEM, Step.FREE):
-            return True  # a teammate's turn
+            return self._pass_the_time()  # a teammate's turn
         gauge = self._look()
         in_burst = gauge is not None and (gauge.hyper or gauge.flames > 0)
+        if not in_burst and self.round_step() is Step.WAIT:
+            return self._pass_the_time()
         if not self.charged and not in_burst:
             requiem = self.team_requiem()
             overlaps = requiem is not None and nitsa_overlap_partner(requiem) is self
-            if overlaps or self.overlaps_with_zankou():
+            goes_on = 0 <= switched_in_at(self) - self.string_left_at < STRING_KEPT
+            if (
+                overlaps
+                or goes_on
+                or self.overlaps_with_zankou()
+                or self.lw_gap_filler() is not None
+            ):
                 self._overlap_stint()
             else:
                 in_burst = self._charge()
@@ -495,14 +550,21 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self._sync_blackbird_ult(release=bursted)
         return True
 
+    def _pass_the_time(self) -> bool:
+        """Normals until someone else can come in; they carry the sound dodges.
+
+        Live 2026-12-27 18:22:51: full and waiting for Sakiri her turns ended without a sleep, two
+        dodges were dropped and three hits took more than half of her health.
+        """
+
+        self.continues_normal_attack(0.1)
+        return True
+
     def switch_next_char(self, post_action=None, free_intro=False):
         free_intro = free_intro or self.round_step() is Step.FREE
         super().switch_next_char(post_action=post_action, free_intro=free_intro)
 
-    # Overlap with Requiem
-
-    def lw_switch_in_started(self):
-        self.switch_in_key_at = self.now()
+    # Overlap with a teammate
 
     def _fill(self) -> None:
         """E and normals until Requiem can come back."""
@@ -603,9 +665,11 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         ultimate = False
         if spend_ultimate and self.ultimate_available():
             ultimate = bool(self.click_ultimate())
+        # User 2026-12-27: a ready skill goes before she leaves; it also starts the next bar.
+        skill = nitsa_quick_skill(self)
         self.logger.info(
             f"nitsa burst: {flames} layers after {entered:.1f}s, checkmate {checkmate}, "
-            f"ultimate {ultimate}, sakiri buff {buffed}"
+            f"ultimate {ultimate}, sakiri buff {buffed}, skill {skill}"
         )
         return True
 
