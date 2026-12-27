@@ -34,6 +34,13 @@ COLOURFUL_SATURATION = 60
 GREY_MAX_COLOURFUL = 0.01
 DARK_VALUE = 70  # HSV value below this counts as a dark (outline) pixel
 GREY_MIN_DARK = 0.005
+# Alive again only with clear colour or a lit health arc. A dead portrait turned see-through
+# over a sunset read 0.047 (live 2026-12-27 18:23:27), a pale living one over a dark wall 0.049;
+# the arc left of the portrait is dark on the first and white on the second.
+ALIVE_MIN_COLOURFUL = 0.08
+ARC_LEFT, ARC_RIGHT, ARC_TOP, ARC_BOTTOM = -34, -14, 54, 92  # reference pixels from the box corner
+ARC_MIN_VALUE = 205  # the arc is the white part of its surroundings
+ARC_MIN_SHARE = 0.10
 LAMB_MIN_MATCH = 0.7
 LAMB_SEARCH_PAD = 15  # reference pixels around the portrait box
 CONFIRM_FRAMES = 3
@@ -104,6 +111,28 @@ def portrait_lamb(frame, box) -> bool:
 
 def portrait_dead(frame, box) -> bool:
     return portrait_grey(frame, box) or portrait_lamb(frame, box)
+
+
+def health_arc_lit(frame, box) -> bool:
+    """White pixels where the health arc runs, left of the portrait."""
+
+    scale = frame.shape[1] / REF_WIDTH
+    x, y = int(box.x), int(box.y)
+    patch = frame[
+        y + round(ARC_TOP * scale) : y + round(ARC_BOTTOM * scale),
+        max(0, x + round(ARC_LEFT * scale)) : max(0, x + round(ARC_RIGHT * scale)),
+        :3,
+    ]
+    return patch.size > 0 and float((patch.min(axis=2) >= ARC_MIN_VALUE).mean()) >= ARC_MIN_SHARE
+
+
+def portrait_alive(frame, box) -> bool:
+    """Clearly in colour, or pale with health left."""
+
+    ratio = colourful_ratio(frame, box)
+    if ratio is None or portrait_lamb(frame, box):
+        return False
+    return ratio >= ALIVE_MIN_COLOURFUL or health_arc_lit(frame, box)
 
 
 # ---------- Temporary diagnostic (user 2026-11-17) ----------

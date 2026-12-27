@@ -125,6 +125,16 @@ class TestDeadPortrait(unittest.TestCase):
         task.lw_refresh_dead_from_portraits()
         self.assertFalse(task.chars[1].is_dead)
 
+    def test_a_see_through_dead_portrait_does_not_bring_her_back(self):
+        # Live 2026-12-27 18:23:27: the sunset behind dead Nitsa's portrait read 0.047.
+        dead = _frame(("alive", "grey", "alive", "alive"))
+        sunset = _frame(("alive", "translucent", "alive", "alive"))
+        task = _Task([dead] * dead_portrait.CONFIRM_FRAMES + [sunset] * 3)
+        task.lw_refresh_dead_from_portraits()
+        task.next_frame()
+        task.lw_refresh_dead_from_portraits()
+        self.assertTrue(task.chars[1].is_dead)
+
     def test_a_switch_timeout_mark_the_portrait_never_showed_stays(self):
         task = _Task([_frame(ALIVE)] * 3)
         task.chars[2].is_dead = True  # marked by the 10s switch timeout

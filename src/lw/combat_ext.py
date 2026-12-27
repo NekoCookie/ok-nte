@@ -1372,7 +1372,11 @@ class CombatExtMixin(
             seen = session is not None and getattr(char, "lw_dead_portrait_seen", None) is session
             if looks_dead and char.is_dead:
                 char.lw_dead_portrait_seen = session  # a timeout mark the portrait now confirms
-            elif looks_dead or (char.is_dead and seen):
+            elif looks_dead or (
+                char.is_dead
+                and seen
+                and dead_portrait.portrait_alive(frame, self.get_char_box(char.index))
+            ):
                 changed.append(char)
         return changed
 
