@@ -263,6 +263,30 @@ class TestDailyRoutineUI(unittest.TestCase):
         self.assertGreater(heights[1], heights[0])
         self.assertEqual(heights[2], heights[0])
 
+    def test_row_height_follows_the_list_height_without_touching_the_font(self):  # [lw]
+        low, high = self.page.ROW_HEIGHT_RANGE
+        self.page.show()
+        self.app.processEvents()
+        viewport, fonts = self.page.list_scroll.viewport(), set()
+        around_list = self.page.height() - viewport.height()
+        # Other tests may register a plugin entry, so the heights follow the row count.
+        for share, expected, scrolls in (
+            (high + 20, high, False),
+            (44, 44, False),
+            (low + 1, low + 1, False),
+            (low - 8, low, True),
+        ):
+            with self.subTest(share=share):
+                self.page.resize(1080, around_list + len(self.page.rows) * (share + 2) - 2)
+                for _ in range(3):
+                    self.app.processEvents()
+                rows = list(self.page.rows.values())
+                fonts.add(rows[0].name_label.font().toString())
+                self.assertEqual({row.height() for row in rows}, {expected})
+                scroll_bar = self.page.list_scroll.verticalScrollBar()
+                self.assertEqual(scroll_bar.maximum() > 0, scrolls)
+        self.assertEqual(len(fonts), 1)
+
     def test_parent_controller_actions_and_dispose_unsubscribe(self):
         start = Mock()
         self.routine.pause = Mock()

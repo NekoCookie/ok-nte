@@ -2,6 +2,7 @@
 
 from ok.ui.qt.kit import Button
 from ok.ui.qt.tasks.tasks_page import start_task
+from PySide6.QtCore import QEvent
 
 from src.ui.foundation.dialogs import show_dialog_and_wait
 
@@ -13,6 +14,9 @@ class DailyRoutineTabExtMixin:
     bottom, so only the LW-specific buttons are added. The account-switch settings are
     the routine's own config and show in its form.
     """
+
+    # 行高在这个范围内随列表高度变化, 尽量让全部项目不用滚动; 字号不变。上限是 RU 的行高。
+    ROW_HEIGHT_RANGE = (32, 50)
 
     retry_button = None
     failure_details_button = None
@@ -27,6 +31,20 @@ class DailyRoutineTabExtMixin:
         self.failure_details_button.setEnabled(False)
         self.failure_details_button.clicked.connect(self.lw_show_failure_details)
         action_layout.addWidget(self.failure_details_button)
+
+    def lw_fit_rows_on_resize(self, watched, event):
+        if event.type() == QEvent.Type.Resize and watched is self.list_scroll.viewport():
+            self.lw_fit_routine_rows()
+
+    def lw_fit_routine_rows(self):
+        """Share the list height between the rows; a wrapped name still gets the room it needs."""
+        if not self.rows:
+            return
+        gaps = self.list_layout.spacing() * (len(self.rows) - 1)
+        low, high = self.ROW_HEIGHT_RANGE
+        share = (self.list_scroll.viewport().height() - gaps) // len(self.rows)
+        for row in self.rows.values():
+            row.setMinimumHeight(max(low, min(high, share)))
 
     def lw_retry_failed_items(self):
         routine_task = self.task

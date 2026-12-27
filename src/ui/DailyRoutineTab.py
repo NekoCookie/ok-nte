@@ -139,7 +139,7 @@ class _RoutineRow(QFrame):
         self.setObjectName("dailyRoutineRow")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(50 if task_id is None else 44)  # [lw] 14 项刚好铺满
+        self.setMinimumHeight(50)
         self.name_label = Label(name, "strong", self)
         self.name_label.setWordWrap(True)
         self.name_label.setMinimumWidth(1)
@@ -152,7 +152,7 @@ class _RoutineRow(QFrame):
         for label in (self.name_label, self.status_label):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 4, 12, 4)  # [lw]
+        layout.setContentsMargins(6, 0, 12, 0)  # [lw] 上下留白由行高决定
         layout.setSpacing(8)
         if task_id is None:
             self.calendar = Label(parent=self)
@@ -258,6 +258,7 @@ class DailyRoutineTab(DailyRoutineTabExtMixin, CustomTab):  # [lw]
         self.list_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.list_layout.addStretch(1)
         self.list_scroll.setWidget(self.list_contents)
+        self.list_scroll.viewport().installEventFilter(self)  # [lw] 行距随列表高度自适应
         list_layout.addWidget(self.list_scroll, 1)
         self.empty_label = Label(self.tr("No tasks available."), "secondary")
         self.empty_label.setWordWrap(True)
@@ -413,6 +414,7 @@ class DailyRoutineTab(DailyRoutineTabExtMixin, CustomTab):  # [lw]
                 row.enabled_changed.connect(self._set_enabled)
                 self.rows[item["id"]] = row
                 self.list_layout.insertWidget(self.list_layout.count() - 1, row)
+        self.lw_fit_routine_rows()  # [lw]
         self.empty_label.setVisible(not self.rows)
         self.routine_separator.setVisible(bool(self.rows))
         self.select_all_check.setEnabled(bool(self.rows))
@@ -435,6 +437,7 @@ class DailyRoutineTab(DailyRoutineTabExtMixin, CustomTab):  # [lw]
             scroll.setWidget(form)
 
     def eventFilter(self, watched, event):
+        self.lw_fit_rows_on_resize(watched, event)  # [lw]
         if isinstance(watched, SettingRow) and (
             event.type() in (QEvent.Type.Show, QEvent.Type.FontChange, QEvent.Type.StyleChange)
             or (
