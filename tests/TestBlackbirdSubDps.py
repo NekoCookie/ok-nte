@@ -1370,6 +1370,20 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertEqual(kinds[-2:], ["hold", "gold_skill"])
         self.assertIs(task.get_current_char(), zankou)
 
+    def test_zankou_leaves_right_after_the_first_overlap_ring_or_not(self):
+        # User 2026-12-28: the switch follows the overlap at once, as in the fight itself.
+        left_at = []
+        for full in (True, False):
+            with mock.patch(
+                "src.lw.requiem_zankou_axis._ring_full_in_a_few_frames", return_value=False
+            ) as reads:
+                _task, _sakiri, zankou, *_rest = self.daffodill_opening(
+                    zankou_starts=True, zankou_ring_full=full
+                )
+            self.assertNotIn(mock.call(zankou), reads.call_args_list)
+            left_at.append([event for event in zankou.events if event[0] == "tap"][-1])
+        self.assertEqual(left_at[0], left_at[1])
+
     def test_gold_e_plays_out_off_field_before_the_ultimate(self):
         task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening()
 

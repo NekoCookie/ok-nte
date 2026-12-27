@@ -672,7 +672,6 @@ def run_zankou_opening_gold_skill(task) -> bool:
         _run_opening_heavy_axis(zankou, settings)
         if zankou_switched_at is not None:  # the game's switch gap
             _attack_until(zankou, zankou_switched_at + OPENING_SWITCH_GAP)
-        _ring_full_in_a_few_frames(zankou)  # the first hit may only just have filled it
         # User 2026-12-19: the opening prepares the gold E, so Daffodill's Q, E and R and
         # Blackbird's Dark Star come first with or without Zankou's ring; without it the
         # switch to her is an ordinary one (no Scorch, no stored flame).
