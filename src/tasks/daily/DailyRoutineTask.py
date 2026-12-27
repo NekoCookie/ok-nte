@@ -20,6 +20,7 @@ from src.tasks.daily.FurnitureTask import FurnitureTask
 from src.tasks.daily.GiftTask import GiftTask
 from src.tasks.daily.StoreTask import StoreTask
 from src.tasks.NTEOneTimeTask import NTEOneTimeTask
+from src.tasks.StoreReminderTask import StoreReminderTask  # [lw]
 from src.tasks.onetime.AnomalyHunter import AnomalyHunter
 from src.tasks.onetime.AnomalyPilgrimage import AnomalyPilgrimage
 from src.tasks.onetime.AnomalyTask import AnomalyTask
@@ -50,6 +51,7 @@ DAILY_ROUTINE_ENTRIES = (
     DailyRoutineEntry("furniture", FurnitureTask),
     DailyRoutineEntry("gift", GiftTask),
     DailyRoutineEntry("store_purchase", StoreTask),
+    DailyRoutineEntry("store_reminder", StoreReminderTask),  # [lw] 商店提醒
     DailyRoutineEntry("volleyball_weekly", VolleyballTask, daily_config=True),  # [lw] 排球: 刷经验+周赛
     DailyRoutineEntry("abyss", AbyssTask, daily_config=True),  # [lw] 轨外之境
 )

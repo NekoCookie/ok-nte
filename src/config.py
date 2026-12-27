@@ -272,6 +272,7 @@ config = {
         ["src.tasks.daily.FurnitureTask", "FurnitureTask"],
         ["src.tasks.daily.CinemaDateTask", "CinemaDateTask"],
         ["src.tasks.daily.StoreTask", "StoreTask"],
+        ["src.tasks.StoreReminderTask", "StoreReminderTask"],  # [lw] 商店提醒
     ],
     "trigger_tasks": [  # 不断执行的触发式任务
         # [lw] 轨外回响辅助排第一: 运行中返回 True 时其后的触发任务本轮不跑, 与拆分前一致
