@@ -44,7 +44,7 @@ def own_turn_waits(mate) -> bool:
     return bool(ready())
 
 
-def choose_filler(owner, ultimate_ready):
+def choose_filler(owner, ultimate_ready, allowed=lambda mate: True):
     """A quick ready E first, then who still needs the energy, then the longest off field.
 
     Everybody can fill: one with her ultimate ready attacks as well and casts it after the
@@ -55,7 +55,7 @@ def choose_filler(owner, ultimate_ready):
     for mate in getattr(owner.task, "chars", None) or ():
         if mate is None or mate is owner or getattr(mate, "is_dead", False):
             continue
-        if not getattr(mate, "lw_can_fill_gap", lambda: True)():
+        if not allowed(mate) or not getattr(mate, "lw_can_fill_gap", lambda: True)():
             continue
         quick = callable(getattr(mate, "lw_gap_skill", None)) and bool(mate.skill_available())
         rank = (

@@ -41,6 +41,17 @@ class TestCheckNitsa(unittest.TestCase):
         self.assertEqual(cn.faults(cn.split_bursts(hits(moves, {}))[0]), [])
         self.assertIn("没放大招", cn.faults(cn.split_bursts(hits(moves))[0])[0])
 
+    def test_a_kept_ultimate_is_only_pointed_out(self):
+        for moves, buffs, kept in ((GOOD[:-2], {}, True), (GOOD, {}, False), (GOOD[:-2], None, False)):
+            self.assertEqual(cn.kept_ultimate(cn.split_bursts(hits(moves, buffs))[0]), kept)
+
+    def test_an_ultimate_that_hit_nothing_is_reported(self):
+        line = "2026-12-27 21:25:08,921 INFO TaskExecutor NitsaMainDps:click_ultimate end 4.5"
+        ends = cn.ultimate_ends([line, line, "other"], 0, 4e9)
+        self.assertEqual(len(ends), 1)
+        self.assertEqual(cn.empty_ultimates(ends, []), ends)
+        self.assertEqual(cn.empty_ultimates(ends, [cn.Hit(ends[0] - 1, "UltraSkill1", 1, {})]), [])
+
     def test_two_rounds_are_split(self):
         second = [(at + 40, move) for at, move in GOOD]
         self.assertEqual(len(cn.split_bursts(hits(GOOD + second))), 2)

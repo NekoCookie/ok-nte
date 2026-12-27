@@ -14,11 +14,12 @@ import os
 import sqlite3
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tools.check_fight import REPORTS, clock, read_fights
+from tools.check_fight import LOGS, REPORTS, clock, read_fights
 
 NITSA = "GE_Player_Nitsa_"
 SAKIRI_BUFF = "Buff_Sagiri003_QDamUp_C"
@@ -113,6 +114,44 @@ def faults(burst: Burst) -> list[str]:
     return found
 
 
+def kept_ultimate(burst: Burst) -> bool:
+    """没有早雾 buff 就爆发, 大招留着: 是设计, 只提示。"""
+
+    return (
+        bool(burst.has("SuperSkill_End_4"))
+        and not burst.has("UltraSkill")
+        and SAKIRI_BUFF not in burst.hits[-1].buffs
+    )
+
+
+def ultimate_ends(lines, start: float, end: float) -> list[float]:
+    """程序日志里妮夏每次放完大招的时刻。"""
+
+    found = set()
+    for line in lines:
+        if "NitsaMainDps:click_ultimate end" in line:
+            at = datetime.strptime(line[:23], "%Y-%m-%d %H:%M:%S,%f")
+            at = at.replace(tzinfo=timezone(timedelta(hours=8))).timestamp()
+            if start <= at <= end + 5:
+                found.add(at)
+    return sorted(found)
+
+
+def empty_ultimates(ends: list[float], hits: list[Hit]) -> list[float]:
+    """放了却一下都没打中的大招, 多半是放晚了, boss 已经死了。"""
+
+    landed = [hit.at for hit in hits if hit.move.startswith("UltraSkill")]
+    return [end for end in ends if not any(-9 < at - end < 4 for at in landed)]
+
+
+def read_ultimate_ends(fight) -> list[float]:
+    lines = []
+    for path in glob.glob(os.path.join(LOGS, "ok-script*.log")):
+        with open(path, encoding="utf-8", errors="replace") as log:
+            lines += [line for line in log if "NitsaMainDps:click_ultimate end" in line]
+    return ultimate_ends(lines, fight.start, fight.end)
+
+
 def show(fight, folder: str = REPORTS) -> int:
     hits = read_nitsa(fight, folder)
     if not hits:
@@ -131,6 +170,11 @@ def show(fight, folder: str = REPORTS) -> int:
         total = sum(hit.damage for hit in burst.hits) / 1e4
         extra = f"{total:.0f} 万" + (", 大招也吃到哈尼娅" if haniel else "")
         print(f"  第 {number} 轮 {clock(burst.start)}: {'; '.join(found) or '没有失误'} ({extra})")
+        if kept_ultimate(burst):
+            print("    提示: 这轮没有早雾 buff, 大招留着没放; 看后面多久放出来")
+    for at in empty_ultimates(read_ultimate_ends(fight), hits):
+        bad += 1
+        print(f"  {clock(at)} 妮夏大招放完了, 但一下都没打中 (放晚了, 或者 boss 已经死了)")
     if not bursts:
         print("  整把没进过超共感")
         return 1

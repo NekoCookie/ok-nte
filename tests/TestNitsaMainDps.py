@@ -166,6 +166,7 @@ def _team(game, chars=()):
         ),
         ultimate_available=lambda index: ready.get(type(task.chars[index]).__name__, False),
         last_dodge_time=lambda: game.last_dodge,
+        can_element_react=lambda _a, _b: True,
         mouse_down=game.press,
         mouse_up=lambda: setattr(game, "held_since", None),
     )
@@ -291,6 +292,46 @@ class TestTurn(unittest.TestCase):
         leaves = axis.NITSA_THIRD - 0.35 + axis.NITSA_LEAVES + axis.NITSA_FIFTH_ALONE
         self.assertAlmostEqual(game.now - 100, leaves, delta=0.1)
         self.assertFalse(team.nitsa.lw_gap_open())  # an ordinary entry, no gap
+
+    def test_with_a_full_ring_somebody_who_does_not_react_fills_the_gap(self):
+        # User 2026-12-27: the ring stays for Requiem, after the fifth normal.
+        game = _Game()
+        game.skill_ready_at = 999
+        team = _team(game)
+        nitsa, sakiri, requiem = team.nitsa, team.sakiri, team.requiem
+        nitsa.unheard_strings = axis.UNHEARD_STRINGS
+        team.on_field(nitsa)
+        nitsa.switch_in_key_at = game.now - 0.35
+        nitsa.is_cycle_full = lambda: True
+        # As in the game task: a mate who may not come in is no target. Live 2026-12-27 22:36:13
+        # the two questions asked each other for 1.3s and nobody came in.
+        asked = []
+
+        def reaction_target(_):
+            asked.append(1)
+            self.assertLess(len(asked), 20)
+            return requiem if nitsa_allows_switch_in(requiem) else None
+
+        team.task.find_element_reaction_target = reaction_target
+        team.task.can_element_react = lambda a, b: requiem in (a, b)
+        nitsa._turn()
+        leaves = axis.NITSA_THIRD - 0.35 + axis.NITSA_LEAVES
+        self.assertAlmostEqual(game.now - 100, leaves, delta=0.1)
+        self.assertTrue(nitsa.lw_gap_open())
+        self.assertIs(nitsa.gap_taker(), sakiri)
+        self.assertTrue(nitsa_allows_switch_in(sakiri))
+        self.assertFalse(nitsa_allows_switch_in(requiem))
+        team.on_field(sakiri)
+        self.assertIs(nitsa.gap_taker(), sakiri)
+        self.assertEqual(nitsa.combat_plan().claims[0].level.value, "strict")
+        # Back for the fifth, then the reaction.
+        game.advance(0.8)
+        team.on_field(nitsa)
+        nitsa.switch_in_key_at = game.now - 0.35
+        nitsa.string_left_at = nitsa.switch_in_key_at - 1.2
+        nitsa._turn()
+        self.assertFalse(nitsa.lw_gap_open())
+        self.assertTrue(nitsa_allows_switch_in(requiem))
 
     def test_overlap_leaves_by_the_sound_of_the_third_normal(self):
         for dodges, sounds, leaves in (
@@ -494,6 +535,7 @@ class TestTurn(unittest.TestCase):
 
         self.assertEqual(game.checkmates, 1)
         team.nitsa.click_ultimate.assert_not_called()
+        self.assertTrue(team.nitsa._heart_kept)
 
     def test_a_burst_already_running_is_finished(self):
         game = _Game()
@@ -548,6 +590,47 @@ class TestRound(unittest.TestCase):
         self.assertEqual(team.nitsa.round_step(), Step.SAKIRI)
         self.assertFalse(nitsa_holds_ultimate(team.sakiri))
         self.assertTrue(nitsa_holds_ultimate(team.haniel))
+
+    def test_a_kept_ultimate_goes_out_as_soon_as_sakiri_is_ready(self):
+        # Live 2026-12-27 21:24:35: held for a second Checkmate it came after the boss was dead.
+        team, game, nitsa = self.team, self.game, self.team.nitsa
+        nitsa._heart_kept = True
+        team.ready["NitsaMainDps"] = True
+        self.assertEqual(nitsa.round_step(), Step.IDLE)  # Sakiri is not ready: she fills up
+
+        team.ready["SakiriBuffSupport"] = True
+        self.allowed()
+        nitsa.string_left_at = game.now - 0.5  # her fifth normal first
+        self.assertEqual(nitsa.round_step(), Step.CHARGE)
+        nitsa.string_left_at = -1.0
+        self.assertEqual(nitsa.round_step(), Step.SAKIRI)
+        self.assertFalse(nitsa_holds_ultimate(team.sakiri))
+        self.assertTrue(nitsa_holds_ultimate(team.requiem))
+
+        team.on_field(team.sakiri)
+        team.ready["SakiriBuffSupport"] = False
+        team.sakiri.last_ultimate_time = game.now
+        self.assertEqual(self.allowed(), ["sakiri", "nitsa"])  # sakiri is on field
+        self.assertEqual(nitsa.combat_plan().claims[0].level.value, "strict")
+        team.on_field(nitsa)
+        nitsa._turn()
+        nitsa.click_ultimate.assert_called_once()
+        self.assertEqual(game.pressed, [])
+        self.assertIsNot(nitsa.round_step(), Step.ULTIMATE)
+
+    def test_full_before_sakiri_is_ready_she_bursts_again_first(self):
+        team, nitsa = self.team, self.team.nitsa
+        nitsa._heart_kept = True
+        team.ready["NitsaMainDps"] = True
+        self.charge()
+        self.assertEqual(nitsa.round_step(), Step.WAIT)
+        team.ready["SakiriBuffSupport"] = True
+        self.allowed()
+        self.assertEqual(nitsa.round_step(), Step.SAKIRI)
+        team.sakiri.last_ultimate_time = self.game.now
+        team.ready["SakiriBuffSupport"] = False
+        self.allowed()
+        self.assertEqual(nitsa.round_step(), Step.BURST)
 
     def test_order_is_sakiri_requiem_nitsa(self):
         team = self.team
