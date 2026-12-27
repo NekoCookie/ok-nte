@@ -139,7 +139,7 @@ class _RoutineRow(QFrame):
         self.setObjectName("dailyRoutineRow")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(50)
+        self.setMinimumHeight(50 if task_id is None else 40)  # [lw] 项目多, 行距收紧
         self.name_label = Label(name, "strong", self)
         self.name_label.setWordWrap(True)
         self.name_label.setMinimumWidth(1)
@@ -152,7 +152,7 @@ class _RoutineRow(QFrame):
         for label in (self.name_label, self.status_label):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 6, 12, 6)
+        layout.setContentsMargins(6, 4, 12, 4)  # [lw]
         layout.setSpacing(8)
         if task_id is None:
             self.calendar = Label(parent=self)
