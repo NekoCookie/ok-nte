@@ -45,6 +45,7 @@ OPENING_HEAVY_MAX_RESTARTS = 2  # program guard for the heavy opening's dodge re
 # Daffodill's ring read before the switch back to Zankou: her Q/E/R effects make a single
 # frame unreliable (live 00:57:24: read as not full, the ring entry ate Zankou's heavy).
 OPENING_RING_READS = 4
+OPENING_SWITCH_CONFIRM = 0.35  # usual time from the switch key to the confirmed switch
 OPENING_SWITCH_SLOW = 0.5  # a switch not shown by then: attack while the key repeats
 OPENING_SWITCH_GAP = 1.0  # the game refuses a switch this soon after the last one (BaseChar)
 OPENING_RING_READ_INTERVAL = 0.05
@@ -523,10 +524,24 @@ def _consume_opening_intro(char: "BaseChar") -> None:
         return
     char.add_intro_motion_freeze(clock.now())
     # The opening must finish entry before charging, even when ordinary relay skips it.
-    duration = char.intro_motion_freeze_duration()
+    duration = max(0.0, char.intro_motion_freeze_duration() - _entry_played_in_dodge(char))
     char.logger.info(f"combat opening waits for {char} ring entry {duration:.2f}s")
     char.sleep(duration)
     char.has_intro = False
+
+
+def _entry_played_in_dodge(char: "BaseChar") -> float:
+    """Seconds of the entry that went by while a dodge held up the switch confirmation.
+
+    Live 2026-12-28 03:32:53: Zankou dodged 0.1s after the switch key, Daffodill's entry hit
+    on time (0.88s after the key), but the switch was confirmed after 0.8s instead of 0.35s
+    and the full wait started only then (user: she stood idle before her Q).
+    """
+
+    key_at = getattr(char, "switch_in_key_at", None)
+    if key_at is None or last_sound_dodge_time(char) < key_at:
+        return 0.0
+    return max(0.0, char.now() - key_at - OPENING_SWITCH_CONFIRM)
 
 
 def _opening_ring_target(task, planner, source: "BaseChar") -> "BaseChar | None":

@@ -1205,6 +1205,27 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "gold_skill"])
         self.assertIs(task.get_current_char(), zankou)
 
+    def test_a_dodge_during_the_ring_switch_does_not_restart_the_entry_wait(self):
+        # User 2026-12-28: Zankou dodged during the switch, Daffodill's entry played on time,
+        # yet the full 1.3s started only after the dodge result and she stood idle.
+        from src.lw.requiem_zankou_axis import _consume_opening_intro
+
+        for confirmed, dodge, left in (
+            (0.35, None, 1.3),
+            (0.8, None, 1.3),  # a slow switch without a dodge: the entry is late as well
+            (0.8, -5.0, 1.3),  # an older dodge
+            (0.8, 0.1, 0.85),
+            (3.0, 0.1, 0.0),
+        ):
+            with self.subTest(confirmed=confirmed, dodge=dodge):
+                char = mock.Mock(has_intro=True, switch_in_key_at=100.0)
+                char.now = lambda confirmed=confirmed: 100.0 + confirmed
+                char.intro_motion_freeze_duration.return_value = 1.3
+                char.task.last_dodge_time.return_value = 0.0 if dodge is None else 100.0 + dodge
+                _consume_opening_intro(char)
+                self.assertAlmostEqual(char.sleep.call_args.args[0], left)
+                self.assertFalse(char.has_intro)
+
     def test_daffodill_without_a_full_ring_gets_the_dark_star_back_from_blackbird(self):
         # User 2026-11-07: no ring into Blackbird, so her entry is not silent; her normal E
         # fills her ring at once and she rings straight back into Daffodill for the Dark Star
