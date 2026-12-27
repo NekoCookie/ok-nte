@@ -50,7 +50,10 @@ class TestVolleyballTask(unittest.TestCase):
                 self.sleep = Mock()
                 self.next_frame = Mock()
                 self.frame = None
+                self.ocr = Mock(return_value=[])  # [lw]
+                self.box_of_screen = Mock()  # [lw]
 
+            RESULT_TEXT_ROI = VolleyballTask.RESULT_TEXT_ROI  # [lw]
             has_three_stars = VolleyballTask.has_three_stars
             get_match_outcome = VolleyballTask.get_match_outcome
             lw_read_match_outcome = VolleyballTask.lw_read_match_outcome

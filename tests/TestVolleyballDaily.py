@@ -22,6 +22,8 @@ LIMIT = 1_150_000
 class Daily(VolleyballTask):
     """The court and the 都市闲趣 page simulated; the daily rules and result handling are real."""
 
+    frame = None
+
     def __init__(self, incentive=0, vitality=700, start_day="周一", cost=24):
         self.config = {self.CONF_MODE: self.MODE_WEEKLY, self.CONF_WEEKLY_THEN_EXP: False}
         if start_day:
@@ -276,10 +278,7 @@ class TestCityFunPage(unittest.TestCase):
         task.ensure_main.assert_called_once()
 
     def test_unreadable_page_fails(self):
-        with (
-            patch.object(Daily, "frame", None, create=True),
-            self.assertRaises(CannotFindException),
-        ):
+        with self.assertRaises(CannotFindException):
             VolleyballTask.lw_read_city_fun(self.page([]))
 
 

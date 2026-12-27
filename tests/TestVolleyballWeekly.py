@@ -36,6 +36,7 @@ class WeeklyHarness(VolleyballDailyMixin, VolleyballWeeklyMixin):
         self.info_set = Mock()
         self.reset_match_state = Mock()
         self.get_match_outcome = Mock(return_value=True)
+        self.lw_read_match_outcome = self.get_match_outcome
         self.log_info = Mock()
         self.screenshot = Mock()
         self.screen = WeeklyScreen(WeeklyPage.UNKNOWN)

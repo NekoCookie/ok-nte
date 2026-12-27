@@ -442,7 +442,7 @@ class VolleyballWeeklyMixin:
             self._lw_weekly_roles_verified = False
             self.info_set(self.INFO_LEVEL_STATUS, "周赛: 继续比赛")
             self.lw_weekly_click(
-                WeeklyAction.CONTINUE, screen.button, now, self.get_match_outcome()
+                WeeklyAction.CONTINUE, screen.button, now, self.lw_read_match_outcome()
             )
             return True
 
@@ -483,7 +483,7 @@ class VolleyballWeeklyMixin:
                 and now - self._lw_weekly_leave_seen_at < self.WEEKLY_LEAVE_CONFIRM_SECONDS
             ):
                 return True
-            won = self.get_match_outcome()
+            won = self.lw_read_match_outcome()
             # The reward page title is decorative and its OCR can miss "获得冠军". "离开"
             # only follows the last match, and a knockout win always leads to another
             # match except in the final, so a won knockout match here is the title.

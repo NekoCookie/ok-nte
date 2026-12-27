@@ -91,7 +91,11 @@ class VolleyballExpMixin:
         from src.lw.hunter_treasure import save_diag_frame
 
         shot = save_diag_frame(self.frame, "volleyball_result_unknown")
-        self.log_info(f"[lw] 结算标题读了 {self.RESULT_TITLE_TRIES} 次都没认出, 现场图: {shot}")
+        texts = [b.name for b in self.ocr(box=self.box_of_screen(*self.RESULT_TEXT_ROI)) or []]
+        self.log_info(
+            f"[lw] 结算标题读了 {self.RESULT_TITLE_TRIES} 次都没认出, "
+            f"标题区域文字: {texts}, 三星: {self.has_three_stars()}, 现场图: {shot}"
+        )
         return self.get_match_outcome()
 
     def lw_exp_ocr(self, roi) -> list[Box]:

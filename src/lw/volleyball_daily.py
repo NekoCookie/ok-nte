@@ -326,6 +326,12 @@ class VolleyballDailyMixin:
                 raise RuntimeError("经验局结算页点重新开始没反应, 已停止")
             return False
         segment.record(won)
+        if won is False:
+            # 输 1 把就不打周赛, 留图核对是真输还是认错
+            from src.lw.hunter_treasure import save_diag_frame
+
+            shot = save_diag_frame(self.frame, "volleyball_exp_lost")
+            self.log_warning(f"经验局第 {segment.matches} 把输了, 现场图: {shot}")
         if not segment.finished:
             return False
         self._lw_leave_exp_court(won)
