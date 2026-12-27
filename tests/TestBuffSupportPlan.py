@@ -624,6 +624,21 @@ class TestSakiriSupportInheritsBuffPlan(unittest.TestCase):
         # 长按常量: 早雾 0.25s(vs 普通辅助 0.01)
         self.assertEqual(SakiriBuffSupport.SKILL_DOWN_TIME, 0.25)
 
+    def test_her_skill_waits_for_the_end_of_her_ultimates_time_stop(self):
+        # User 2026-12-27: pressed within a second of her Q, E came out as the tap.
+        for since, waited, click in ((0.0, 1.15, False), (0.5, 0.65, False), (5.0, 0.0, True)):
+            with self.subTest(since=since):
+                c = SakiriBuffSupport.__new__(SakiriBuffSupport)
+                slept = []
+                c.now = lambda: 100.0
+                c.sleep = lambda sec, **_: slept.append(sec)
+                c._ultimate_done_at = 100.0 - since
+                with mock.patch.object(BaseChar, "click_skill", return_value=True) as press:
+                    self.assertTrue(c.click_skill(down_time=0.05))
+                self.assertAlmostEqual(sum(slept), waited)
+                self.assertEqual(press.call_args.kwargs["send_click"], click)
+                self.assertEqual(press.call_args.kwargs["down_time"], 0.25)
+
     def test_without_main_dps_delegates_ru_sakiri(self):
         from src.char.Sakiri import Sakiri
 
