@@ -934,6 +934,57 @@ class TestRound(unittest.TestCase):
         self.game.now += 2  # too late for it
         self.assertNotEqual(team.nitsa.round_step(), Step.FREE)
 
+    def test_the_opening_takes_the_free_reaction(self):
+        team, game = self.team, self.game
+        team.requiem.last_perform = game.now - 1
+        team.requiem.skill_available = lambda: team.requiem.cast_at < 0
+        team.ready["SakiriBuffSupport"] = True
+        team.on_field(team.nitsa)
+        self.assertEqual(self.allowed(), ["requiem", "nitsa"])
+        self.assertEqual(team.nitsa.round_step(), Step.REQUIEM)
+
+        team.on_field(team.requiem)
+        team.requiem.cast_at = game.now
+        self.assertEqual(self.allowed(), ["sakiri", "requiem"])
+        self.assertFalse(nitsa_holds_ultimate(team.sakiri))
+
+        team.on_field(team.sakiri)
+        game.now += 0.6
+        self.assertFalse(SakiriBuffSupport.skill_available(team.sakiri))  # only her Q
+        team.sakiri.last_ultimate_time = game.now
+        team.ready["SakiriBuffSupport"] = False
+        self.assertEqual(self.allowed(), ["sakiri", "nitsa"])
+        team.on_field(team.nitsa)
+        self.assertEqual(team.nitsa.round_step(), Step.FILL)
+        game.now += 2.8
+        self.assertEqual(team.nitsa.round_step(), Step.FREE)
+        team.requiem.last_perform = game.now
+        self.assertEqual(team.nitsa.round_step(), Step.IDLE)
+
+    def test_no_opening_without_sakiris_ultimate_or_requiems_skill(self):
+        for ultimate, skill in ((False, True), (True, False)):
+            with self.subTest(ultimate=ultimate, skill=skill):
+                team = _team(_Game())
+                team.on_field(team.nitsa)
+                team.requiem.skill_available = lambda skill=skill: skill
+                team.ready["SakiriBuffSupport"] = ultimate
+                step = team.nitsa.round_step()
+                self.assertEqual(step, Step.CHARGE if ultimate else Step.IDLE)
+                team.ready["SakiriBuffSupport"] = True  # ready later: not an opening any more
+                team.requiem.skill_available = lambda: True
+                team.new_frame()
+                self.assertEqual(team.nitsa.round_step(), Step.CHARGE)
+                self.assertFalse(team.nitsa.opening_runs())
+
+    def test_the_opening_gives_up_after_its_time(self):
+        team = self.team
+        team.requiem.skill_available = lambda: True
+        team.ready["SakiriBuffSupport"] = True
+        team.on_field(team.nitsa)
+        self.assertEqual(team.nitsa.round_step(), Step.REQUIEM)
+        self.game.now += 8.1
+        self.assertEqual(team.nitsa.round_step(), Step.CHARGE)
+
     def test_waiting_for_the_free_reaction_is_no_gap(self):
         # Requiem comes back with her Q as well, only a gap would hold it back.
         nitsa, game = self.team.nitsa, self.game

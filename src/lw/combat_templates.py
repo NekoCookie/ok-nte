@@ -14,6 +14,7 @@ from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.field_claim_ext import lw_preemptive_field_claim
 from src.lw.nitsa_main_dps import (
     nitsa_allows_switch_in,
+    nitsa_skips_sakiri_skill,
     nitsa_wants_field,
     nitsa_wants_skill_first,
 )
@@ -330,6 +331,9 @@ class SakiriBuffSupport(BuffSupport):
             send_click=send_click,
             time_out=time_out,
         )
+
+    def skill_available(self, *args, **kwargs):
+        return not nitsa_skips_sakiri_skill(self) and super().skill_available(*args, **kwargs)
 
     def lw_gap_skill(self, until):
         """[lw] Her E in a mate's gap: it hits 1.0s after the switch key, the rest off field.

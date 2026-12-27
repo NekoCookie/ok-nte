@@ -128,6 +128,13 @@ def nitsa_keeps_requiem_for_buff(char) -> bool:
     )
 
 
+def nitsa_skips_sakiri_skill(char) -> bool:
+    """In the opening Sakiri only brings her Q: her E would take the time of Nitsa's own E."""
+
+    nitsa = team_nitsa(char)
+    return nitsa is not None and nitsa.opening_runs()
+
+
 def nitsa_wants_skill_first(char) -> bool:
     nitsa = team_nitsa(char)
     return (
@@ -190,6 +197,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     CHECKMATE_WHOLE = 3.3  # with the heart lit already, only its end can be seen
     CHECKMATE_LAST_HIT = 1.9  # after the heart lights; the last hit is most of its damage
     LOST_CONFIRM = 0.6
+    OPENING_LIMIT = 8.0
     MATES_QUIET = 1.0  # Blackbird and Zankou without an ultimate for this long: her turn
     # The third stage starts about 1.2s after the second layer; its layer lights at once and
     # its hit follows 0.9s later.
@@ -210,6 +218,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.charged_at = -1.0
         self.sakiri_waits_since = -1.0
         self._logged_step = None
+        self._opening_at = None  # -1: this combat starts without the opening
+        self._opening_done = False
         self._second_layer_at = self._third_layer_at = -1.0
         self._ready_frame = None
         self._ready = {}
@@ -434,8 +444,10 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         sakiri_ready = self._ultimate_on_screen(sakiri)
         requiem = self.team_requiem()
         overlap = requiem is not None and nitsa_overlap_partner(requiem) is self
-        if overlap and (step := self._free_reaction_step(requiem)):
-            return step
+        if overlap:
+            step = self._opening_step(requiem, sakiri, sakiri_ready)
+            if step or (step := self._free_reaction_step(requiem)):
+                return step
         buff_age = self._elapsed(sakiri.last_ultimate_time)
         on_field = requiem is not None and requiem.is_current_char
         if (
@@ -458,6 +470,37 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         if sakiri_ready:
             return Step.SAKIRI
         return Step.WAIT if self._elapsed(self.charged_at) < self.WAIT_LIMIT else Step.BURST
+
+    def opening_runs(self) -> bool:
+        at = self._opening_at
+        return at is not None and at >= 0 and self._elapsed(at) < self.OPENING_LIMIT
+
+    def _opening_step(self, requiem, sakiri, sakiri_ready: bool) -> Step | None:
+        """Requiem's real skill, Sakiri's Q, Nitsa's E, then Requiem's free reaction with her Q.
+
+        Otherwise her real skill first goes out right before a burst, too late for the free
+        reaction: none in 9 fights on the evening of 2026-12-27. Two fights with this opening had
+        72 and 81 (x10k) damage after 10s against 14 to 22 before.
+        """
+
+        if self._opening_at is None:
+            ready = (
+                sakiri_ready
+                and not self.charged
+                and requiem.real_skill_cast_at() < 0
+                and requiem.skill_available()
+            )
+            self._opening_at = self.now() if ready else -1.0
+        if self._opening_done or not self.opening_runs():
+            return None
+        cast_at = requiem.real_skill_cast_at()
+        if not self.charged:
+            if cast_at < self._opening_at:
+                return Step.REQUIEM
+            if sakiri.last_ultimate_time < cast_at:
+                return Step.SAKIRI
+        self._opening_done = True  # the free reaction step takes over
+        return None
 
     def _requiem_ready(self) -> bool:
         requiem = self.team_requiem()
