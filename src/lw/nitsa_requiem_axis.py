@@ -162,6 +162,7 @@ def nitsa_string(nitsa, *, stop, hand_over=lambda: False, stay=lambda: False) ->
         ready = not tried and nitsa.now() >= skill_from and nitsa.skill_available()
         if ready and not nitsa.charged:
             tried, cast = True, _press_until_dark(nitsa, nitsa.press_skill)
+            nitsa.logger.info(f"nitsa E pressed, icon went dark {cast}")
             third = nitsa.now() + (
                 NITSA_THIRD_AFTER_SKILL if cast else NITSA_THIRD - SWITCH_CONFIRM
             )

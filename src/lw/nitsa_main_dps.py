@@ -696,9 +696,15 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     # Overlap with a teammate
 
     def _fill(self) -> None:
-        """E and normals until Requiem can come back."""
+        """E and normals until Requiem can come back.
+
+        Her E did not come out in 3 openings of 2026-12-27 (reports 245, 249, 250), about 27
+        thoughts each. The log tells a cooldown, a dark icon and a misread full gauge apart, and
+        nitsa_string logs the press.
+        """
 
         self._look()
+        self.logger.info(f"nitsa fill starts: {self._skill_state()}")
 
         def back():
             self._look()
@@ -709,6 +715,11 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         while self.round_step() is Step.FILL:
             self.continues_normal_attack(0.1)
         self._look()
+        self.logger.info(f"nitsa fill ends: {self._skill_state()}")
+
+    def _skill_state(self) -> str:
+        lit = bool(self.task.box_highlighted("skill"))
+        return f"E lit {lit}, cooldown {self.task.get_cd('skill'):.1f}s, full {self.charged}"
 
     def _overlap_stint(self) -> None:
         """Fifth normal, E and three more, the fourth landing off field; ends once full."""

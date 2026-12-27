@@ -168,6 +168,8 @@ def _team(game, chars=()):
         ultimate_available=lambda index: ready.get(type(task.chars[index]).__name__, False),
         last_dodge_time=lambda: game.last_dodge,
         can_element_react=lambda _a, _b: True,
+        box_highlighted=lambda _name: 1,
+        get_cd=lambda _name: max(0.0, game.skill_ready_at - game.now),
         mouse_down=game.press,
         mouse_up=lambda: setattr(game, "held_since", None),
     )
@@ -1125,6 +1127,19 @@ class TestRound(unittest.TestCase):
         with mock.patch("src.lw.nitsa_main_dps.nitsa_string", side_effect=left):
             nitsa._fill()
         self.assertFalse(nitsa.lw_gap_open())
+
+    def test_the_fill_logs_why_her_skill_may_stay_away(self):
+        nitsa = self.team.nitsa
+        self.team.on_field(nitsa)
+        nitsa.round_step = lambda: Step.FREE
+        nitsa.task.box_highlighted = lambda name: 1
+        nitsa.task.get_cd = lambda name: 2.44
+        with mock.patch("src.lw.nitsa_main_dps.nitsa_string", return_value="full"):
+            nitsa._fill()
+        lines = [call.args[0] for call in nitsa.logger.info.call_args_list]
+        state = f"E lit True, cooldown 2.4s, full {nitsa.charged}"
+        self.assertIn(f"nitsa fill starts: {state}", lines)
+        self.assertIn(f"nitsa fill ends: {state}", lines)
 
     def test_no_free_reaction_when_full_or_without_her_passive(self):
         team = self.team
