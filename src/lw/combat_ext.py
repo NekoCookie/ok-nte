@@ -477,6 +477,14 @@ class CombatExtMixin(
         key = getattr(config_task, attr, "")
         return config.get(key, default) if key and hasattr(config, "get") else default
 
+    def lw_auto_combat_config(self, attr: str):
+        """Auto Combat's config and the key of one of its settings, for the other fights."""
+
+        from src.tasks.trigger.AutoCombatTask import AutoCombatTask
+
+        task = self.get_task_by_class(AutoCombatTask)
+        return getattr(task, "config", None), getattr(AutoCombatTask, attr, "")
+
     def lw_check_restart_dialog(self) -> None:
         """End the combat once the restart/quit dialog shows, every 0.5s when enabled.
 

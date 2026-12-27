@@ -228,6 +228,10 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
         default = self.INTRO_MOTION_FREEZE_DURATION
         config = getattr(getattr(self, "task", None), "config", None)
         key = getattr(getattr(self, "task", None), "CONF_INTRO_MOTION_DURATION", "")
+        if not key:  # [lw] 追猎, 深渊等任务没有这一项, 沿用自动战斗里设的
+            shared = getattr(getattr(self, "task", None), "lw_auto_combat_config", None)  # [lw]
+            if callable(shared):  # [lw]
+                config, key = shared("CONF_INTRO_MOTION_DURATION")  # [lw]
         if not key or not hasattr(config, "get"):
             return default
         try:

@@ -25,6 +25,7 @@ from src.lw.requiem_zankou_axis import (
     perform_zankou_combat_axis,
     run_zankou_opening_gold_skill,
 )
+from src.lw.combat_ext import CombatExtMixin
 from src.lw.coaxis import (
     REQUIEM_IMPL_ID,
     ZANKOU_MAIN_DPS_IMPL_ID,
@@ -349,6 +350,18 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         char.task.config = {}
         self.assertEqual(char.intro_motion_freeze_duration(), 1.5)
+
+    def test_other_fights_share_auto_combats_intro_duration(self):
+        # Live 2026-12-28: Anomaly Hunter waited 1.5s although the user had set 1.3s.
+        key = AutoCombatTask.CONF_INTRO_MOTION_DURATION
+        hunter = CombatExtMixin.__new__(CombatExtMixin)
+        hunter.config = {}
+        char = BaseChar.__new__(BaseChar)
+        char.task = hunter
+        for auto_combat, expected in ((SimpleNamespace(config={key: 1.3}), 1.3), (None, 1.5)):
+            with self.subTest(expected=expected):
+                hunter.get_task_by_class = lambda _cls, found=auto_combat: found
+                self.assertEqual(char.intro_motion_freeze_duration(), expected)
 
     def test_zankou_main_dps_keeps_ru_skill_combo_implementation(self):
         self.assertIs(ZankouMainDps.perform_skill_combo, Zankou.perform_skill_combo)
