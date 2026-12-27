@@ -270,7 +270,9 @@ class SoundContextExtMixin:
         except (AttributeError, LookupError, RuntimeError, TypeError, ValueError):
             # 拿不到配置时用角色配置的代码默认值, 不另存一份兜底数字。
             value = RequiemCombatConfigTask.DEFAULT_CONFIG[config_key]
-        return max(0.0, min(self.MAX_ORDINARY_DODGE_WAIT, value))
+        from src.lw.gap_fill import dodge_wait
+
+        return dodge_wait(task, max(0.0, min(self.MAX_ORDINARY_DODGE_WAIT, value)))
 
     def lw_bind_score_listener(self, listener) -> None:
         listener.on_scores_updated = self.lw_observe_sound_scores

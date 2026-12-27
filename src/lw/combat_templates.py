@@ -180,6 +180,20 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
             self._execute_support_skill()
         return super().click_ultimate(*args, **kwargs)
 
+    def click_skill(self, down_time=0.05, post_sleep=0, send_click=True, time_out=0):
+        """[lw] No normals between the E keys of Haniel in Nitsa's round.
+
+        RU clicks a normal 0.01s before each key. On 2026-12-27 26 of 48 first keys had no effect
+        and up to four normals came out before her E.
+        """
+
+        return super().click_skill(
+            down_time=down_time,
+            post_sleep=post_sleep,
+            send_click=send_click and not nitsa_wants_skill_first(self),
+            time_out=time_out,
+        )
+
     def describe_role(self):
         # [lw] A buff support with no available resource must yield the field to damage dealers.
         return RoleProfile(

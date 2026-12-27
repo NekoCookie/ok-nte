@@ -199,6 +199,20 @@ def requiem_quick_skill(requiem) -> bool:
     return True
 
 
+def requiem_leaves_after_dodge(requiem) -> bool:
+    """With Nitsa as the main DPS she goes on and leaves in time, without her counter string.
+
+    The string is made for a Requiem who holds the field. Reports of 2026-12-27: its second
+    deals about 9k, a second of Nitsa's charging about 40k, and in Nitsa's gap it also cost the
+    fifth normal (back within 1.35s after a dodge 6 of 7 went on, later 0 of 11).
+    """
+
+    if nitsa_overlap_partner(requiem) is None:
+        return False
+    requiem.logger.info("requiem dodged in nitsa's team, no counter string")
+    return True
+
+
 def _fifth_is_waiting(requiem) -> bool:
     nitsa = nitsa_overlap_partner(requiem)
     return nitsa is not None and 0 <= switched_in_at(requiem) - nitsa.string_left_at < 0.5

@@ -6,6 +6,7 @@ from unittest import mock
 
 import numpy as np
 
+from src.char.BaseChar import BaseChar
 from src.char.core.CharRegistry import char_registry
 from src.char.Nitsa import Nitsa
 from src.char.Requiem import Requiem
@@ -392,6 +393,49 @@ class TestTurn(unittest.TestCase):
                 self.assertEqual(g.called, left is None)
                 self.assertAlmostEqual(game.now - 100, leaves - 0.35, delta=0.05)
                 self.assertGreaterEqual(requiem.normal_attack.call_count, 7)
+
+    def test_a_dodge_does_not_keep_requiem_on_field_in_nitsas_team(self):
+        """Live 2026-12-27: back within 1.35s after a mate's dodge the fifth went on 6 of 7 times,
+        later 0 of 11; her counter string (1s) and her combo after a plain dodge made her late."""
+
+        for hook in ("on_dodge_counter", "on_ordinary_dodge"):
+            for with_nitsa in (True, False):
+                with self.subTest(hook=hook, with_nitsa=with_nitsa):
+                    team = _team(_Game())
+                    requiem = team.requiem
+                    if not with_nitsa:
+                        team.task.chars.remove(team.nitsa)
+                    requiem.logger = mock.Mock()
+                    requiem._jump_task = lambda: object()
+                    requiem._dodge_double_4a_inside = mock.Mock()
+                    requiem.combo_attack = mock.Mock()
+                    getattr(requiem, hook)()
+                    long_string = (
+                        requiem._dodge_double_4a_inside.called or requiem.combo_attack.called
+                    )
+                    self.assertEqual(long_string, not with_nitsa)
+
+    def test_haniel_presses_her_skill_without_normals(self):
+        for with_nitsa in (True, False):
+            with self.subTest(with_nitsa=with_nitsa):
+                team = _team(_Game())
+                if not with_nitsa:
+                    team.task.chars.remove(team.nitsa)
+                with mock.patch.object(BaseChar, "click_skill", return_value=True) as press:
+                    team.haniel.click_skill(down_time=0.05)
+                self.assertEqual(press.call_args.kwargs["send_click"], not with_nitsa)
+
+    def test_a_plain_dodge_in_the_gap_waits_no_longer_than_the_gap(self):
+        game = _Game()
+        team = _team(game)
+        nitsa = team.nitsa
+        for left, wait in ((0.6, 1.32 - 0.6 - 0.18), (0.3, 0.6), (1.2, 0.2), (2.0, 0.6)):
+            with self.subTest(left=left):
+                nitsa.string_left_at = game.now - left
+                self.assertAlmostEqual(gap_fill.dodge_wait(team.task, 0.6), wait, delta=0.01)
+        nitsa.string_left_at = -1.0
+        self.assertEqual(gap_fill.dodge_wait(team.task, 0.6), 0.6)
+        self.assertEqual(gap_fill.dodge_wait(SimpleNamespace(), 0.6), 0.6)
 
     def test_overlap_ends_once_she_is_full(self):
         game = _Game(points=90)

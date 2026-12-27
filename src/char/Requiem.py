@@ -32,6 +32,7 @@ from src.lw.nitsa_main_dps import (  # [lw]
 from src.lw.nitsa_requiem_axis import (  # [lw]
     nitsa_fifth_waits,
     nitsa_overlap_partner,
+    requiem_leaves_after_dodge,
     requiem_overlap_turn,
     requiem_quick_skill,
 )
@@ -814,6 +815,8 @@ class Requiem(RequiemActionsMixin, MainDps):
         """完美闪避确认后走闪双4a: 立即打前段平A的前~1秒, 剩余交 plan entry 无缝续打
         (见 _dodge_double_4a_inside / _run_double_4a_outside, 后段像普通combo可被新声音打断)。
         由 task.after_sound_dodge_resolved 在完美闪避声音确认后同步调用。"""
+        if requiem_leaves_after_dodge(self):  # [lw]
+            return
         task = self._jump_task()
         if task is not None:
             self._dodge_double_4a_inside(task)
@@ -830,6 +833,8 @@ class Requiem(RequiemActionsMixin, MainDps):
         if coaxis_partner is not None:
             self._coaxis_ordinary_dodge_restart_pending = True
             self.logger.info("安魂曲普通闪避: 专用等待结束, 请求重开完整无取消合轴普攻")
+            return
+        if requiem_leaves_after_dodge(self):
             return
         self.logger.info("安魂曲普通闪避: 等待结束, 直接接combo")
         self.combo_attack()

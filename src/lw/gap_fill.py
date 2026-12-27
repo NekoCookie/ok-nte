@@ -18,6 +18,7 @@ from src.combat.planner import ActionSlot, ActionTag, FieldClaim
 # filler's own switch lost it (live 2026-12-27 18:39:51, back after 1.41s).
 BACK_BEFORE_LOST = 0.18
 NORMAL_INTERVAL = 0.1
+SHORTEST_DODGE_WAIT = 0.2
 
 
 def gap_owner(char):
@@ -30,6 +31,21 @@ def gap_owner(char):
         if callable(filler) and filler() is char:
             return mate
     return None
+
+
+def dodge_wait(task, seconds: float) -> float:
+    """How long to wait for the sound of a perfect dodge: not past the end of an open gap.
+
+    A mate's dodge does not break the owner's string, coming back late does (2026-12-27: 6 of 7
+    went on when she was back within 1.35s, 0 of 11 later).
+    """
+
+    for mate in getattr(task, "chars", None) or ():
+        is_open = getattr(mate, "lw_gap_open", None)
+        if callable(is_open) and is_open():
+            left = mate.lw_gap_closes_at() - BACK_BEFORE_LOST - mate.now()
+            return min(seconds, max(SHORTEST_DODGE_WAIT, left))
+    return seconds
 
 
 def own_turn_waits(mate) -> bool:
