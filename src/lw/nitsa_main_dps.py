@@ -266,22 +266,30 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         """Who comes in while her fourth normal lands off field (``gap_fill``).
 
         Reports of 2026-12-27: with a mate in between, the fifth normal comes 2.20s after the
-        third instead of 2.06s. Requiem and Zankou have their own overlap with her.
+        third instead of 2.06s. Requiem and Zankou have their own overlap with her; while the
+        game refuses Requiem after her real skill (3.2s) anybody else may come in.
         """
 
         if not self.is_current_char:
             # Settled when she left: the filler's cast must not change who fills this gap.
             return self._gap_filler if self.lw_gap_open() else None
         requiem = self.team_requiem()
+        step = self.round_step()
         if (
             self.charged
-            or self.round_step() not in (Step.OFF, Step.IDLE, Step.CHARGE)
-            or (requiem is not None and nitsa_overlap_partner(requiem) is self)
+            or step not in (Step.OFF, Step.IDLE, Step.CHARGE)
+            or (
+                requiem is not None
+                and nitsa_overlap_partner(requiem) is self
+                and not requiem.real_skill_return_locked()
+            )
             or self._blackbird() is not None
         ):
             self._gap_filler = None
         else:
-            self._gap_filler = choose_filler(self, self._ultimate_on_screen)
+            self._gap_filler = choose_filler(
+                self, self._ultimate_on_screen, others_wait=step is Step.CHARGE
+            )
         return self._gap_filler
 
     def lw_gap_open(self) -> bool:

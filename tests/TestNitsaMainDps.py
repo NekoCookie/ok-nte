@@ -192,7 +192,7 @@ def _team(game, chars=()):
     requiem.cast_at, requiem.last_perform = -1.0, -1.0
     requiem.real_skill_cast_at = lambda: requiem.cast_at
     sakiri.skill_available = haniel.skill_available = lambda *_a: True
-    ready["SakiriBuffSupport"] = False
+    sakiri.ultimate_available = haniel.ultimate_available = lambda *_a: False
     sakiri.last_perform = haniel.last_perform = 0.0
     sakiri.casts = [game.now - 60]
     sakiri.lw_ultimate_times = lambda: sakiri.casts
@@ -708,7 +708,7 @@ class TestRound(unittest.TestCase):
             (False, True, False, None),  # Requiem overlaps with her
             (True, True, False, "sakiri"),  # her E is ready and quick
             (True, False, False, "haniel"),  # normals: the longest off field
-            (True, True, True, "haniel"),  # Sakiri needs no energy
+            (True, False, True, "sakiri"),  # full: free damage all the same
         ):
             with self.subTest(dead=requiem_dead, skill=sakiri_skill, q=sakiri_ultimate):
                 team = _team(_Game())
@@ -717,6 +717,8 @@ class TestRound(unittest.TestCase):
                 team.sakiri.skill_available = lambda ready=sakiri_skill: ready
                 team.haniel.skill_available = lambda: False
                 team.sakiri.last_perform, team.haniel.last_perform = 90.0, 80.0
+                if sakiri_ultimate:
+                    team.task.chars.remove(team.haniel)
                 team.ready["SakiriBuffSupport"] = sakiri_ultimate
                 team.on_field(nitsa)
                 filler = nitsa.lw_gap_filler()
@@ -736,6 +738,14 @@ class TestRound(unittest.TestCase):
                 self.assertEqual(nitsa.combat_plan().claims[0].level.value, "strict")
                 nitsa.string_left_at = nitsa.now() - axis.STRING_KEPT - 0.1
                 self.assertIsNone(gap_fill_plan(filler))
+
+    def test_others_fill_the_gap_while_the_game_refuses_requiem(self):
+        # User 2026-12-27: for 3.2s after her real skill Requiem cannot come back.
+        team = _team(_Game())
+        team.on_field(team.nitsa)
+        self.assertIsNone(team.nitsa.lw_gap_filler())
+        team.requiem.real_skill_return_locked = lambda: True
+        self.assertIs(team.nitsa.lw_gap_filler(), team.sakiri)
 
     def test_a_filler_is_back_in_time_however_slow_her_switch_was(self):
         # Live 2026-12-27 18:39:51: normals are free to stop, a fixed stay still lost the string.
@@ -761,8 +771,7 @@ class TestRound(unittest.TestCase):
         game = _Game()
         team = _team(game)
         team.requiem.is_dead = True
-        team.sakiri.skill_available = team.haniel.skill_available = lambda: True
-        team.ready["SakiriBuffSupport"] = True  # nobody to come in again
+        team.nitsa.lw_gap_filler = lambda: None  # nobody to come in again
         team.on_field(team.nitsa)
         team.nitsa.switch_in_key_at = game.now - 0.35
         team.nitsa.string_left_at = team.nitsa.switch_in_key_at - 1.2

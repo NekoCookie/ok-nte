@@ -477,6 +477,9 @@ class Requiem(RequiemActionsMixin, MainDps):
         until = getattr(self, "real_skill_return_lock_until", 0.0)
         return until - self.REAL_SKILL_RETURN_LOCK if until > 0 else -1.0
 
+    def lw_can_fill_gap(self) -> bool:  # [lw]
+        return not self.real_skill_return_locked()
+
     def real_skill_return_locked(self) -> bool:
         return clock.now() < getattr(self, "real_skill_return_lock_until", 0.0)
 

@@ -32,25 +32,32 @@ def gap_owner(char):
     return None
 
 
-def choose_filler(owner, ultimate_ready):
-    """A mate still charging: one with a quick ready E first, then the longest off field.
+def choose_filler(owner, ultimate_ready, others_wait: bool):
+    """A quick ready E first, then who still needs the energy, then the longest off field.
 
-    A mate with her ultimate ready has no use for the energy, and one with a longer E keeps her
-    own turn for it.
+    A full ultimate only ranks lower: the damage is free all the same (user 2026-12-27). Left
+    out is only a mate about to come in for her own ultimate or longer E, unless the others have
+    to wait for the owner anyway (``others_wait``).
     """
 
     candidates = []
     for mate in getattr(owner.task, "chars", None) or ():
         if mate is None or mate is owner or getattr(mate, "is_dead", False):
             continue
-        if ultimate_ready(mate):
+        if not getattr(mate, "lw_can_fill_gap", lambda: True)():
             continue
         skill = bool(mate.skill_available())
         quick = callable(getattr(mate, "lw_gap_skill", None))
-        if skill and not quick:
+        if not others_wait and (mate.ultimate_available() or (skill and not quick)):
             continue
-        candidates.append((not skill, getattr(mate, "last_perform", 0), mate.index, mate))
-    return min(candidates, key=lambda item: item[:3])[3] if candidates else None
+        rank = (
+            not (skill and quick),
+            bool(ultimate_ready(mate)),
+            getattr(mate, "last_perform", 0),
+            mate.index,
+        )
+        candidates.append((rank, mate))
+    return min(candidates, key=lambda item: item[0])[1] if candidates else None
 
 
 def gap_fill_plan(char):
