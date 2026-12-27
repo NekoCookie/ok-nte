@@ -1287,8 +1287,7 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
             (daffodill, zankou, True, "lw opening daffodill back to zankou"),
         )
 
-    def test_daffodill_ring_is_read_over_a_few_frames_before_the_switch_back(self):
-        # Live 00:57:24: one frame after her Q/E/R read her ring as not full.
+    def test_ring_is_read_over_a_few_frames_after_a_cast(self):
         from src.lw.requiem_zankou_axis import _ring_full_in_a_few_frames
 
         reads = [False, False, True]
@@ -1372,15 +1371,16 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
 
     def test_zankou_leaves_right_after_the_first_overlap_ring_or_not(self):
         # User 2026-12-28: the switch follows the overlap at once, as in the fight itself.
+        # Only Blackbird's ring right after her E is looked at more than once.
         left_at = []
         for full in (True, False):
             with mock.patch(
                 "src.lw.requiem_zankou_axis._ring_full_in_a_few_frames", return_value=False
             ) as reads:
-                _task, _sakiri, zankou, *_rest = self.daffodill_opening(
-                    zankou_starts=True, zankou_ring_full=full
+                _task, _sakiri, zankou, _daffodill, blackbird = self.daffodill_opening(
+                    zankou_starts=True, zankou_ring_full=full, daffodill_full=False
                 )
-            self.assertNotIn(mock.call(zankou), reads.call_args_list)
+            self.assertEqual(reads.call_args_list, [mock.call(blackbird)])
             left_at.append([event for event in zankou.events if event[0] == "tap"][-1])
         self.assertEqual(left_at[0], left_at[1])
 

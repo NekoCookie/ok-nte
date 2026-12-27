@@ -932,7 +932,7 @@ def _opening_daffodill_turn(
         return False
     if last is OPENING_HANDED_OVER:
         return True
-    ring_full = _ring_full_in_a_few_frames(last)
+    ring_full = bool(last.is_cycle_full())  # one look, as in the fight (user 2026-12-28)
     has_intro = _switch_target_has_intro(planner, last, zankou, ring_full)
     if callable(log_info):
         log_info(f"combat opening {last} ring full {ring_full}; back to zankou")
@@ -972,7 +972,7 @@ def _opening_blackbird_dark_star(
     if blackbird is None or bool(getattr(blackbird, "is_dead", False)):
         return daffodill
     log_info = getattr(getattr(task, "logger", None), "info", None)
-    daffodill_full = _ring_full_in_a_few_frames(daffodill)
+    daffodill_full = bool(daffodill.is_cycle_full())
     source = daffodill
     if not daffodill_full:  # a full ring opens the Dark Star with Blackbird right away
         source = _opening_iroi_skill(daffodill, switch_to_char, get_current_char)
@@ -996,7 +996,7 @@ def _opening_blackbird_dark_star(
         _attack_until(blackbird, arrived + OPENING_SWITCH_GAP)
         return blackbird
 
-    blackbird_full = _ring_full_in_a_few_frames(blackbird)
+    blackbird_full = bool(blackbird.is_cycle_full())
     skills_disabled = getattr(blackbird, "lw_skills_disabled_for_test", None)
     if not blackbird_full and not (callable(skills_disabled) and skills_disabled()):
         if callable(log_info):
@@ -1084,6 +1084,9 @@ def _attack_until(char: "BaseChar", until: float) -> None:
 
 
 def _ring_full_in_a_few_frames(char: "BaseChar") -> bool:
+    """Right after a cast the ring needs a moment to show full. Anywhere else one look decides:
+    logs 2026-12-21~28, it was not full in 95% of the openings and only cost 0.2s each time."""
+
     next_frame = getattr(getattr(char, "task", None), "next_frame", None)
     for read in range(OPENING_RING_READS):
         if read:
