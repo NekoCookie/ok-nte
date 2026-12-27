@@ -36,10 +36,17 @@ class TestCheckNitsa(unittest.TestCase):
         self.assertIn("1 层决心", found)
         self.assertIn("没吃到早雾", found)
 
-    def test_a_burst_without_ultimate_is_only_a_fault_under_the_buff(self):
+    def test_a_burst_without_ultimate_is_reported(self):
         moves = GOOD[:-2]
-        self.assertEqual(cn.faults(cn.split_bursts(hits(moves, {}))[0]), [])
+        self.assertIn("也没放大招", cn.faults(cn.split_bursts(hits(moves, {}))[0])[0])
         self.assertIn("没放大招", cn.faults(cn.split_bursts(hits(moves))[0])[0])
+
+    def test_an_ultimate_that_hit_nothing_is_reported(self):
+        line = "2026-12-27 21:25:08,921 INFO TaskExecutor NitsaMainDps:click_ultimate end 4.5"
+        ends = cn.ultimate_ends([line, line, "other"], 0, 4e9)
+        self.assertEqual(len(ends), 1)
+        self.assertEqual(cn.empty_ultimates(ends, []), ends)
+        self.assertEqual(cn.empty_ultimates(ends, [cn.Hit(ends[0] - 1, "UltraSkill1", 1, {})]), [])
 
     def test_two_rounds_are_split(self):
         second = [(at + 40, move) for at, move in GOOD]

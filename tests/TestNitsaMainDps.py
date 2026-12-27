@@ -482,7 +482,7 @@ class TestTurn(unittest.TestCase):
         self.assertEqual(game.checkmates, 1)
         self.assertIsNone(game.held_since)
 
-    def test_an_unbuffed_burst_keeps_her_ultimate(self):
+    def test_an_unbuffed_burst_still_ends_with_her_ultimate(self):
         game = _Game(points=100)
         team = _team(game)
         team.on_field(team.nitsa)
@@ -493,7 +493,7 @@ class TestTurn(unittest.TestCase):
         team.nitsa._turn()
 
         self.assertEqual(game.checkmates, 1)
-        team.nitsa.click_ultimate.assert_not_called()
+        team.nitsa.click_ultimate.assert_called_once()
 
     def test_a_burst_already_running_is_finished(self):
         game = _Game()
