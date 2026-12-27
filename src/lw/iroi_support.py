@@ -22,6 +22,7 @@ from src.char.Iroi import Iroi
 from src.char.Support import Support
 from src.combat.planner import Planner
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
+from src.lw.own_health import low_health
 
 
 def team_iroi(char) -> "IroiSupport | None":
@@ -39,7 +40,6 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
     RENEW_FROM = 1.0  # seconds of the buff left
     SKILL_TO_ULTIMATE = 0.8
     SHOOTING_HOLD = 1.5  # after the Q is seen over
-    HOLD_RETRIES = 2
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -118,31 +118,34 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
                 self, send_click=send_click, wait_if_no_cd=wait_if_no_cd
             )
             if cast:
-                again = self._hold_for_shooting()
-                self.logger.info(f"iroi Q held for the shooting, pressed again {again} times")
+                held = self._hold_for_shooting()
+                self.logger.info(f"iroi Q held for the shooting: {held}")
             return cast
         finally:
             if self._mouse_pressed:
                 self.task.mouse_up()
             self._mouse_pressed = False
 
-    def _hold_for_shooting(self) -> int:
-        """Keep the button down until the shots are on their way.
+    def lw_sound_dodge_block_reason(self):
+        """No automatic dodge while the button is held for the shooting, unless she is low.
 
-        A dodge breaks the hold and it does not come back by itself: 4 casts of 4 with a dodge
-        in this time fired nothing. So press again after it.
+        Tests of 2026-12-28: a dodge ended the hold for good, pressing again fired nothing 5
+        times out of 5. Her riposte first and the button after it brought the shots once, 3s
+        later, for a riposte of 11k. A hit does not break the hold (4 times out of 4), takes
+        5k of her 24k, and her dream heals meanwhile.
         """
 
-        dodged, again = self.task.last_dodge_time(), 0
+        if self._mouse_pressed and not low_health(self.task.frame):
+            return "iroi holds for her shooting"
+        return None
+
+    def _hold_for_shooting(self) -> bool:
+        """Keep the button down until the shots are on their way; False once a dodge ended it."""
+
+        dodged = self.task.last_dodge_time()
         until = self.now() + self.SHOOTING_HOLD
         while self.now() < until:
             self.sleep(0.03)
-            if self.task.last_dodge_time() == dodged or again >= self.HOLD_RETRIES:
-                continue
-            dodged, again = self.task.last_dodge_time(), again + 1
-            self.task.mouse_up()
-            self.sleep(0.05)
-            self.task.mouse_down()
-            self._mouse_pressed = True
-            until = self.now() + self.SHOOTING_HOLD
-        return again
+            if self.task.last_dodge_time() != dodged:
+                return False
+        return True

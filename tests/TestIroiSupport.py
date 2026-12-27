@@ -133,7 +133,7 @@ class TestIroiSupport(unittest.TestCase):
         self.team.task.mouse_down.assert_not_called()
         self.team.task.mouse_up.assert_called_once_with()
 
-    def test_presses_again_after_a_dodge_broke_the_hold(self):
+    def test_leaves_at_once_when_a_dodge_ended_the_hold(self):
         start = self.clock.now
         sleep = self.iroi.sleep
 
@@ -143,10 +143,23 @@ class TestIroiSupport(unittest.TestCase):
                 self.clock.dodge = self.clock.now
 
         self.iroi.sleep = dodge_at
+        self.iroi._mouse_pressed = True
         self.assertTrue(self.iroi.click_ultimate())
-        self.team.task.mouse_down.assert_called_once_with()
-        self.assertEqual(self.team.task.mouse_up.call_count, 2)
-        self.assertGreaterEqual(self.clock.now - start, 0.3 + IroiSupport.SHOOTING_HOLD)
+        self.assertLess(self.clock.now - start, 0.4)
+        self.team.task.mouse_down.assert_not_called()
+        self.team.task.mouse_up.assert_called_once_with()
+
+    def test_takes_the_hit_while_holding_unless_she_is_low(self):
+        self.team.task.frame = object()
+        with mock.patch("src.lw.iroi_support.low_health", return_value=False) as low:
+            self.assertIsNone(self.iroi.lw_sound_dodge_block_reason())
+            self.iroi._mouse_pressed = True
+            self.assertTrue(self.iroi.lw_sound_dodge_block_reason())
+            low.return_value = True
+            self.assertIsNone(self.iroi.lw_sound_dodge_block_reason())
+            low.return_value = False
+            self.iroi.click_ultimate()
+            self.assertIsNone(self.iroi.lw_sound_dodge_block_reason())
 
     def test_an_ultimate_that_did_not_go_is_not_held(self):
         start = self.clock.now
