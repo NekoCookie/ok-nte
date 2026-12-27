@@ -24,6 +24,7 @@ from enum import Enum
 
 from src.char.Nitsa import Nitsa
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim, Planner
+from src.lw.coaxis import coordinated_axis_partners
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.nitsa_gauge import NitsaGauge, read_nitsa_gauge
 from src.lw.nitsa_requiem_axis import (
@@ -142,6 +143,20 @@ def requiem_overlap_claims(requiem) -> list:
     return []
 
 
+def zankou_overlap_claims(zankou) -> list:
+    """His heavy after each short stay of hers; a full Nitsa bursts first."""
+
+    nitsa = team_nitsa(zankou)
+    if (
+        nitsa is None
+        or zankou.is_current_char
+        or not nitsa.is_current_char
+        or not nitsa.overlaps_with_zankou()
+    ):
+        return []
+    return [FieldClaim.normal(reason="zankou overlaps with nitsa")]
+
+
 def nitsa_wants_field(char) -> bool:
     """Whether another main DPS should not stay on field by default."""
 
@@ -167,6 +182,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     CHECKMATE_WHOLE = 3.3  # with the heart lit already, only its end can be seen
     CHECKMATE_LAST_HIT = 1.9  # after the heart lights; the last hit is most of its damage
     LOST_CONFIRM = 0.6
+    MATES_QUIET = 1.0  # Blackbird and Zankou without an ultimate for this long: her turn
     # The third stage starts about 1.2s after the second layer; its layer lights at once and
     # its hit follows 0.9s later.
     THIRD_STAGE_FROM = 1.1
@@ -194,20 +210,56 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.unheard_strings = 0
         self.last_reaction_at = -1.0
         self.last_burst_at = -1.0
+        self.mates_busy_at = -1.0
 
     # With Blackbird
 
     def rides_along(self) -> bool:
-        """In Blackbird's team she stays off field.
+        """In Blackbird's team she stays off field while the others have their ultimates.
 
         One fight each on 2026-12-27 with Zankou, Blackbird and Daffodill: a 17s stay of hers
         and Blackbird's Witch form in its place dealt about the same without ultimate time
         stops (30s and 31s); her ultimate's stop made the fight 6s longer to watch.
+
+        Outside the Abyss a fight can start with nobody's ultimate ready (user 2026-12-27).
+        Then she fills up and bursts, which charges the others too: simulated 25s instead of
+        30s for 2 million health. A portrait misread for a moment does not call her in.
         """
 
         from src.lw.blackbird_sub_dps import team_blackbird
 
-        return team_blackbird(self) is not None
+        blackbird = team_blackbird(self)
+        if blackbird is None or getattr(blackbird, "is_dead", False):
+            return False
+        now = self.now()
+        if self._mates_have_ultimates(blackbird) or self.mates_busy_at < 0:
+            self.mates_busy_at = now
+        return now - self.mates_busy_at < self.MATES_QUIET
+
+    def overlaps_with_zankou(self) -> bool:
+        """Filling up while nobody has an ultimate, she and Zankou take turns.
+
+        User 2026-12-27: Blackbird has no overlap outside her Witch form, so the gap in Zankou's
+        axis is Nitsa's. Simulated 53s instead of 58s alone for 5 million health.
+        """
+
+        from src.lw.blackbird_sub_dps import team_blackbird
+
+        blackbird = team_blackbird(self)
+        zankou = None if blackbird is None else blackbird.team_zankou()
+        return (
+            zankou is not None
+            and bool(coordinated_axis_partners(zankou))
+            and not self.rides_along()
+        )
+
+    def _mates_have_ultimates(self, blackbird) -> bool:
+        return bool(
+            blackbird.in_ult
+            or blackbird.round_start >= 0
+            or self._ultimate_on_screen(blackbird)
+            or blackbird.zankou_ultimate_ready()
+        )
 
     def describe_role(self):
         profile = super().describe_role()
@@ -268,8 +320,10 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         """The mate's Q as shown, ignoring that the round holds it back."""
 
         frame = getattr(self.task, "frame", None)
-        if frame is None or frame is not self._ready_frame:
-            self._ready_frame, self._ready = frame, {}
+        # In a tuple: plan.register() compares every attribute of hers with a method, and a bare
+        # frame made that raise (live 2026-12-27 08:12:46, the auto combat stopped).
+        if frame is None or self._ready_frame is None or frame is not self._ready_frame[0]:
+            self._ready_frame, self._ready = (frame,), {}
         if char.index not in self._ready:
             if char.is_current_char:
                 ready = self.task.available("ultimate")
@@ -430,11 +484,13 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         in_burst = gauge is not None and (gauge.hyper or gauge.flames > 0)
         if not self.charged and not in_burst:
             requiem = self.team_requiem()
-            if requiem is not None and nitsa_overlap_partner(requiem) is self:
+            overlaps = requiem is not None and nitsa_overlap_partner(requiem) is self
+            if overlaps or self.overlaps_with_zankou():
                 self._overlap_stint()
             else:
                 in_burst = self._charge()
-        if in_burst or (self.charged and self.round_step() in (Step.BURST, Step.OFF)):
+        ready = self.charged and self.round_step() in (Step.BURST, Step.OFF)
+        if in_burst or (ready and not self.rides_along()):
             bursted = self._burst()
         self._sync_blackbird_ult(release=bursted)
         return True
@@ -470,7 +526,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
         def full():
             self._look()
-            return self.charged
+            return self.charged or self.rides_along()
 
         ended = nitsa_string(self, stop=full)
         gauge = self._look()
@@ -516,6 +572,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
                     break
                 if gauge.hyper:
                     return True
+            if self.rides_along():
+                break  # an ultimate came back; her thoughts stay while she is off field
             # Her own press, not click_skill(): the thoughts from E can light the icon again,
             # and a retry would then enter Hyperempathy before the buffs.
             if self.now() - pressed_at > 0.4 and self.skill_available():

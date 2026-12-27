@@ -22,6 +22,7 @@ from src.lw.nitsa_main_dps import (
     nitsa_wants_field,
     nitsa_wants_skill_first,
     requiem_overlap_claims,
+    zankou_overlap_claims,
 )
 from src.lw.nitsa_requiem_axis import nitsa_overlap_partner
 
@@ -573,7 +574,10 @@ class TestRound(unittest.TestCase):
         self.assertTrue(nitsa.combat_plan().claims)
         self.assertGreater(nitsa.describe_role().max_field_time, 0)
         self.assertTrue(nitsa_wants_field(team.haniel))
-        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=team.haniel):
+        blackbird = team.haniel
+        blackbird.in_ult, blackbird.round_start = True, -1.0
+        blackbird.zankou_ultimate_ready = lambda: False
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird):
             plan = nitsa.combat_plan()
             self.assertFalse(plan.claims)
             self.assertEqual([a.slot for a in plan.actions], [Planner.ActionSlot.ULTIMATE])
@@ -585,6 +589,103 @@ class TestRound(unittest.TestCase):
             team.on_field(nitsa)
             self.assertTrue(plan.actions[0].is_allowed())
         nitsa._sync_blackbird_ult.assert_not_called()
+
+    def test_with_blackbird_she_fills_in_while_nobody_has_an_ultimate(self):
+        # User 2026-12-27: outside the Abyss a fight can start without any ultimate.
+        team, game = self.team, self.game
+        nitsa, blackbird = team.nitsa, team.haniel
+        blackbird.in_ult, blackbird.round_start = False, -1.0
+        zankou_ready = [False]
+        blackbird.zankou_ultimate_ready = lambda: zankou_ready[0]
+        blackbird.team_zankou = lambda: None
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird):
+            self.assertTrue(nitsa.rides_along())  # not on the first reading
+            game.now += 1.1
+            self.assertFalse(nitsa.rides_along())
+            self.assertTrue(nitsa.combat_plan().claims)
+            self.assertTrue(nitsa_wants_field(blackbird))
+
+            team.on_field(nitsa)
+            nitsa._turn()
+            self.assertEqual(game.layers, 3)
+            self.assertEqual(game.checkmates, 1)
+            self.assertFalse(nitsa.overlaps_with_zankou())  # nobody to overlap with
+
+            for busy in ("zankou", "witch", "setup"):
+                with self.subTest(busy=busy):
+                    zankou_ready[0] = busy == "zankou"
+                    blackbird.in_ult = busy == "witch"
+                    blackbird.round_start = game.now if busy == "setup" else -1.0
+                    team.new_frame()
+                    self.assertTrue(nitsa.rides_along())
+                    zankou_ready[0], blackbird.in_ult, blackbird.round_start = False, False, -1.0
+                    game.now += 1.1
+                    team.new_frame()
+                    self.assertFalse(nitsa.rides_along())
+
+    def test_without_ultimates_she_and_zankou_take_turns(self):
+        # User 2026-12-27: Blackbird cannot overlap outside her Witch form, so Zankou and Nitsa do.
+        team, game = self.team, self.game
+        nitsa, blackbird, zankou = team.nitsa, team.haniel, team.sakiri
+        blackbird.in_ult, blackbird.round_start = False, -1.0
+        ready = [False]
+        blackbird.zankou_ultimate_ready = lambda: ready[0]
+        blackbird.team_zankou = lambda: zankou
+        module = "src.lw.nitsa_main_dps"
+        with (
+            mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird),
+            mock.patch(f"{module}.coordinated_axis_partners", return_value=(blackbird,)) as pair,
+            mock.patch(f"{module}.cue_heard_at", return_value=-1.0, create=True),
+        ):
+            nitsa.rides_along()
+            game.now += 1.1
+            team.on_field(nitsa)
+            self.assertTrue(zankou_overlap_claims(zankou))
+            start, stints = game.now, 0
+            while not game.layers and stints < 9:
+                stints += 1
+                nitsa.switch_in_key_at = game.now
+                nitsa._turn()
+                game.now += 1.4  # his heavy
+            self.assertGreater(stints, 1)  # she never stays for the whole bar
+            self.assertEqual(game.layers, 3)
+            self.assertLess(game.now - start, 30)
+
+            pair.return_value = ()
+            self.assertFalse(zankou_overlap_claims(zankou))
+            pair.return_value = (blackbird,)
+            ready[0] = True
+            team.new_frame()
+            self.assertFalse(zankou_overlap_claims(zankou))
+
+    def test_a_frame_she_keeps_does_not_break_her_plan(self):
+        # Live 2026-12-27 08:12:46: registering her Q compared the kept frame with a method.
+        team = self.team
+        nitsa, blackbird = team.nitsa, team.haniel
+        del nitsa.click_ultimate
+        blackbird.in_ult, blackbird.round_start = False, -1.0
+        blackbird.zankou_ultimate_ready = lambda: False
+        team.on_field(blackbird)
+        team.task.frame = np.zeros((8, 8, 3), np.uint8)
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird):
+            self.assertTrue(nitsa.rides_along())
+            self.assertEqual(len(nitsa.combat_plan().actions), 1)
+
+    def test_an_ultimate_coming_back_ends_her_filling(self):
+        team, game = self.team, self.game
+        nitsa, blackbird = team.nitsa, team.haniel
+        blackbird.in_ult, blackbird.round_start = False, -1.0
+        start = game.now + 1.1
+        blackbird.zankou_ultimate_ready = lambda: game.now >= start + 3
+        blackbird.team_zankou = lambda: None
+        team.on_field(nitsa)
+        with mock.patch("src.lw.blackbird_sub_dps.team_blackbird", return_value=blackbird):
+            nitsa.rides_along()
+            game.now = start
+            nitsa._turn()
+        self.assertLess(game.now - start, 4.5)
+        self.assertEqual(game.layers, 0)
+        self.assertGreater(game.points, 0)
 
     def test_haniel_stays_out_of_the_buff_until_the_burst(self):
         team = self.team

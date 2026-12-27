@@ -20,6 +20,7 @@ from src.lw.coaxis import (
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.early_heavy import release_early_heavy
+from src.lw.nitsa_main_dps import zankou_overlap_claims
 from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_zankou_combat_axis,
@@ -264,6 +265,8 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
                 claims.append(FieldClaim.high(source=self, reason="ultimate setup stored flame"))
         elif not getattr(self, "is_current_char", False) and self.ultimate_due_in_round():
             claims.append(FieldClaim.strict(source=self, reason="zankou ultimate due"))
+        else:
+            claims.extend(zankou_overlap_claims(self))
 
         def entry():
             if setup_relay(self) or self._opening_q1_goes_first():
