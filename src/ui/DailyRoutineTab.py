@@ -139,7 +139,7 @@ class _RoutineRow(QFrame):
         self.setObjectName("dailyRoutineRow")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(50 if task_id is None else 40)  # [lw] 项目多, 行距收紧
+        self.setMinimumHeight(50 if task_id is None else 44)  # [lw] 14 项刚好铺满
         self.name_label = Label(name, "strong", self)
         self.name_label.setWordWrap(True)
         self.name_label.setMinimumWidth(1)
