@@ -934,6 +934,20 @@ class TestRound(unittest.TestCase):
         self.game.now += 2  # too late for it
         self.assertNotEqual(team.nitsa.round_step(), Step.FREE)
 
+    def test_waiting_for_the_free_reaction_is_no_gap(self):
+        # Requiem comes back with her Q as well, only a gap would hold it back.
+        nitsa, game = self.team.nitsa, self.game
+        self.team.on_field(nitsa)
+
+        def left(*_a, **_k):
+            nitsa.string_left_at = game.now
+            return "heard"
+
+        nitsa.round_step = lambda: Step.FREE
+        with mock.patch("src.lw.nitsa_main_dps.nitsa_string", side_effect=left):
+            nitsa._fill()
+        self.assertFalse(nitsa.lw_gap_open())
+
     def test_no_free_reaction_when_full_or_without_her_passive(self):
         team = self.team
         team.requiem.last_perform = self.game.now - 1

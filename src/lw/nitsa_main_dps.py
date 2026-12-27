@@ -614,6 +614,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             return self.round_step() is not Step.FILL
 
         nitsa_string(self, stop=back)
+        self.string_left_at = -1.0  # she stays: no gap, Requiem comes back with her Q as well
         while self.round_step() is Step.FILL:
             self.continues_normal_attack(0.1)
         self._look()
