@@ -49,7 +49,7 @@ DAILY_ROUTINE_ENTRIES = (
     DailyRoutineEntry("furniture", FurnitureTask),
     DailyRoutineEntry("gift", GiftTask),
     DailyRoutineEntry("store_purchase", StoreTask),
-    DailyRoutineEntry("volleyball_weekly", VolleyballTask, daily_config=True),  # [lw] 排球周赛
+    DailyRoutineEntry("volleyball_weekly", VolleyballTask, daily_config=True),  # [lw] 排球: 刷经验+周赛
 )
 
 

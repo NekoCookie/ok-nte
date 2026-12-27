@@ -162,6 +162,7 @@ class VolleyballWeeklyMixin:
         self._lw_weekly_settled = False
         self._lw_weekly_leave_seen_at = None
         self._lw_weekly_knockout = False
+        self._lw_weekly_placing = None  # 淘汰结算页上的名次, 如"止步四强"
 
     def lw_weekly_match_running(self):
         knockout = getattr(self, "_lw_weekly_knockout", False)
@@ -260,6 +261,8 @@ class VolleyballWeeklyMixin:
         # The bracket's champion badge has none of them.
         reward = [weekly_text(b) for b in self.lw_weekly_ocr(self.WEEKLY_REWARD_ROI)]
         joined = "".join(reward)
+        if placing := next((t for t in reward if t.startswith("止步") or t == "亚军"), None):
+            self._lw_weekly_placing = placing
         if sum(label in joined for label in self.WEEKLY_REWARD_LABELS) >= 2:
             # The champion page moves on with any click (to the court result page that
             # offers "离开"); the elimination page is closed with its top-right X, which

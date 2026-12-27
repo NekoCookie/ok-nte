@@ -270,8 +270,6 @@ class VolleyballTask(
             self.lw_stop_volleyball_diagnostics()  # [lw]
 
     def do_run(self):
-        if self.lw_daily_weekly_skip():  # [lw] 日常: 没到开始日或都市活力已用完
-            return None  # [lw]
         self.lw_reset_weekly_flow()  # [lw]
         self._lw_mode_override = None  # [lw] Set when weekly hands over to exp farming.
         self.match_count = 0
@@ -284,6 +282,8 @@ class VolleyballTask(
         self.info_set(self.INFO_WIN_COUNT, self.win_count)
         self.info_set(self.INFO_LOSS_COUNT, self.loss_count)
         self.info_set(self.INFO_LEVEL_STATUS, "进行中")
+        if self.lw_is_daily_run():  # [lw] 日常: 刷完经验再打周赛
+            return self.lw_run_daily_volleyball()  # [lw]
         match self.config.get(self.CONF_MODE):  # [lw] Open-world entries for the long-running modes.
             case VolleyballWeeklyMixin.MODE_WEEKLY:
                 self.lw_enter_weekly()
@@ -316,7 +316,9 @@ class VolleyballTask(
                         and self.lw_weekly_complete()
                         and not self.lw_weekly_continue_exp()
                     ):
-                        return True  # [lw] 日常据此记为成功
+                        return
+                    if self.lw_daily_exp_finished():  # [lw] 日常的经验局打够了
+                        return  # [lw]
                     match_started = False
                     self.reset_match_state()
                     # [lw] Resets must not remove the OCR interval while advancing weekly menus.
@@ -631,8 +633,11 @@ class VolleyballTask(
         match volleyball_mode(self):
             case self.MODE_EXP:
                 if not (restart_box := self.get_match_end_button(next_level=False)):
+                    self.lw_check_daily_exp_stall()  # [lw]
                     return False
                 won = self.lw_read_match_outcome()  # [lw] 标题比按钮晚出来时多读几次
+                if self.lw_daily_exp_result(won):  # [lw] 日常打够了就离开
+                    return True  # [lw]
                 self.handle_match_result(restart_box, won=won, next_level=False)
                 return True
             case self.MODE_AUTO:

@@ -4,6 +4,7 @@ from unittest.mock import Mock, call, patch
 import cv2
 import numpy as np
 
+from src.lw.volleyball_daily import VolleyballDailyMixin  # [lw]
 from src.lw.volleyball_ext import (
     VolleyballSpikeCueMetrics,
     VolleyballSpikeExtMixin,
@@ -27,7 +28,7 @@ class TestVolleyballTask(unittest.TestCase):
         lost=False,
         won=True,
     ):
-        class MatchEndTask:
+        class MatchEndTask(VolleyballDailyMixin):  # [lw]
             CONF_MODE = VolleyballTask.CONF_MODE
             MODE_EXP = VolleyballTask.MODE_EXP
             MODE_AUTO = VolleyballTask.MODE_AUTO
