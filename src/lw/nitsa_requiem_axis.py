@@ -33,6 +33,7 @@ NITSA_THIRD_AFTER_SKILL = 2.7  # from E going out (its icon turns dark)
 NITSA_THIRD_AFTER_DODGE = 2.3
 NITSA_LEAVES = 0.35  # after the third
 NITSA_FIFTH_DONE = 1.05  # from the switch key; an earlier E would cut the fifth off
+NITSA_FIFTH_ALONE = 1.85  # from when she would have left: the fifth hits 2.06s after the third
 STRING_KEPT = 1.32  # away longer than this she starts over
 REQUIEM_LEAVES = 1.2  # Nitsa's fifth is waiting
 REQUIEM_LEAVES_LATE = 1.45  # it is not
@@ -80,12 +81,12 @@ def _attack(char, clicked: float) -> float:
     return clicked
 
 
-def _press_until_dark(char, press) -> bool:
+def _press_until_dark(char, press, until: float | None = None) -> bool:
     """Press a ready E until its icon is dark; no normals in between, they could displace it."""
 
-    start = char.now()
+    until = char.now() + SKILL_LIMIT if until is None else until
     pressed_at, dark, dodge = -1.0, 0, char.task.last_dodge_time()
-    while char.now() - start < SKILL_LIMIT and char.task.last_dodge_time() == dodge:
+    while char.now() < until and char.task.last_dodge_time() == dodge:
         if char.skill_available():
             dark = 0
             if pressed_at < 0 or char.now() - pressed_at >= SKILL_REPEAT:
@@ -115,10 +116,13 @@ def nitsa_quick_skill(nitsa) -> bool:
     return True
 
 
-def nitsa_string(nitsa, *, stop) -> str:
+def nitsa_string(nitsa, *, stop, hand_over=lambda: False, stay=lambda: False) -> str:
     """The fifth normal if her string is still open, E when ready, then three normals and leave.
 
-    Returns how it ended; ``stop`` is asked between the normals and ends it early.
+    Returns how it ended; ``stop`` is asked between the normals and ends it early. After the
+    fifth normal ``hand_over`` tells whether a mate's own turn is due (user 2026-12-27: an
+    ultimate goes after the string, not into the gap). ``stay`` is asked instead of leaving: she
+    then plays the fourth and fifth herself and hands over.
     """
 
     key = switched_in_at(nitsa)
@@ -128,11 +132,16 @@ def nitsa_string(nitsa, *, stop) -> str:
     third = key + NITSA_THIRD
     dodge, restarts, clicked = nitsa.task.last_dodge_time(), 0, -1.0
     tried = cast = False
+    asked = not goes_on
     heard_from = nitsa.now()
     grace = THIRD_UNHEARD_GRACE if nitsa.unheard_strings < UNHEARD_STRINGS else 0.0
     while True:
         if stop():
             return "full"
+        if not asked and nitsa.now() >= skill_from:
+            asked = True
+            if hand_over():
+                return f"handed over after the fifth, skill {nitsa_quick_skill(nitsa)}"
         # Dodges first: live 2026-12-27 18:03:37 one cut the third normal just heard, and she
         # left for a fourth that never came.
         if nitsa.task.last_dodge_time() != dodge:
@@ -160,8 +169,19 @@ def nitsa_string(nitsa, *, stop) -> str:
             heard_from = nitsa.now() + (THIRD_DEAF_AFTER_SKILL if cast else 0.0)
             continue
         clicked = _attack(nitsa, clicked)
+    if stay():
+        return _finish_alone(nitsa, stop=stop, clicked=clicked)
     nitsa.string_left_at = nitsa.now()
     return f"{how}, {'went on' if goes_on else 'from the start'}, skill {cast}, dodges {restarts}"
+
+
+def _finish_alone(nitsa, *, stop, clicked: float) -> str:
+    until, dodge = nitsa.now() + NITSA_FIFTH_ALONE, nitsa.task.last_dodge_time()
+    while nitsa.now() < until and nitsa.task.last_dodge_time() == dodge:
+        if stop():
+            return "full"
+        clicked = _attack(nitsa, clicked)
+    return f"finished alone, skill {nitsa_quick_skill(nitsa)}"
 
 
 def requiem_quick_skill(requiem) -> bool:
@@ -171,7 +191,9 @@ def requiem_quick_skill(requiem) -> bool:
     (2026-12-27 06:16). A cast that failed shows the icon again on her next entry.
     """
 
-    if not _press_until_dark(requiem, lambda: requiem.send_skill_key(down_time=0.05)):
+    # In Nitsa's gap she is back in time whether the key went through or not.
+    until = switched_in_at(requiem) + REQUIEM_LEAVES if _fifth_is_waiting(requiem) else None
+    if not _press_until_dark(requiem, lambda: requiem.send_skill_key(down_time=0.05), until):
         return False
     _stay_for_the_fourth(requiem, requiem.now() + SKILL_LEAVE)
     return True

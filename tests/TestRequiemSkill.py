@@ -122,7 +122,7 @@ class TestRequiemRealSkillReturnLock(unittest.TestCase):
 
 
 class TestRequiemWithNitsa(unittest.TestCase):
-    def run_entry(self, *, charged=False, kept=False, **state):
+    def run_entry(self, *, charged=False, kept=False, fifth_waits=False, **state):
         requiem = make_requiem(FakeClock(), **state)
         nitsa = SimpleNamespace(charged=charged)
         requiem._pending_double_4a = object()
@@ -133,6 +133,7 @@ class TestRequiemWithNitsa(unittest.TestCase):
         with (
             mock.patch("src.char.Requiem.nitsa_overlap_partner", return_value=nitsa),
             mock.patch("src.char.Requiem.nitsa_keeps_requiem_for_buff", return_value=kept),
+            mock.patch("src.char.Requiem.nitsa_fifth_waits", return_value=fifth_waits),
             mock.patch("src.char.Requiem.requiem_overlap_claims", return_value=[]),
             mock.patch("src.char.Requiem.requiem_overlap_turn", return_value=True) as turn,
         ):
@@ -164,6 +165,23 @@ class TestRequiemWithNitsa(unittest.TestCase):
         requiem, turn = self.run_entry(skill_available=False, click_ultimate=True)
         requiem.click_ultimate.assert_called_once()
         turn.assert_called_once_with(requiem, used_ultimate=True)
+
+    def test_in_the_gap_she_keeps_her_ultimate(self):
+        # User 2026-12-27: the gap is for stealing damage; an ultimate goes after the string.
+        requiem, turn = self.run_entry(
+            fifth_waits=True, skill_available=False, click_ultimate=True
+        )
+        requiem.click_ultimate.assert_not_called()
+        turn.assert_called_once_with(requiem, used_ultimate=False)
+
+    def test_in_the_gap_she_keeps_her_free_skill(self):
+        # Five normals follow it: too long for the gap.
+        for fifth_waits in (True, False):
+            with self.subTest(fifth_waits=fifth_waits):
+                requiem, turn = self.run_entry(fifth_waits=fifth_waits, skill_kind="free")
+                requiem.cast_real_skill.assert_not_called()
+                self.assertEqual(requiem.click_skill.called, not fifth_waits)
+                self.assertEqual(turn.called, fifth_waits)
 
     def test_without_q_or_e_she_overlaps(self):
         requiem, turn = self.run_entry(skill_available=False)

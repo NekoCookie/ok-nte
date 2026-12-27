@@ -32,12 +32,23 @@ def gap_owner(char):
     return None
 
 
-def choose_filler(owner, ultimate_ready, others_wait: bool):
+def own_turn_waits(mate) -> bool:
+    """She has an ultimate or a longer E to cast. That takes a turn of her own, never a gap: it
+    would cost the owner's string (user 2026-12-27)."""
+
+    if mate.ultimate_available():
+        return True
+    if callable(getattr(mate, "lw_gap_skill", None)):
+        return False
+    ready = getattr(mate, "has_skill_resource", mate.skill_available)
+    return bool(ready())
+
+
+def choose_filler(owner, ultimate_ready):
     """A quick ready E first, then who still needs the energy, then the longest off field.
 
-    A full ultimate only ranks lower: the damage is free all the same (user 2026-12-27). Left
-    out is only a mate about to come in for her own ultimate or longer E, unless the others have
-    to wait for the owner anyway (``others_wait``).
+    Everybody can fill: one with her ultimate ready attacks as well and casts it after the
+    owner's string.
     """
 
     candidates = []
@@ -46,12 +57,9 @@ def choose_filler(owner, ultimate_ready, others_wait: bool):
             continue
         if not getattr(mate, "lw_can_fill_gap", lambda: True)():
             continue
-        skill = bool(mate.skill_available())
-        quick = callable(getattr(mate, "lw_gap_skill", None))
-        if not others_wait and (mate.ultimate_available() or (skill and not quick)):
-            continue
+        quick = callable(getattr(mate, "lw_gap_skill", None)) and bool(mate.skill_available())
         rank = (
-            not (skill and quick),
+            not quick,
             bool(ultimate_ready(mate)),
             getattr(mate, "last_perform", 0),
             mate.index,
@@ -70,7 +78,7 @@ def gap_fill_plan(char):
     owner = gap_owner(char)
     if owner is None or char.lw_skills_disabled_for_test():
         return None
-    if not owner.lw_gap_open() and not owner.is_current_char:
+    if not owner.lw_gap_open() and (not owner.is_current_char or own_turn_waits(char)):
         return None
     fill = char.planner_action(
         tags={ActionTag.LEGACY_COMBO, ActionTag.DAMAGE},

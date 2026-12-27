@@ -13,6 +13,7 @@ from src.combat.planner import Planner
 from src.lw import nitsa_gauge as ng
 from src.lw import nitsa_requiem_axis as axis
 from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
+from src.combat.planner import ActionSlot
 from src.lw import gap_fill
 from src.lw.gap_fill import gap_fill_plan
 from src.lw.nitsa_main_dps import (
@@ -188,7 +189,7 @@ def _team(game, chars=()):
         task.chars.append(char)
     sakiri, requiem, haniel, nitsa = task.chars
     requiem.real_skill_return_locked = lambda: False
-    requiem.skill_available = lambda *_a: False
+    requiem.skill_available = requiem.ultimate_available = lambda *_a: False
     requiem.cast_at, requiem.last_perform = -1.0, -1.0
     requiem.real_skill_cast_at = lambda: requiem.cast_at
     sakiri.skill_available = haniel.skill_available = lambda *_a: True
@@ -275,6 +276,21 @@ class TestTurn(unittest.TestCase):
         self._overlap(game)
         leaves = 1.0 + axis.NITSA_THIRD_AFTER_DODGE + axis.NITSA_LEAVES
         self.assertAlmostEqual(game.now - 100, leaves, delta=0.15)
+
+    def test_with_a_full_ring_she_plays_the_fifth_normal_herself(self):
+        # The entry of a ring reaction takes a second: in the gap it cost the fifth normal.
+        game = _Game()
+        game.skill_ready_at = 999
+        team = _team(game)
+        team.nitsa.unheard_strings = axis.UNHEARD_STRINGS
+        team.on_field(team.nitsa)
+        team.nitsa.switch_in_key_at = game.now - 0.35
+        team.nitsa.is_cycle_full = lambda: True
+        team.task.find_element_reaction_target = lambda _: team.requiem
+        team.nitsa._turn()
+        leaves = axis.NITSA_THIRD - 0.35 + axis.NITSA_LEAVES + axis.NITSA_FIFTH_ALONE
+        self.assertAlmostEqual(game.now - 100, leaves, delta=0.1)
+        self.assertFalse(team.nitsa.lw_gap_open())  # an ordinary entry, no gap
 
     def test_overlap_leaves_by_the_sound_of_the_third_normal(self):
         for dodges, sounds, leaves in (
@@ -746,6 +762,44 @@ class TestRound(unittest.TestCase):
         self.assertIsNone(team.nitsa.lw_gap_filler())
         team.requiem.real_skill_return_locked = lambda: True
         self.assertIs(team.nitsa.lw_gap_filler(), team.sakiri)
+
+    def test_an_ultimate_waits_for_the_fifth_normal(self):
+        # User 2026-12-27: the gap is for stealing damage, an ultimate in it breaks the string.
+        for requiem_dead in (True, False):
+            with self.subTest(requiem_dead=requiem_dead):
+                game = _Game()
+                team = _team(game)
+                nitsa, haniel = team.nitsa, team.haniel
+                team.requiem.is_dead = requiem_dead
+                team.requiem.ultimate_available = lambda: False
+                haniel.ultimate_available = lambda: True
+                haniel.lw_can_switch_in = lambda h=haniel: nitsa_allows_switch_in(h)
+                team.on_field(nitsa)
+                nitsa.string_left_at = game.now - 0.05
+                taker = team.sakiri if requiem_dead else team.requiem
+                self.assertIs(nitsa.gap_taker(), taker)
+                self.assertTrue(nitsa_allows_switch_in(taker))
+                self.assertFalse(nitsa_allows_switch_in(haniel))
+                # Back for the fifth: she plays it, her ready E follows, then Haniel's turn.
+                nitsa.switch_in_key_at = game.now - 0.35
+                nitsa.string_left_at = nitsa.switch_in_key_at - 1.2
+                nitsa._overlap_stint()
+                self.assertGreaterEqual(game.now - nitsa.switch_in_key_at, axis.NITSA_FIFTH_DONE)
+                self.assertLess(game.now - nitsa.switch_in_key_at, 3.0)
+                self.assertFalse(nitsa.lw_gap_open())
+                self.assertTrue(nitsa_allows_switch_in(haniel))
+                self.assertIsNone(gap_fill_plan(haniel))  # her own plan, with the ultimate
+
+    def test_a_filler_with_her_ultimate_ready_only_attacks(self):
+        team = _team(_Game())
+        nitsa, haniel = team.nitsa, team.haniel
+        team.requiem.is_dead = team.sakiri.is_dead = True
+        haniel.ultimate_available = lambda: True
+        team.on_field(nitsa)
+        nitsa.string_left_at = nitsa.now() - 0.05
+        self.assertIs(nitsa.lw_gap_filler(), haniel)
+        plan = gap_fill_plan(haniel)
+        self.assertEqual([a.slot for a in plan._prepare(haniel)[0]], [ActionSlot.LEGACY_COMBO])
 
     def test_a_filler_is_back_in_time_however_slow_her_switch_was(self):
         # Live 2026-12-27 18:39:51: normals are free to stop, a fixed stay still lost the string.

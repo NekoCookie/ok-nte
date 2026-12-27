@@ -24,9 +24,9 @@ from enum import Enum
 
 from src.char.Nitsa import Nitsa
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim, Planner
-from src.lw.coaxis import coordinated_axis_partners
+from src.lw.coaxis import coordinated_axis_partners, partner_switch_in_ready
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
-from src.lw.gap_fill import choose_filler
+from src.lw.gap_fill import choose_filler, own_turn_waits
 from src.lw.nitsa_gauge import NitsaGauge, read_nitsa_gauge
 from src.lw.nitsa_requiem_axis import (
     FREE_REACTION_FROM,
@@ -78,14 +78,14 @@ def nitsa_allows_switch_in(char) -> bool:
     step = nitsa.round_step()
     if char is nitsa:
         return step in (Step.OFF, Step.IDLE, Step.CHARGE, Step.FILL, Step.BURST)
+    if nitsa.lw_gap_open() and not nitsa.charged and (taker := nitsa.gap_taker()) is not None:
+        return char is taker  # the gap is for stealing; ultimates wait for her fifth normal
     if step is Step.SAKIRI:
         return char is nitsa.team_sakiri()
     if step in (Step.REQUIEM, Step.FREE):
         return char is nitsa.team_requiem()
     if step is Step.CHARGE and char is nitsa.team_requiem():
         return nitsa_overlap_partner(char) is nitsa
-    if step is Step.CHARGE and nitsa.lw_gap_open() and char is nitsa.lw_gap_filler():
-        return True
     if (
         step is not Step.OFF
         and char is nitsa.team_haniel()
@@ -273,24 +273,54 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         if not self.is_current_char:
             # Settled when she left: the filler's cast must not change who fills this gap.
             return self._gap_filler if self.lw_gap_open() else None
-        requiem = self.team_requiem()
-        step = self.round_step()
         if (
             self.charged
-            or step not in (Step.OFF, Step.IDLE, Step.CHARGE)
-            or (
-                requiem is not None
-                and nitsa_overlap_partner(requiem) is self
-                and not requiem.real_skill_return_locked()
-            )
+            or self.round_step() not in (Step.OFF, Step.IDLE, Step.CHARGE)
+            or self._overlap_requiem() is not None
             or self._blackbird() is not None
         ):
             self._gap_filler = None
         else:
-            self._gap_filler = choose_filler(
-                self, self._ultimate_on_screen, others_wait=step is Step.CHARGE
-            )
+            self._gap_filler = choose_filler(self, self._ultimate_on_screen)
         return self._gap_filler
+
+    def _overlap_requiem(self):
+        """Requiem while she overlaps with her and the game lets her come."""
+
+        requiem = self.team_requiem()
+        if (
+            requiem is None
+            or nitsa_overlap_partner(requiem) is not self
+            or requiem.real_skill_return_locked()
+        ):
+            return None
+        return requiem
+
+    def gap_taker(self):
+        return self._overlap_requiem() or self.lw_gap_filler()
+
+    def _ring_is_ready(self) -> bool:
+        """The next switch is a ring reaction. Its entry alone takes a second, too long for the
+        gap: 13 of 81 on 2026-12-27 came in that way, each cost her fifth normal."""
+
+        return bool(
+            self.is_cycle_full() and self.task.find_element_reaction_target(self) is not None
+        )
+
+    def _mate_turn_waits(self) -> bool:
+        """After her fifth normal: somebody comes in for a reaction, an ultimate or a longer E."""
+
+        if self._ring_is_ready():
+            return True
+        requiem = self._overlap_requiem()
+        for mate in self.task.chars:
+            if mate is None or mate is self or getattr(mate, "is_dead", False):
+                continue
+            # Requiem's skills go out in the gap itself, only her Q takes a turn.
+            waits = mate.ultimate_available() if mate is requiem else own_turn_waits(mate)
+            if waits and partner_switch_in_ready(mate):
+                return True
+        return False
 
     def lw_gap_open(self) -> bool:
         return nitsa_fifth_waits(self)
@@ -598,7 +628,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
             self._look()
             return self.charged or self.rides_along()
 
-        ended = nitsa_string(self, stop=full)
+        ended = nitsa_string(self, stop=full, hand_over=self._mate_turn_waits, stay=self._ring_is_ready)
         gauge = self._look()
         self.logger.info(
             f"nitsa overlap stint: thoughts {before:.0f} -> "

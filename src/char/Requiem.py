@@ -30,6 +30,7 @@ from src.lw.nitsa_main_dps import (  # [lw]
     requiem_overlap_claims,
 )
 from src.lw.nitsa_requiem_axis import (  # [lw]
+    nitsa_fifth_waits,
     nitsa_overlap_partner,
     requiem_overlap_turn,
     requiem_quick_skill,
@@ -360,10 +361,16 @@ class Requiem(RequiemActionsMixin, MainDps):
                 self._pending_double_4a = None
                 self._check_combat_alive()
                 used_ultimate = nitsa.charged and bool((yield ultimate))
+                # 妮夏等着接 A5 的空档里只放能准时回来的: 免费技要跟 5 下普攻, 大招有动画, 都不放。
+                in_gap = nitsa_fifth_waits(nitsa)
                 if self.skill_available() and not nitsa_keeps_requiem_for_buff(self):
-                    if (yield real_skill if self.is_real_skill_now() else free_skill):
+                    if self.is_real_skill_now():
+                        if (yield real_skill):
+                            return
+                    elif not in_gap and (yield free_skill):
                         return
-                used_ultimate = used_ultimate or bool((yield ultimate))
+                if not in_gap:
+                    used_ultimate = used_ultimate or bool((yield ultimate))
                 yield after_ultimate if used_ultimate else overlap
                 return
             # 续打窗口外部分优先: 闪避那1秒窗口已在 execute_dodge 打了前段前半, 这里无缝接剩余,
