@@ -739,6 +739,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         has_intro = decision.has_intro
         if switch_to is None or switch_to == current_char:
             current_char.click_with_interval()
+            current_char.sleep(0.02)  # [lw] sound dodges only run inside a sleep
             self.run_with_interval(
                 lambda: logger.debug(
                     f"planner keeps current char {current_char}: {decision.reason}"
