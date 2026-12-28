@@ -1,4 +1,4 @@
-"""[lw] Re-press the service toss when the game silently drops the first J."""
+"""[lw] Re-press the service toss the game silently dropped, then replay the whole serve."""
 
 from __future__ import annotations
 
@@ -21,6 +21,10 @@ SERVICE_TOSS_MOTION_THRESHOLD = 15.0
 SERVICE_TOSS_MOTION_FRAMES = 2
 SERVICE_TOSS_DEADLINE_SECONDS = 1.5
 SERVICE_TOSS_MAX_RETRIES = 2
+# Live 2026-12-28: J and both retries were dropped and the task waited 19 minutes. In 471 logged
+# serves the serve HUD was gone 4.74s after K at the latest.
+SERVICE_RESTART_AFTER_K_SECONDS = 7.0
+SERVICE_MAX_RESTARTS = 5
 # K used to wait for the first recognition turn past its due time, landing 0-50ms late
 # (2277 logged serves: 2.500-2.562s for a 2.5s delay; monotonic only ticks every 15.6ms on
 # Windows). A turn this close to the due time sleeps the rest on the perf counter instead.
@@ -70,6 +74,38 @@ def service_toss_image(frame) -> np.ndarray | None:
         return None
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
     return cv2.resize(gray, SERVICE_TOSS_SIZE, interpolation=cv2.INTER_AREA).astype(np.float32)
+
+
+def lw_service_restart_due(task, now: float) -> bool:
+    """Whether the serve starts over with J; raises once the restarts are used up.
+
+    The serve HUD alone proves nothing: it can stay lit while the match goes on, and a restart
+    by time only once quit running matches (2026-10-10). The court must be as still as it was
+    right after the last J, which no J of this serve moved.
+    """
+    if getattr(task, "_service_k_due_at", None) is not None:
+        return False
+    j_at = getattr(task, "_service_j_sent_at", 0.0)
+    if not j_at or getattr(task, "_lw_toss_j_at", None) != j_at or task._lw_toss_seen:
+        return False
+    if now - j_at < task.get_serve_delay() + SERVICE_RESTART_AFTER_K_SECONDS:
+        return False
+    image = service_toss_image(getattr(task, "frame", None))
+    if image is None or task._lw_toss_ref is None:
+        return False
+    if float(np.mean(np.abs(image - task._lw_toss_ref))) >= SERVICE_TOSS_MOTION_THRESHOLD:
+        return False
+    restarts = getattr(task, "_lw_service_restarts", 0)
+    if restarts >= SERVICE_MAX_RESTARTS:
+        task.screenshot("volleyball_serve_stuck")
+        raise RuntimeError(f"发球重来 {restarts} 轮, 游戏都没有反应, 已停止")
+    task._lw_service_restarts = restarts + 1
+    task.log_warning(
+        f"volleyball serve got no reaction, court still {now - j_at:.1f}s after J; "
+        f"serving again {restarts + 1}/{SERVICE_MAX_RESTARTS}"
+    )
+    record_volleyball_frame(task, "service_restart", restart=restarts + 1, idle=now - j_at)
+    return True
 
 
 def lw_check_service_toss(task, now: float) -> bool:

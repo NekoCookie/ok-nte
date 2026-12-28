@@ -25,6 +25,7 @@ from src.lw.volleyball_service import (  # [lw]
     lw_note_service_j,
     lw_service_k_elapsed,
     lw_service_k_ready,
+    lw_service_restart_due,
 )
 from src.lw.volleyball_timing_test import (  # [lw]
     TIMING_TEST_CONFIG_TYPE,
@@ -428,7 +429,8 @@ class VolleyballTask(
         if self._service_phase_active:
             self.check_service_phase_timeout(now)
             lw_check_service_toss(self, now)  # [lw] The game sometimes drops the first J.
-            return self.advance_service_phase(now)
+            if not lw_service_restart_due(self, now):  # [lw] Every J dropped: serve again.
+                return self.advance_service_phase(now)
 
         self._service_phase_active = True
         self._service_phase_started_at = now
@@ -567,6 +569,7 @@ class VolleyballTask(
         self._service_j_sent_at = 0.0
         self._service_k_due_at = None
         self._service_rally_frame_count = 0
+        self._lw_service_restarts = 0  # [lw]
 
     def handle_spike_cue(self):
         return self.lw_handle_spike_cue()
