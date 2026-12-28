@@ -1113,6 +1113,8 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         dodges=(),
         q1_first=False,
         witch_form=False,
+        q2_goes_out=True,
+        icon_missed_at_first=False,
         skill_fills_ring=True,
         first_overlap=True,
     ):
@@ -1128,11 +1130,24 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
 
         def blackbird_skill():
             blackbird.events.append(("skill", blackbird.clock))
-            blackbird._cycle_full = skill_fills_ring  # her normal E fills her ring
+            # Her normal E fills her ring; it does not go out in the Witch form.
+            blackbird._cycle_full = skill_fills_ring and not form["on"]
             return True
 
+        form = {"on": witch_form, "missed": icon_missed_at_first}
+
+        def form_on_screen():
+            missed, form["missed"] = form["missed"], False
+            return form["on"] and not missed
+
+        def close_form():
+            blackbird.events.append(("q2", blackbird.clock))
+            form["on"] = not q2_goes_out
+            return q2_goes_out
+
         blackbird.click_skill = mock.Mock(side_effect=blackbird_skill)
-        blackbird.witch_form_on_screen = mock.Mock(return_value=witch_form)
+        blackbird.witch_form_on_screen = mock.Mock(side_effect=form_on_screen)
+        blackbird.close_leftover_witch_form = mock.Mock(side_effect=close_form)
         zankou = FakeCombatChar(
             config_task,
             gold_skill_times=() if gold_at is None else (gold_at,),
@@ -1310,18 +1325,43 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertGreaterEqual(taps, 1)
         self.assertEqual(kinds, ["hold"] + ["tap"] * taps + ["hold", "gold_skill"])
 
-    def test_witch_form_from_the_last_fight_goes_straight_to_the_overlap(self):
-        # Live 2026-12-28 04:26: the boss respawned in place, her normal E did not go out and
-        # Daffodill was switched back in for nothing.
+    def test_q2_closes_the_last_fights_witch_form_and_the_opening_goes_on(self):
+        # Live 2026-12-28 21:36: her normal E did not go out in the Witch form, she stood idle
+        # for 2s and the overlap that took over brought the breaking gold E 12s late.
+        usual = self.daffodill_opening(daffodill_full=False, zankou_starts=True)
+        for missed, inputs in ((False, ["q2", "skill"]), (True, ["skill", "q2", "skill"])):
+            with self.subTest(icon_missed_at_first=missed):
+                task, *_rest, blackbird = self.daffodill_opening(
+                    daffodill_full=False,
+                    zankou_starts=True,
+                    witch_form=True,
+                    icon_missed_at_first=missed,
+                )
+                self.assertEqual(
+                    [event[0] for event in blackbird.events if event[0] in {"q2", "skill"}],
+                    inputs,
+                )
+                self.assertEqual(
+                    [switch[3] for switch in self.switch_path(task)],
+                    [switch[3] for switch in self.switch_path(usual[0])],
+                )
+
+    def test_witch_form_that_q2_does_not_close_is_left_to_the_overlap(self):
         task, _sakiri, _zankou, daffodill, blackbird = self.daffodill_opening(
-            daffodill_full=False, zankou_starts=True, witch_form=True, skill_fills_ring=False
+            daffodill_full=False, zankou_starts=True, witch_form=True, q2_goes_out=False
         )
+        blackbird.click_skill.assert_not_called()
         self.assertEqual(self.switch_path(task)[-1][:2], (daffodill, blackbird))
         self.assertIs(task.get_current_char(), blackbird)
 
-    def test_the_usual_opening_reads_no_witch_form_icon(self):
+    def test_the_witch_form_icon_is_looked_at_once_and_only_before_her_e(self):
         *_rest, blackbird = self.daffodill_opening(daffodill_full=False)
-        blackbird.witch_form_on_screen.assert_not_called()
+        blackbird.witch_form_on_screen.assert_called_once_with()
+        for rings in ({"daffodill_full": True}, {"daffodill_full": False, "blackbird_full": True}):
+            with self.subTest(**rings):
+                *_rest, blackbird = self.daffodill_opening(witch_form=True, **rings)
+                blackbird.witch_form_on_screen.assert_not_called()
+                blackbird.close_leftover_witch_form.assert_not_called()
 
     def test_blackbird_without_a_ring_goes_straight_back_to_zankou(self):
         task, _sakiri, zankou, daffodill, blackbird = self.daffodill_opening(
@@ -1847,6 +1887,22 @@ class TestWitchFormFromTheQIcon(unittest.TestCase):
         char, casts, _waits = self.blackbird(icon_shows=True)
         _run_entry(char)
         self.assertEqual(casts, ["Q2", "E"])
+
+    def test_the_opening_closes_a_form_the_last_fight_left(self):
+        char, casts, _waits = self.blackbird(icon_shows=True)
+        char.in_ult = None  # a new combat forgets the form
+        self.assertTrue(char.close_leftover_witch_form())
+        self.assertEqual(casts, ["Q2"])  # taken for a Q1, it would wait for Q1's unfreeze
+        self.assertFalse(char.in_ult)
+
+    def test_a_q2_that_does_not_go_out_leaves_the_form_to_her_next_entry(self):
+        char, _casts, _waits = self.blackbird(icon_shows=True)
+        char.in_ult = None
+        char.click_ultimate = lambda: False
+        self.assertFalse(char.close_leftover_witch_form())
+        char.sync_witch_form_with_screen(coaxis_enabled=True)
+        self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -971,8 +971,8 @@ def _opening_blackbird_dark_star(
     Daffodill. Returns who is on field for the switch to Zankou, None when a switch failed.
 
     A boss that respawns in place meets Blackbird still in the last fight's Witch form, where
-    her normal E does not go out (live 2026-12-28). User: she overlaps with Zankou then. The
-    planner does that, with his first gold E kept for the Dark Star after her enhanced E.
+    her normal E does not go out. User 2026-12-28: her Q2 closes it and the opening goes on.
+    Overlapping instead brought the breaking gold E 12s later, at the end of the Dark Star.
     """
 
     blackbird = _team_blackbird(zankou)
@@ -1006,12 +1006,8 @@ def _opening_blackbird_dark_star(
     blackbird_full = bool(blackbird.is_cycle_full())
     skills_disabled = getattr(blackbird, "lw_skills_disabled_for_test", None)
     if not blackbird_full and not (callable(skills_disabled) and skills_disabled()):
-        if callable(log_info):
-            log_info("combat opening blackbird normal E fills her ring for the dark star")
-        blackbird.click_skill()
-        blackbird_full = _ring_full_in_a_few_frames(blackbird)
-        # Looked for only now, so the usual opening pays no extra icon read.
-        if not blackbird_full and _witch_form_shows(blackbird, log_info):
+        blackbird_full = _blackbird_e_fills_her_ring(blackbird, log_info)
+        if blackbird_full is None:
             return OPENING_HANDED_OVER
     _attack_until(blackbird, arrived + OPENING_SWITCH_GAP)
     if not blackbird_full:
@@ -1037,13 +1033,33 @@ def _opening_blackbird_dark_star(
     return daffodill
 
 
-def _witch_form_shows(blackbird: "BaseChar", log_info) -> bool:
-    on_screen = getattr(blackbird, "witch_form_on_screen", None)
-    if not callable(on_screen) or not on_screen():
-        return False
-    if callable(log_info):
-        log_info("combat opening blackbird is still in her witch form; overlap takes over")
-    return True
+def _blackbird_e_fills_her_ring(blackbird: "BaseChar", log_info) -> bool | None:
+    """Her normal E, after Q2 closed a Witch form left from the last fight. Returns whether
+    the ring is full, None when the Witch form stays: the planner overlaps with it then.
+
+    One look at the Q icon on the frame already there comes before E. The second round is for
+    an E that did not fill the ring because that look missed the icon.
+    """
+
+    witch_form_shows = getattr(blackbird, "witch_form_on_screen", None)
+    for attempt in range(2):
+        if callable(witch_form_shows) and witch_form_shows():
+            closed = blackbird.close_leftover_witch_form()
+            if callable(log_info):
+                log_info(
+                    "combat opening blackbird is still in her witch form; "
+                    + ("Q2 closed it" if closed else "Q2 did not go out, overlap takes over")
+                )
+            if not closed:
+                return None
+        elif attempt:
+            return False
+        if callable(log_info):
+            log_info("combat opening blackbird normal E fills her ring for the dark star")
+        blackbird.click_skill()
+        if _ring_full_in_a_few_frames(blackbird):
+            return True
+    return False
 
 
 def _opening_iroi_skill(

@@ -821,6 +821,17 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.witch_field_used = 0.0
             self.witch_heavy_rounds = 0
 
+    def close_leftover_witch_form(self) -> bool:
+        """Q2 for a Witch form the last fight left behind; returns whether it went out."""
+
+        remembered = self.in_ult
+        self.in_ult = True  # Q2's own unfreeze wait, not Q1's
+        if not self.click_ultimate():
+            self.in_ult = remembered  # her next entry reads the icon and takes the form over
+            return False
+        self.end_witch_axis()
+        return True
+
     def start_witch_axis(self):
         self.witch_axis_stage = blackbird_coaxis.STAGE_OPENED
         self.witch_field_used = 0.0
