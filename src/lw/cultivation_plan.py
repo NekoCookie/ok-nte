@@ -1,25 +1,15 @@
-"""[lw] 养成: 算材料缺口, 选最缺的副本, 记账存盘 (用户 2026-12-30 定)。
+"""[lw] 养成: 算材料缺口, 选最缺的副本 (用户 2026-12-30 定)。
 
 目标: 任意新角色能立刻拉满 (角色 80 级, 4 个技能 10 级, 一把五星弧盘 80 级)。
 周本材料, 怪物材料和各种自选箱都不算。缺口按体力比大小, 同样缺时留在当前副本。
 
-库存来自背包识别; 两次识别之间每领一次奖励按掉落表记账并立刻存盘, 重启后接着刷。
-世界 BOSS 的掉落数是社区平均值, 下次识别背包时整份覆盖, 误差不会累积。
+库存每次开刷前和换副本时直接读背包 (cultivation_bag.py), 不存盘: 重启后重读就是最新的。
+同一个副本里连着领的几次按掉落表估算, 世界 BOSS 的掉落数是社区平均值。
 """
 
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-
-from ok import Logger
-
-logger = Logger.get_logger(__name__)
-
-STATE_PATH = os.path.join("configs", "lw_cultivation.json")
-_BEIJING = timezone(timedelta(hours=8))
 
 KIND_EXP = "exp"
 KIND_ABILITY = "ability"
@@ -143,73 +133,53 @@ def gap_table(owned: dict[str, int]) -> list[tuple[Target, int]]:
     return sorted((gap for gap in gaps if gap[1] > 0), key=lambda gap: -gap[1])
 
 
-def next_target(owned: dict[str, int], current: Target | None = None) -> Target | None:
-    """最缺的项目, 全都够了返回 None; 当前项目仍并列最缺时不换, 省一次传送。"""
-    gaps = gap_table(owned)
+def next_target(
+    owned: dict[str, int], current: Target | None = None, stamina: int | None = None
+) -> Target | None:
+    """最缺的项目, 全都够了返回 None; 当前项目仍并列最缺时不换, 省一次传送。
+
+    给了 stamina 就只看这点体力打得起的 (世界 BOSS 一份要 60)。
+    """
+    gaps = [gap for gap in gap_table(owned) if stamina is None or gap[0].cost <= stamina]
     if not gaps:
         return None
-    if current is not None and stamina_gap(current, owned) == gaps[0][1]:
+    if current is not None and (current, gaps[0][1]) in gaps:
         return current
     return gaps[0][0]
 
 
-class CultivationStore:
-    """按游戏账号存库存; 没识别过背包的账号没有库存, 不能当成全是 0 去刷。"""
+def plan_batch(
+    owned: dict[str, int], stamina: int, budget: int | None = None, current: Target | None = None
+) -> tuple[Target, int] | None:
+    """下一个副本和在里面连着领几份, 打到它不再最缺, 体力不够或到目标消耗为止。
 
-    def __init__(self, path: str = STATE_PATH):
-        self.path = path
+    异象界域一把能领两份 (双倍), 缺两份以上就按一把两份算, 打完一把再比。
+    """
+    target = next_target(owned, current, stamina)
+    if target is None or (budget is not None and budget <= 0):
+        return None
+    units = 0
+    while True:
+        fight = 1
+        if target.kind != KIND_BOSS and runs_needed(target, owned) >= 2:
+            fight = 2 if stamina >= 2 * target.cost else 1
+            if budget is not None and budget <= target.cost:
+                fight = 1
+        units += fight
+        stamina -= fight * target.cost
+        owned = add_claim(owned, target, fight)
+        if budget is not None:
+            budget -= fight * target.cost
+            if budget <= 0:
+                break
+        if next_target(owned, target, stamina) is not target:
+            break
+    return target, units
 
-    def _load(self) -> dict:
-        try:
-            with open(self.path, encoding="utf-8") as file:
-                state = json.load(file)
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as error:
-            logger.warning(f"养成库存文件读不了, 需要重新同步: {error}")
-            return {}
-        return state if isinstance(state, dict) else {}
 
-    def _save(self, state: dict) -> None:
-        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        tmp = f"{self.path}.tmp"
-        with open(tmp, "w", encoding="utf-8") as file:
-            json.dump(state, file, ensure_ascii=False, indent=1)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(tmp, self.path)
-
-    def account(self, uid: str) -> dict | None:
-        record = self._load().get(uid)
-        if not isinstance(record, dict) or not isinstance(record.get("owned"), dict):
-            return None
-        return record
-
-    def owned(self, uid: str) -> dict[str, int] | None:
-        record = self.account(uid)
-        return None if record is None else dict(record["owned"])
-
-    def sync(self, uid: str, amounts: dict[str, int], now: datetime | None = None) -> None:
-        """整份覆盖为背包识别结果; 识别完整个背包后没见到的材料就是 0。"""
-        now = now.astimezone(_BEIJING) if now else datetime.now(_BEIJING)
-        state = self._load()
-        state[uid] = {
-            "synced_at": now.isoformat(timespec="seconds"),
-            "owned": {item: int(amounts.get(item, 0)) for item in sorted(TRACKED_ITEMS)},
-            "claims": {},
-        }
-        self._save(state)
-
-    def record_claim(self, uid: str, target: Target, units: int = 1) -> dict[str, int]:
-        """领到奖励后立刻记账存盘, 返回新库存; 双倍奖励 units=2。"""
-        state = self._load()
-        record = state.get(uid)
-        if not isinstance(record, dict) or not isinstance(record.get("owned"), dict):
-            raise ValueError("还没有同步过背包库存")
-        owned = record["owned"]
-        for item, amount in target.drops.items():
-            owned[item] = owned.get(item, 0) + amount * units
-        claims = record.setdefault("claims", {})
-        claims[target.key] = claims.get(target.key, 0) + units
-        self._save(state)
-        return dict(owned)
+def add_claim(owned: dict[str, int], target: Target, units: int = 1) -> dict[str, int]:
+    """领到奖励后的库存估算, 双倍奖励 units=2; 下次读背包时换成真实数量。"""
+    owned = dict(owned)
+    for item, amount in target.drops.items():
+        owned[item] = owned.get(item, 0) + amount * units
+    return owned

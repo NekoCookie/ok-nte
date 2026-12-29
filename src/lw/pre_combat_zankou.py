@@ -32,6 +32,7 @@ FIGHT_TASKS = frozenset({
     "AnomalyTask",  # 异象
     "AnomalyPilgrimage",  # 异象巡礼
     "AnomalyHunter",  # 异象追猎
+    "CultivationTask",  # 养成
     "FurnitureTask",  # 异象家具
     "DSDFarmTask",  # 九百九十九夜
     "TracklessRealmTask",  # 轨外之境

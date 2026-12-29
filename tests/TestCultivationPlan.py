@@ -1,14 +1,13 @@
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from src.lw.cultivation_plan import (
     TARGETS,
     TARGETS_BY_KEY,
     TRACKED_ITEMS,
-    CultivationStore,
+    add_claim,
     gap_table,
     next_target,
+    plan_batch,
     stamina_gap,
 )
 
@@ -59,8 +58,7 @@ class TestCultivationPlan(unittest.TestCase):
     def test_farming_always_the_largest_gap_fills_everything(self):
         owned, current, stamina = dict(OWNED), None, 0
         while (target := next_target(owned, current)) is not None:
-            for item, amount in target.drops.items():
-                owned[item] = owned.get(item, 0) + amount
+            owned = add_claim(owned, target)
             current = target
             stamina += target.cost
         self.assertEqual(stamina, sum(EXPECTED.values()))
@@ -72,39 +70,27 @@ class TestCultivationPlan(unittest.TestCase):
         used = {**OWNED, **tiers("CharacterUpMaterial", 0, 0, 0)}
         self.assertGreater(stamina_gap(TARGETS_BY_KEY["exp_1"], used), 0)
 
+    def test_batch_stays_until_another_material_is_shorter(self):
+        # 橄榄枝 1120, 黑帽子 1000: 双倍打一把剩 1040 仍最缺, 第二把后 960 才换
+        target, units = plan_batch(OWNED, stamina=9999)
+        self.assertEqual((target.key, units), ("ability_1", 4))
+        owned = add_claim(OWNED, target, units)
+        self.assertEqual(next_target(owned, target).key, "ability_3")
 
-class TestCultivationStore(unittest.TestCase):
-    def setUp(self):
-        folder = TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = str(Path(folder.name) / "state.json")
+    def test_batch_respects_stamina_and_daily_target(self):
+        self.assertEqual(plan_batch(OWNED, 100)[1], 2)
+        self.assertEqual(plan_batch(OWNED, 79)[1], 1)
+        self.assertIsNone(plan_batch(OWNED, 39))
+        self.assertEqual(plan_batch(OWNED, 306, budget=20)[1], 1)
+        self.assertIsNone(plan_batch(OWNED, 306, budget=0))
 
-    def test_claims_survive_a_restart_and_stay_with_their_account(self):
-        CultivationStore(self.path).sync("a", OWNED)
-        CultivationStore(self.path).sync("b", {})
-        CultivationStore(self.path).record_claim("a", TARGETS_BY_KEY["ability_1"], units=2)
-
-        reopened = CultivationStore(self.path)
-        self.assertEqual(reopened.owned("a")["SkillUpMaterial_01_lv3"], 9)
-        self.assertEqual(reopened.account("a")["claims"], {"ability_1": 2})
-        self.assertEqual(reopened.owned("b")["SkillUpMaterial_01_lv3"], 0)
-
-    def test_new_sync_replaces_the_estimates(self):
-        store = CultivationStore(self.path)
-        store.sync("a", OWNED)
-        store.record_claim("a", TARGETS_BY_KEY["boss_5"])
-        store.sync("a", {"Worldboss_material_05": 80, "SkillUpMaterial_Selectbox": 213})
-        self.assertEqual(store.owned("a")["Worldboss_material_05"], 80)
-        self.assertEqual(store.account("a")["claims"], {})
-        self.assertEqual(set(store.owned("a")), TRACKED_ITEMS)
-
-    def test_never_synced_or_damaged_file_is_not_an_empty_bag(self):
-        store = CultivationStore(self.path)
-        self.assertIsNone(store.owned("a"))
-        with self.assertRaises(ValueError):
-            store.record_claim("a", TARGETS[0])
-        Path(self.path).write_text("{broken", encoding="utf-8")
-        self.assertIsNone(store.owned("a"))
+    def test_boss_is_skipped_when_only_a_domain_is_affordable(self):
+        full = {item: 9999 for item in TRACKED_ITEMS} | {"Gold": 99_999_999}
+        owned = full | {"Worldboss_material_05": 0, "WeaponBreakMaterial_03_lv3": 17,
+                        "WeaponBreakMaterial_03_lv2": 18, "WeaponBreakMaterial_03_lv1": 14}  # fmt: skip
+        self.assertEqual(plan_batch(owned, 60)[0].key, "boss_5")
+        self.assertEqual(plan_batch(owned, 59)[0].key, "arc_3")
+        self.assertIsNone(plan_batch(full, 306))
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from ok.util.config import Config
 from src.lw.daily_routine_ext import DailyRoutineExtMixin  # [lw]
 from src.tasks.AbyssTask import AbyssTask  # [lw]
 from src.tasks.BaseNTETask import BaseNTETask
+from src.tasks.CultivationTask import CultivationTask  # [lw]
 from src.tasks.daily.CinemaDateTask import CinemaDateTask
 from src.tasks.daily.CoffeeTask import CoffeeTask
 from src.tasks.daily.DailyClaimTask import DailyClaimTask
@@ -44,6 +45,7 @@ DAILY_ROUTINE_ENTRIES = (
     DailyRoutineEntry("anomaly_pilgrimage", AnomalyPilgrimage, daily_config=True),
     DailyRoutineEntry("daily_anomaly", AnomalyTask, True, "daily_anomaly", daily_config=True),
     DailyRoutineEntry(_ANOMALY_HUNTER_ID, AnomalyHunter, False, "daily_anomaly", daily_config=True),
+    DailyRoutineEntry("cultivation", CultivationTask, False, "daily_anomaly", daily_config=True),  # [lw] 养成
     DailyRoutineEntry("coffee", CoffeeTask),
     DailyRoutineEntry("daily_claim", DailyClaimTask, True),
     DailyRoutineEntry("cinema_date", CinemaDateTask),
