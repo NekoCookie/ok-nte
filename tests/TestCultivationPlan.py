@@ -44,18 +44,17 @@ class TestCultivationPlan(unittest.TestCase):
         gaps = {target.key: gap for target, gap in gap_table(OWNED)}
         self.assertEqual(gaps, EXPECTED)
 
-    def test_order_is_by_stamina_and_a_tie_keeps_the_current_target(self):
+    def test_largest_gap_first_and_no_switch_until_it_is_filled(self):
         self.assertEqual(next_target(OWNED).key, "ability_1")
         values = [gap for _, gap in gap_table(OWNED)]
         self.assertEqual(values, sorted(values, reverse=True))
 
-        tied = {**OWNED, "SkillUpMaterial_01_lv1": 999, "SkillUpMaterial_01_lv2": 999,
-                "SkillUpMaterial_01_lv3": 999, "SkillUpMaterial_03_lv3": 999}  # fmt: skip
-        self.assertEqual(next_target(tied).key, "ability_4")
-        self.assertEqual(next_target(tied, TARGETS_BY_KEY["ability_5"]).key, "ability_5")
-        self.assertEqual(next_target(tied, TARGETS_BY_KEY["arc_2"]).key, "ability_4")
+        smallest = TARGETS_BY_KEY["arc_3"]
+        self.assertIs(next_target(OWNED, smallest), smallest)
+        filled = add_claim(OWNED, smallest)
+        self.assertEqual(next_target(filled, smallest).key, "ability_1")
 
-    def test_farming_always_the_largest_gap_fills_everything(self):
+    def test_farming_one_after_another_fills_everything(self):
         owned, current, stamina = dict(OWNED), None, 0
         while (target := next_target(owned, current)) is not None:
             owned = add_claim(owned, target)
@@ -70,18 +69,18 @@ class TestCultivationPlan(unittest.TestCase):
         used = {**OWNED, **tiers("CharacterUpMaterial", 0, 0, 0)}
         self.assertGreater(stamina_gap(TARGETS_BY_KEY["exp_1"], used), 0)
 
-    def test_batch_stays_until_another_material_is_shorter(self):
-        # 橄榄枝 1120, 黑帽子 1000: 双倍打一把剩 1040 仍最缺, 第二把后 960 才换
-        target, units = plan_batch(OWNED, stamina=9999)
-        self.assertEqual((target.key, units), ("ability_1", 4))
-        owned = add_claim(OWNED, target, units)
-        self.assertEqual(next_target(owned, target).key, "ability_3")
+    def test_batch_spends_all_stamina_on_the_largest_gap(self):
+        target, units = plan_batch(OWNED, stamina=308)
+        self.assertEqual((target.key, units), ("ability_1", 7))
+
+    def test_batch_stops_when_the_gap_is_filled(self):
+        self.assertEqual(plan_batch(OWNED, stamina=9999)[1], 28)
+        self.assertEqual(plan_batch(OWNED, 308, current=TARGETS_BY_KEY["boss_5"])[1], 2)
 
     def test_batch_respects_stamina_and_daily_target(self):
         self.assertEqual(plan_batch(OWNED, 100)[1], 2)
-        self.assertEqual(plan_batch(OWNED, 79)[1], 1)
         self.assertIsNone(plan_batch(OWNED, 39))
-        self.assertEqual(plan_batch(OWNED, 306, budget=20)[1], 1)
+        self.assertEqual(plan_batch(OWNED, 306, budget=100)[1], 3)
         self.assertIsNone(plan_batch(OWNED, 306, budget=0))
 
     def test_boss_is_skipped_when_only_a_domain_is_affordable(self):

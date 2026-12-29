@@ -1,9 +1,9 @@
 """[lw] 养成: 算材料缺口, 选最缺的副本 (用户 2026-12-30 定)。
 
 目标: 任意新角色能立刻拉满 (角色 80 级, 4 个技能 10 级, 一把五星弧盘 80 级)。
-周本材料, 怪物材料和各种自选箱都不算。缺口按体力比大小, 同样缺时留在当前副本。
+周本材料, 怪物材料和各种自选箱都不算。缺口按体力比大小, 选最缺的一直刷到补齐才换下一个。
 
-库存每次开刷前和换副本时直接读背包 (cultivation_bag.py), 不存盘: 重启后重读就是最新的。
+库存在开刷前和换副本前直接读背包 (cultivation_bag.py), 不存盘: 重启后重读就是最新的。
 同一个副本里连着领的几次按掉落表估算, 世界 BOSS 的掉落数是社区平均值。
 """
 
@@ -136,44 +136,29 @@ def gap_table(owned: dict[str, int]) -> list[tuple[Target, int]]:
 def next_target(
     owned: dict[str, int], current: Target | None = None, stamina: int | None = None
 ) -> Target | None:
-    """最缺的项目, 全都够了返回 None; 当前项目仍并列最缺时不换, 省一次传送。
+    """当前项目没补齐就继续刷它, 否则选最缺的; 全都够了返回 None。
 
+    不因为别的材料变得更缺就换: 缺口接近时会一把一换, 时间都花在传送上 (用户 2026-12-30)。
     给了 stamina 就只看这点体力打得起的 (世界 BOSS 一份要 60)。
     """
-    gaps = [gap for gap in gap_table(owned) if stamina is None or gap[0].cost <= stamina]
-    if not gaps:
-        return None
-    if current is not None and (current, gaps[0][1]) in gaps:
+    targets = [
+        target for target, _ in gap_table(owned) if stamina is None or target.cost <= stamina
+    ]
+    if current in targets:
         return current
-    return gaps[0][0]
+    return targets[0] if targets else None
 
 
 def plan_batch(
     owned: dict[str, int], stamina: int, budget: int | None = None, current: Target | None = None
 ) -> tuple[Target, int] | None:
-    """下一个副本和在里面连着领几份, 打到它不再最缺, 体力不够或到目标消耗为止。
-
-    异象界域一把能领两份 (双倍), 缺两份以上就按一把两份算, 打完一把再比。
-    """
+    """下一个副本和在里面连着领几份: 刷到它补齐, 体力不够或到目标消耗为止。"""
     target = next_target(owned, current, stamina)
     if target is None or (budget is not None and budget <= 0):
         return None
-    units = 0
-    while True:
-        fight = 1
-        if target.kind != KIND_BOSS and runs_needed(target, owned) >= 2:
-            fight = 2 if stamina >= 2 * target.cost else 1
-            if budget is not None and budget <= target.cost:
-                fight = 1
-        units += fight
-        stamina -= fight * target.cost
-        owned = add_claim(owned, target, fight)
-        if budget is not None:
-            budget -= fight * target.cost
-            if budget <= 0:
-                break
-        if next_target(owned, target, stamina) is not target:
-            break
+    units = min(runs_needed(target, owned), stamina // target.cost)
+    if budget is not None:
+        units = min(units, -(-budget // target.cost))
     return target, units
 
 

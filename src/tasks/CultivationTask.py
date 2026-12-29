@@ -46,7 +46,7 @@ def start_bag_sync(*_args, **_kwargs):
 
 
 class CultivationTask(BaseStaminaTask, BaseCombatTask):
-    """[lw] 养成: 读背包算缺口, 总是刷当前最缺的材料, 目标是新角色能立刻拉满。"""
+    """[lw] 养成: 读背包算缺口, 选最缺的材料刷到补齐再换下一个, 目标是新角色能立刻拉满。"""
 
     CONF_SYNC = "库存同步"
 
@@ -54,7 +54,7 @@ class CultivationTask(BaseStaminaTask, BaseCombatTask):
         super().__init__(*args, **kwargs)
         self.name = "养成"
         self.description = (
-            "自动读背包, 从最缺的材料刷起(按体力算), 备齐任意新角色加一把五星弧盘拉满的材料; "
+            "自动读背包, 选最缺的材料(按体力算)刷到补齐再换下一个, 备齐任意新角色加一把五星弧盘拉满的材料; "
             "不算周本, 怪物材料和自选箱"
         )
         self.icon = task_icon("anomaly")
@@ -133,7 +133,12 @@ class CultivationTask(BaseStaminaTask, BaseCombatTask):
             self.info_set("当前体力", stamina)
             if budget is not None:
                 budget -= units * current.cost
-            owned = self.reread(add_claim(owned, current, units))
+            owned = add_claim(owned, current, units)
+            if plan_batch(owned, stamina, budget, current) is None and gap_table(owned):
+                self.show_gaps(owned)
+                self.log_info("体力用完或已到目标消耗, 养成结束")
+                return True  # 没有下一批了, 不再花时间读背包
+            owned = self.reread(owned)
         if current is None:
             self.lw_skip_today(ALL_READY)
             return False

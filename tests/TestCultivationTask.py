@@ -37,21 +37,32 @@ class TestCultivationTask(unittest.TestCase):
         task.log_info.assert_any_call(module.ALL_READY, notify=True)
         task.lw_skip_today.assert_called_once_with(module.ALL_READY)
 
-    def test_switches_to_the_next_shortest_after_rereading_the_bag(self):
-        first = FULL | {"Worldboss_material_05": 70, "WeaponBreakMaterial_03_lv3": 0,
+    def test_leftover_stamina_goes_to_the_next_material_after_rereading(self):
+        first = FULL | {"Worldboss_material_05": 70, "WeaponBreakMaterial_03_lv3": 17,
                         "WeaponBreakMaterial_03_lv2": 18, "WeaponBreakMaterial_03_lv1": 14}  # fmt: skip
-        second = first | {"WeaponBreakMaterial_03_lv3": 18}
-        task = self.task(stamina=999)
+        second = first | {"Worldboss_material_05": 88}
+        task = self.task(stamina=306)
         self.assertTrue(self.run_with_bags(task, first, second, FULL))
-        farmed = [call.args[0].key for call in task.farm.call_args_list]
-        self.assertEqual(farmed, ["arc_3", "boss_5"])
+        farmed = [(call.args[0].key, call.args[1]) for call in task.farm.call_args_list]
+        self.assertEqual(farmed, [("boss_5", 2), ("arc_3", 1)])
         task.lw_skip_today.assert_not_called()
 
-    def test_stops_at_the_daily_stamina_target(self):
-        task = self.task(budget=80)
-        empty = dict.fromkeys(TRACKED_ITEMS, 0)
-        self.assertTrue(self.run_with_bags(task, empty, empty))
-        self.assertEqual(task.farm.call_args.args[1], 2)
+    def test_boss_drop_below_average_keeps_farming_the_same_boss(self):
+        arc = {"WeaponBreakMaterial_03_lv3": 10, "WeaponBreakMaterial_03_lv2": 18,
+               "WeaponBreakMaterial_03_lv1": 14}  # fmt: skip
+        task = self.task(stamina=306)
+        bags = [FULL | {"Worldboss_material_05": 70}, FULL | arc | {"Worldboss_material_05": 85}, FULL]
+        self.assertTrue(self.run_with_bags(task, *bags))
+        self.assertEqual([c.args[0].key for c in task.farm.call_args_list], ["boss_5", "boss_5"])
+
+    def test_one_material_uses_up_the_stamina_and_the_bag_is_read_once(self):
+        for stamina, budget, units in ((306, None, 7), (306, 80, 2)):
+            task = self.task(stamina, budget)
+            self.assertTrue(self.run_with_bags(task, dict.fromkeys(TRACKED_ITEMS, 0) | {
+                item: 9999 for item in TRACKED_ITEMS if item.startswith("Worldboss")
+            }))  # fmt: skip
+            task.farm.assert_called_once()
+            self.assertEqual(task.farm.call_args.args[1], units)
 
     def test_unreadable_bag_never_starts_but_a_later_failure_uses_the_estimate(self):
         task = self.task()
