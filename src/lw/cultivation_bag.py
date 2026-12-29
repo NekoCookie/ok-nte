@@ -17,6 +17,7 @@ import numpy as np
 from ok import get_path_relative_to_exe
 
 from src.lw.cultivation_plan import GOLD, TRACKED_ITEMS
+from src.lw.hunter_treasure import save_diag_frame
 
 # 以下像素都按 2560x1440
 COLUMNS = tuple(254 + 220 * i for i in range(7))
@@ -38,7 +39,7 @@ FIRST_TAB = (0.207, 0.064)
 SCROLL_POINT = (0.357, 0.486)
 
 MATCH_SCALE = 3
-MATCH_THRESHOLD = 0.8
+MATCH_THRESHOLD = 0.66  # 实测 180 格: 对的最低 0.80, 不是养成材料的最高 0.53
 SCROLL_NOTCHES = 16  # 一格约 43 像素, 共约 685; 要小于 JOIN 的上沿才接得上
 JOIN = (740, 1000)  # 用上一屏的这一条在下一屏里找位移, 相对格子区域
 JOIN_THRESHOLD = 0.9  # 实测接得上 0.97 以上, 接不上 0.7 以下
@@ -200,10 +201,23 @@ class BagReader:
             raise BagReadError("按 B 没能打开背包")
         for _ in range(3):
             if total := self._total():
-                return to_1440p(task.frame), total
+                return self._still(), total
             task.operate_click(*FIRST_TAB, after_sleep=0.6)
             task.next_frame()
         raise BagReadError("没找到背包的道具页")
+
+    def _still(self):
+        """等打开背包的动画放完: 连着两张画面的格子区域一样才算。"""
+        task = self.task
+        timer, last = task.clock.timer(timeout=3), None
+        while not timer.expired():
+            image = to_1440p(task.next_frame())
+            grid = _grid(image)
+            if last is not None and cv2.absdiff(grid, last).mean() < 0.5:
+                return image
+            last = grid
+            task.sleep(0.1)
+        raise BagReadError("背包画面一直在动")
 
     def _total(self) -> int | None:
         text = "".join(box.name for box in self.task.ocr(*COUNT_BOX))
@@ -268,4 +282,5 @@ class BagReader:
                 last = moved
         if last == 0:
             return before, 0
-        raise BagReadError("背包往下翻后和上一屏接不上")
+        names = [save_diag_frame(frame, f"bag_{n}") for n, frame in (("a", before), ("b", image))]
+        raise BagReadError(f"背包往下翻后和上一屏接不上, 现场图 {names}")

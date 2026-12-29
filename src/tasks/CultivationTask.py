@@ -130,6 +130,7 @@ class CultivationTask(BaseStaminaTask, BaseCombatTask):
                 self.log_warning(f"养成: 刷 {current.label} 没有完成")
                 return False
             stamina -= units * current.cost
+            self.info_set("当前体力", stamina)
             if budget is not None:
                 budget -= units * current.cost
             owned = self.reread(add_claim(owned, current, units))
