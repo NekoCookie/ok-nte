@@ -25,6 +25,7 @@ from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     perform_zankou_combat_axis,
 )
+from src.lw.zankou_iroi_team import iroi_team, zankou_claims, zankou_waits_for_flame
 from src.utils import clock
 
 
@@ -65,6 +66,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             blackbird = team_blackbird(self)
             if blackbird is not None:
                 blackbird.drop_a4_for_flame()
+        elif getattr(other, "element", None) == self.ElementType.GREEN and iroi_team(self):
+            self.logger.info(f"zankou stored flame with {other}")
+            self.lw_stored_flame = True
 
     def lw_can_switch_in(self):
         return setup_allows_switch_in(self)
@@ -225,7 +229,9 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         ultimate = self.click_ultimate_action(
             reason="zankou coordinated-axis ultimate",
             can_execute=lambda _: (
-                not self.lw_skills_disabled_for_test() and not ult_setup_pending(self)
+                not self.lw_skills_disabled_for_test()
+                and not ult_setup_pending(self)
+                and not zankou_waits_for_flame(self)
             ),
         )
         second_ultimate = replace(
@@ -266,7 +272,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         elif not getattr(self, "is_current_char", False) and self.ultimate_due_in_round():
             claims.append(FieldClaim.strict(source=self, reason="zankou ultimate due"))
         else:
-            claims.extend(zankou_overlap_claims(self))
+            claims.extend(zankou_claims(self) or zankou_overlap_claims(self))
 
         def entry():
             if setup_relay(self) or self._opening_q1_goes_first():

@@ -124,6 +124,12 @@ def coordinated_axis_team(
     def impl(member):
         return str(getattr(member, "impl_id", ""))
 
+    if impl(char) == ZANKOU_MAIN_DPS_IMPL_ID and switched_on(char):
+        from src.lw.zankou_iroi_team import iroi_team
+
+        if iroi_team(char) is not None:
+            return tuple(living)  # he overlaps with everyone there
+
     # Blackbird out of her Witch form (no ultimate to overlap with) or not in the team at all:
     # Zankou falls back to overlapping with Requiem, whatever Requiem's own switch says (user
     # rule). A Blackbird in the team with her own switch off keeps the switches as they are.

@@ -95,6 +95,11 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         return [FieldClaim.high(reason="Daffodill ultimate ready with Zankou teammate")]
 
     def _zankou_ultimate_next(self) -> bool:
+        from src.lw.zankou_iroi_team import iroi_team
+
+        team = iroi_team(self)
+        if team is not None:
+            return bool(team.zankou.ultimate_available())
         blackbird = team_blackbird(self)
         return blackbird is not None and blackbird.zankou_ultimate_next()
 

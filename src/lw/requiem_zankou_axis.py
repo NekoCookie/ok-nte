@@ -20,6 +20,7 @@ from src.lw.coaxis import (
 )
 from src.lw.early_heavy import release_early_heavy, take_early_heavy
 from src.lw.sound_cues import PARRY, cue_heard_at
+from src.lw.zankou_iroi_team import iroi_team, play_opening
 from src.utils import clock
 
 if TYPE_CHECKING:
@@ -667,6 +668,11 @@ def run_zankou_opening_gold_skill(task) -> bool:
         return False
 
     _consume_opening_intro(zankou)
+    iroi_mates = None if settings.opening_zankou_heavy_only else iroi_team(zankou)
+    if iroi_mates is not None and iroi_mates.all_alive():
+        return _opening_iroi_team(
+            task, iroi_mates, settings, switch_to_char, zankou_switched_at
+        )
     daffodill = None
     if dark_star_team and not settings.opening_zankou_heavy_only:
         daffodill = _team_daffodill(zankou)
@@ -899,6 +905,35 @@ def _opening_cover_gold_skill(
     )
     if get_current_char(raise_exception=False) is zankou:
         _consume_opening_intro(zankou)
+
+
+def _opening_iroi_team(
+    task, team, settings: CoordinatedAxisSettings, switch_to_char, zankou_switched_at
+) -> bool:
+    def heavy():
+        _run_opening_heavy_axis(team.zankou, settings)
+        if zankou_switched_at is not None:  # the game's switch gap
+            _attack_until(team.zankou, zankou_switched_at + OPENING_SWITCH_GAP)
+
+    def enter(char, ring=False):
+        current = task.get_current_char(raise_exception=False)
+        if current is char:
+            return True
+        switch_to_char(
+            char,
+            current_char=current,
+            has_intro=ring and bool(current.is_cycle_full()),
+            log_prefix="lw opening iroi team",
+            send_switch_attack=False,
+        )
+        if task.get_current_char(raise_exception=False) is not char:
+            return False
+        _consume_opening_intro(char)
+        return True
+
+    return play_opening(
+        team, enter, heavy, lambda: _opening_heavy_then_gold_skill(team.zankou, settings, heavies=2)
+    )
 
 
 def _opening_daffodill_turn(

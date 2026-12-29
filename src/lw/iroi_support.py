@@ -23,6 +23,7 @@ from src.char.Support import Support
 from src.combat.planner import Planner
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.own_health import low_health
+from src.lw.zankou_iroi_team import iroi_claims
 
 
 def team_iroi(char) -> "IroiSupport | None":
@@ -40,24 +41,37 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
     RENEW_FROM = 1.0  # seconds of the buff left
     SKILL_TO_ULTIMATE = 0.8
     SHOOTING_HOLD = 1.5  # after the Q is seen over
+    # The shots go on for 5.7s. Her E ended them after 20 of 35; without it all 35 came in each
+    # of 10 fights (2026-12-29).
+    SHOOTING_REST = 5.0  # after the hold
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._session = None
         self._buff_at = None
+        self._shooting_at = None
 
     # What this combat has seen
 
     def _sync_session(self) -> None:
         session = getattr(self.task, "combat_session", None)
         if session is not self._session:
-            self._session, self._buff_at = session, None
+            self._session, self._buff_at, self._shooting_at = session, None, None
 
     def buff_left(self) -> float:
         self._sync_session()
         if self._buff_at is None:
             return 0.0
         return self.BUFF - self.time_elapsed_accounting_for_freeze(self._buff_at)
+
+    def shooting(self) -> bool:
+        """Her shots are still on their way; her E would end them."""
+
+        self._sync_session()
+        return (
+            self._shooting_at is not None
+            and self.time_elapsed_accounting_for_freeze(self._shooting_at) < self.SHOOTING_REST
+        )
 
     def buffs_zankou(self):
         """Zankou of the team whose rotation places her E, or None."""
@@ -90,6 +104,7 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
             return plan
         self.register_skill(plan, add_tags=Planner.ActionTag.TEAM_BUFF)
         self.register_ultimate(plan)
+        plan.claims = [*plan.claims, *iroi_claims(self)]
         plan.entry = self.perform_entry
         return plan
 
@@ -105,6 +120,9 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
 
     # Inputs
 
+    def skill_available(self, *args, **kwargs):
+        return not self.shooting() and super().skill_available(*args, **kwargs)
+
     def click_skill(self, *args, **kwargs):
         cast = super().click_skill(*args, **kwargs)
         if cast:
@@ -119,6 +137,8 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
             )
             if cast:
                 held = self._hold_for_shooting()
+                self._sync_session()
+                self._shooting_at = self.now() if held else None
                 self.logger.info(f"iroi Q held for the shooting: {held}")
             return cast
         finally:
