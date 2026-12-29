@@ -11,9 +11,9 @@ something to do, and his ring has one use: the flame for the next double ultimat
 - The ultimate goes as soon as it is back, right after Sakiri's: its cooldown of 20s, not the
   energy, sets when the second one comes, so Daffodill's Q waits for it.
 
-Live at station 11, seconds to 5M damage without cutscenes: 27.5 to 29.8 in five fights. Before: 31.4 and
-32.5. Iroi's E before the gold E 30.4, Sakiri's Q before it 28.9, the ultimate before the break
-30.1 and 31.8, no heavy at the start 26.8 to 30.3 plus the second it takes to hit.
+Live at station 11, seconds to 5M damage without cutscenes: 27.5 to 29.8 in five fights.
+Before: 31.4 and 32.5. Iroi's E before the gold E 30.4, Sakiri's Q before it 28.9, the ultimate
+before the break 30.1 and 31.8, no heavy at the start 27.6 to 31.3.
 """
 
 from dataclasses import dataclass
