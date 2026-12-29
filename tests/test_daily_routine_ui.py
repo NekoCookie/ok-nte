@@ -10,11 +10,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from ok import og
 from ok.ui.qt.Communicate import communicate
-from ok.ui.qt.kit import Table
+from ok.ui.qt.kit import Table, theme
 from ok.util.config import Config
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionButton
 
 from src.tasks.onetime.AnomalyTask import AnomalyTask
 from src.tasks.daily.DailyRoutineTask import DailyRoutineTask
@@ -135,6 +135,32 @@ class TestDailyRoutineUI(unittest.TestCase):
             Qt.MouseButton.LeftButton,
             Qt.MouseButton.NoButton,
         )
+
+    def test_checkbox_has_no_dotted_focus_box_after_keyboard_use(self):  # [lw]
+        original = self.app.style().objectName()
+        self.app.setStyle("Windows")  # the native styles draw the dotted box, Fusion does not
+        self.addCleanup(self.app.setStyle, original)
+        theme.install(self.page)
+        check = next(iter(self.page.rows.values())).enabled_check
+        check.ensurePolished()
+
+        def draw(state):
+            option = QStyleOptionButton()
+            check.initStyleOption(option)
+            option.rect = QRect(0, 0, 24, 24)
+            option.state |= state
+            image = QImage(24, 24, QImage.Format.Format_RGB32)
+            image.fill(0)
+            painter = QPainter(image)
+            check.style().drawControl(
+                QStyle.ControlElement.CE_CheckBox, option, painter, check
+            )
+            painter.end()
+            return image
+
+        flag = QStyle.StateFlag
+        focused = draw(flag.State_HasFocus | flag.State_KeyboardFocusChange)
+        self.assertEqual(focused, draw(flag.State_None))
 
     def test_edit_and_reset_daily_settings_never_changes_normal_task_config(self):
         self.page.select_task("daily_claim")

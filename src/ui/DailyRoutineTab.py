@@ -183,6 +183,7 @@ class _RoutineRow(QFrame):
             'QFrame#dailyRoutineRow[selected="true"] {'
             f"background: {rgba(accent, 0.12)}; border-color: {rgba(accent, 0.24)}; }}"
             f"QFrame#dailyRoutineRow:focus {{ border-color: {accent.name()}; }}"
+            "QFrame#dailyRoutineRow QCheckBox { outline: 0; }"  # [lw] 按过方向键/Tab 后点勾选框不画虚线框
         )
 
     def set_enabled(self, enabled):
