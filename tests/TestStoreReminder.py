@@ -121,12 +121,13 @@ class TestStoreReminder(unittest.TestCase):
         self.assertNotIn("无梦果核", message)  # always in stock, not watched
 
     def test_hunter_key_restock_is_reported(self):
-        task = Shop(hunter=(("三重钥匙", "10/10"),))
+        task = Shop(hunter=(("三重钥匙", "10/10"), ("环石", "5/5")))
         self.assertTrue(task.do_run())
         task.log_bot_info.assert_called_once()
         message = task.log_bot_info.call_args.args[0]
         self.assertIn("猎人交易所到货了", message)
         self.assertIn("三重钥匙: 剩 10 个", message)
+        self.assertIn("环石: 剩 5 个", message)
         self.assertNotIn("特级猎人攻略", message)
 
     def test_hunter_sold_out_key_stays_quiet(self):

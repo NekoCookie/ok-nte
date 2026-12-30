@@ -12,7 +12,7 @@ class StoreReminderTask(StoreReminderMixin, NTEOneTimeTask, BaseNTETask):
         super().__init__(*args, **kwargs)
         self.name = "商店提醒"
         self.description = (
-            "迷迭兑换的骰子和钥匙、猎人交易所的钥匙到货, "
+            "迷迭兑换的骰子和钥匙、猎人交易所的钥匙和环石到货, "
             "或异境回收站还有买得起的东西时发通知, 不会自动购买"
         )
         self.visible = False
