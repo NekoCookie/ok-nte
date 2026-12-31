@@ -138,15 +138,6 @@ def nitsa_skips_sakiri_skill(char) -> bool:
     return nitsa is not None and nitsa.opening_runs()
 
 
-def nitsa_wants_skill_first(char) -> bool:
-    nitsa = team_nitsa(char)
-    return (
-        nitsa is not None
-        and char is nitsa.team_haniel()
-        and nitsa.round_step() is not Step.OFF
-    )
-
-
 def requiem_overlap_claims(requiem) -> list:
     """Requiem's turn in the round, or her next stint of the overlap."""
 

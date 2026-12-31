@@ -24,7 +24,6 @@ from src.lw.nitsa_main_dps import (
     nitsa_holds_ultimate,
     nitsa_keeps_requiem_for_buff,
     nitsa_wants_field,
-    nitsa_wants_skill_first,
     requiem_overlap_claims,
     zankou_overlap_claims,
 )
@@ -418,14 +417,11 @@ class TestTurn(unittest.TestCase):
                     self.assertEqual(long_string, not with_nitsa)
 
     def test_haniel_presses_her_skill_without_normals(self):
-        for with_nitsa in (True, False):
-            with self.subTest(with_nitsa=with_nitsa):
-                team = _team(_Game())
-                if not with_nitsa:
-                    team.task.chars.remove(team.nitsa)
-                with mock.patch.object(BaseChar, "click_skill", return_value=True) as press:
-                    team.haniel.click_skill(down_time=0.05)
-                self.assertEqual(press.call_args.kwargs["send_click"], not with_nitsa)
+        team = _team(_Game())
+        for char, normals in ((team.haniel, False), (team.sakiri, True)):
+            with mock.patch.object(BaseChar, "click_skill", return_value=True) as press:
+                char.click_skill(down_time=0.05)
+            self.assertEqual(press.call_args.kwargs["send_click"], normals)
 
     def test_a_plain_dodge_in_the_gap_waits_no_longer_than_the_gap(self):
         game = _Game()
@@ -1172,13 +1168,13 @@ class TestRound(unittest.TestCase):
         self.assertEqual(team.nitsa.round_step(), Step.WAIT)
         self.assertFalse(requiem_overlap_claims(team.requiem))
 
-    def test_haniel_leads_with_her_skill(self):
+    def test_haniel_leads_with_her_skill_in_every_team(self):
+        # User 2027-01-01: it is about her own Q and E, not about the teammates.
         team, haniel = self.team, self.team.haniel
-        self.charge()
+        team.task.chars.remove(team.nitsa)
         team.ready["BuffSupport"] = True
-        team.sakiri.last_ultimate_time = self.game.now - 12
         team.on_field(haniel)
-        self.assertFalse(nitsa_wants_skill_first(team.sakiri))
+        self.assertFalse(team.sakiri.SKILL_BEFORE_ULTIMATE)
         order, cast = [], {"skill": False}
         haniel.skill_available = lambda *_a, **_k: not cast["skill"]
         haniel._execute_support_skill = lambda: (order.append("E"), cast.update(skill=True))

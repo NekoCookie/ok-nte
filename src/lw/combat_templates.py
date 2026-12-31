@@ -16,7 +16,6 @@ from src.lw.nitsa_main_dps import (
     nitsa_allows_switch_in,
     nitsa_skips_sakiri_skill,
     nitsa_wants_field,
-    nitsa_wants_skill_first,
 )
 from src.lw.resource_support import ResourceSupportMixin
 from src.utils import clock
@@ -168,20 +167,23 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
     def lw_can_switch_in(self):
         return nitsa_allows_switch_in(self)
 
+    # Haniel, the only one with this template: about her own Q and E, so in every team.
+    SKILL_BEFORE_ULTIMATE = True
+
     def click_ultimate(self, *args, **kwargs):
-        """[lw] Haniel in Nitsa's round: E first, and Q only once E is on cooldown.
+        """[lw] Haniel: E first, and Q only once E is on cooldown.
 
         Her Q stops the clock of the speaker her E throws, so its attack buff (about +200 for
         the team) lasts about 22s (user 2026-12-27). Q 0.5s after the E key lost the
         speaker three times out of three: the key was dropped or the throw was cut off.
         """
 
-        if nitsa_wants_skill_first(self) and self.skill_available():
+        if self.SKILL_BEFORE_ULTIMATE and self.skill_available():
             self._execute_support_skill()
         return super().click_ultimate(*args, **kwargs)
 
     def click_skill(self, down_time=0.05, post_sleep=0, send_click=True, time_out=0):
-        """[lw] No normals between the E keys of Haniel in Nitsa's round.
+        """[lw] No normals between the E keys of Haniel.
 
         RU clicks a normal 0.01s before each key. In the reports of 2026-12-27 up to four of them
         came out before her E, which then hit 2.0s after the switch key instead of 1.0s.
@@ -190,7 +192,7 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
         return super().click_skill(
             down_time=down_time,
             post_sleep=post_sleep,
-            send_click=send_click and not nitsa_wants_skill_first(self),
+            send_click=send_click and not self.SKILL_BEFORE_ULTIMATE,
             time_out=time_out,
         )
 
@@ -321,6 +323,7 @@ class SakiriBuffSupport(BuffSupport):
 
     SKILL_DOWN_TIME = 0.25
     SKILL_COOLDOWN = 16.0  # 早雾技能CD 16s
+    SKILL_BEFORE_ULTIMATE = False
 
     def skill_available(self, *args, **kwargs):
         return not nitsa_skips_sakiri_skill(self) and super().skill_available(*args, **kwargs)
