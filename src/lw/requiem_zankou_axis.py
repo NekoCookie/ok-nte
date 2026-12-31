@@ -1063,7 +1063,10 @@ def _opening_blackbird_dark_star(
     if get_current_char(raise_exception=False) is not daffodill:
         return None
     arrived = daffodill.now()
-    _consume_opening_intro(daffodill)
+    if daffodill.has_intro:
+        # Nothing to wait for: her entry hits 0.9s after the key, inside the switch gap below.
+        daffodill.add_intro_motion_freeze(clock.now())
+        daffodill.has_intro = False
     _attack_until(daffodill, arrived + OPENING_SWITCH_GAP)
     return daffodill
 
@@ -1124,8 +1127,18 @@ def _opening_iroi_skill(
 
 
 def _switch_target_has_intro(planner, current: "BaseChar", target: "BaseChar", full) -> bool:
+    """Whether this scripted switch is a ring reaction.
+
+    The game does not ask whom the planner would send in. With Sakiri in the team the setup
+    step allowed only her, so Blackbird's ring into Daffodill, a Dark Star in 6 of 6 reports,
+    went unrecorded and the combat's "first" one came 15-40s later (2026-12-25 to 2027-01-01).
+    """
+
     target_has_intro = getattr(planner, "lw_switch_target_has_intro", None)
-    return bool(callable(target_has_intro) and target_has_intro(current, target, full))
+    if callable(target_has_intro) and target_has_intro(current, target, full):
+        return True
+    can_react = getattr(getattr(current, "task", None), "can_element_react", None)
+    return bool(full) and callable(can_react) and can_react(current, target) is True
 
 
 def _opening_role(char: "BaseChar", daffodill: "BaseChar") -> str:

@@ -1976,5 +1976,20 @@ class TestZankouGoldSkillAfterSakiriSecondUltimate(unittest.TestCase):
         self.assertEqual(sakiri.lw_ultimate_times(), [])
 
 
+class TestScriptedRingReaction(unittest.TestCase):
+    def test_a_full_ring_reacts_whoever_the_planner_prefers(self):
+        # Live 2027-01-01 05:37: the setup step only let Sakiri in, the Dark Star went unnoticed.
+        from src.lw.requiem_zankou_axis import _switch_target_has_intro
+
+        planner = SimpleNamespace(lw_switch_target_has_intro=lambda *_a: False)
+        for reacts, full, intro in ((True, True, True), (True, False, False), (False, True, False)):
+            with self.subTest(reacts=reacts, full=full):
+                task = SimpleNamespace(can_element_react=lambda _a, _b, reacts=reacts: reacts)
+                current = SimpleNamespace(task=task)
+                self.assertEqual(
+                    _switch_target_has_intro(planner, current, object(), full), intro
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

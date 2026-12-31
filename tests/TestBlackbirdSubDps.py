@@ -1275,6 +1275,10 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
         self.assertTrue(blackbird_taps)
         self.assertGreaterEqual(blackbird.clock, 1.0 - 1e-9)
         self.assertEqual([event[0] for event in daffodill.events].count("intro_freeze"), 2)
+        # The Dark Star entry plays inside the switch gap: no wait of its own for it.
+        entry = [i for i, event in enumerate(daffodill.events) if event[0] == "intro_freeze"][1]
+        waits = [event[1] for event in daffodill.events[entry:] if event[0] == "sleep"]
+        self.assertLessEqual(sum(waits), 1.0 + 1e-6)
         # The switched-in overlap's hold, then the heavy that brings the gold E.
         self.assertEqual(
             [event[0] for event in zankou.events if event[0] in {"hold", "gold_skill"}],
