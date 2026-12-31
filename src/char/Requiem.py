@@ -375,13 +375,23 @@ class Requiem(RequiemActionsMixin, MainDps):
                     used_ultimate = used_ultimate or bool((yield ultimate))
                 yield after_ultimate if used_ultimate else overlap
                 return
+            # [lw] 真技能好了先放它: 没打完的双4a不续, G 留到下次上场(按 G 要等图标确认约1.2秒)。
+            # 实战 2026-12-31: 大招后先按 G 再续双4a, 真技能晚了 11.5 秒才放。
+            real_ready = (
+                not self._skills_disabled_for_test()
+                and self.skill_available()
+                and self.is_real_skill_now()
+                and not opening_burst_held(self)
+            )
+            if real_ready:  # [lw]
+                self._pending_double_4a = None
             # 续打窗口外部分优先: 闪避那1秒窗口已在 execute_dodge 打了前段前半, 这里无缝接剩余,
             # 跳过技能OCR(免在双4a中间插延迟打乱节奏)。
             if self._pending_double_4a is not None:
                 yield combo_continue
                 return
             # G技能: 图标变了=就绪, 第一优先级按G(在大招/技能之前); 按了就结束本轮决策。
-            if self._maybe_trigger_g_skill():
+            if not real_ready and self._maybe_trigger_g_skill():  # [lw] real_ready
                 return
             # Test switch only disables E/Q. Keep G and an enabled coordinated axis intact
             # so the paired normal-attack timing can still be tested in actual combat.

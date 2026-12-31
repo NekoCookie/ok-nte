@@ -121,6 +121,33 @@ class TestRequiemRealSkillReturnLock(unittest.TestCase):
             self.assertFalse(requiem.real_skill_return_locked())
 
 
+class TestRequiemSkillBeforeG(unittest.TestCase):
+    """Live 2026-12-31 (report 382): G and the double 4a after her Q kept a ready E for 11.5s."""
+
+    def run_entry(self, **state):
+        requiem = make_requiem(FakeClock(), **state)
+        requiem.cast_real_skill = mock.MagicMock(return_value=True)
+        requiem._maybe_trigger_g_skill.return_value = True
+        requiem._run_double_4a_outside = mock.MagicMock(return_value=True)
+        requiem._pending_double_4a = object()
+        run_requiem_plan(requiem)
+        return requiem
+
+    def test_a_ready_real_skill_goes_first_and_g_waits(self):
+        requiem = self.run_entry()
+        requiem.cast_real_skill.assert_called_once()
+        requiem._maybe_trigger_g_skill.assert_not_called()
+        requiem._run_double_4a_outside.assert_not_called()
+        self.assertIsNone(requiem._pending_double_4a)
+
+    def test_otherwise_the_double_4a_goes_on(self):
+        for state in ({"skill_available": False}, {"skill_kind": "free"}):
+            with self.subTest(state=state):
+                requiem = self.run_entry(**state)
+                requiem._run_double_4a_outside.assert_called_once()
+                requiem.cast_real_skill.assert_not_called()
+
+
 class TestRequiemWithNitsa(unittest.TestCase):
     def run_entry(self, *, charged=False, kept=False, fifth_waits=False, **state):
         requiem = make_requiem(FakeClock(), **state)
@@ -203,6 +230,7 @@ class TestRequiemGInput(unittest.TestCase):
 
     def test_normal_second_entry_retries_ignored_g_within_the_same_visit(self):
         char, clock = self.make_char()
+        char.skill_available.return_value = False  # a ready real skill goes before G
         char._maybe_trigger_g_skill = Requiem._maybe_trigger_g_skill.__get__(char)
         char._g_icon_confs = lambda: (
             (0.95, 0.49) if char.task.send_key.call_count >= 2 else (0.49, 0.95)
