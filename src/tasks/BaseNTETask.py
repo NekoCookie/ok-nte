@@ -378,15 +378,15 @@ class BaseNTETask(
         exist_count = 0
         for i in range(len(arr)):
             if arr[i] is not None:
-                exist_count += 1
+                exist_count = i + 1  # [lw] number 4 read means four slots, whatever was missed
 
         if exist_count == 0:
             self.log_warning("in_team exist_count is 0")
             return False, -1, 0
 
-        current = self.get_current_char_index(char_count=exist_count)
-        if current != -1 and safe_get(arr, current) is None:
-            exist_count += 1
+        # [lw] the on-field number is the one that goes unread, so look one slot further
+        current = self.get_current_char_index(char_count=min(4, exist_count + 1))
+        exist_count = max(exist_count, current + 1)  # [lw]
 
         if current == -1:
             self.log_warning("in_team not found current char")
