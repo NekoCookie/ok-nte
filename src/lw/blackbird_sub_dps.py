@@ -51,7 +51,7 @@ from src import text_white_color
 from src.char.Blackbird import Blackbird
 from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.Labels import Labels
-from src.lw import blackbird_coaxis
+from src.lw import blackbird_coaxis, nitsa_blackbird_axis
 from src.lw.coaxis import (
     ZANKOU_MAIN_DPS_IMPL_ID,
     overlap_stint,
@@ -476,7 +476,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         coaxis = self.planner_action(
             tags=coaxis_tags,
             slot=Planner.ActionSlot.LEGACY_COMBO,
-            execute=lambda ctx: blackbird_coaxis.perform_blackbird_axis(self, ctx),
+            execute=lambda ctx: nitsa_blackbird_axis.perform_axis(self, ctx),
             name=f"{self}_coordinated_axis",
             reason="blackbird witch form overlap",
             can_execute=lambda ctx: bool(coordinated_axis_partners(self, ctx)),
@@ -1400,6 +1400,13 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         sakiri = self.team_sakiri()
         if sakiri is None:
+            return False
+        if (
+            self.opening_turn_complete
+            and nitsa_blackbird_axis.gap_nitsa(self) is not None
+            and not sakiri.ultimate_available()
+        ):
+            # Report 367, 2026-12-31: she stood 13.8s to charge it and dealt 0.21 million.
             return False
         remaining = SAKIRI_BUFF_DURATION - self._elapsed(
             getattr(sakiri, "last_ultimate_time", -1.0)

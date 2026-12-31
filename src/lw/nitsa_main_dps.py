@@ -234,6 +234,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.last_reaction_at = -1.0
         self.last_burst_at = -1.0
         self.mates_busy_at = -1.0
+        self.gap_points = 0  # with Blackbird (nitsa_blackbird_axis): off field, not readable
+        self.gap_skill_at = float("-inf")
 
     # With Blackbird
 

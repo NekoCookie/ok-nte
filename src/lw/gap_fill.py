@@ -37,9 +37,14 @@ def dodge_wait(task, seconds: float) -> float:
     """How long to wait for the sound of a perfect dodge: not past the end of an open gap.
 
     A mate's dodge does not break the owner's string, coming back late does (2026-12-27: 6 of 7
-    went on when she was back within 1.35s, 0 of 11 later).
+    went on when she was back within 1.35s, 0 of 11 later). Blackbird's gap has no time for it at
+    all: her string is lost 2.2s after she left (2026-12-31).
     """
 
+    from src.lw.nitsa_blackbird_axis import gap_is_open
+
+    if gap_is_open(task):
+        return 0.0
     for mate in getattr(task, "chars", None) or ():
         is_open = getattr(mate, "lw_gap_open", None)
         if callable(is_open) and is_open():
