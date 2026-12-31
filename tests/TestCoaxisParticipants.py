@@ -1041,6 +1041,62 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
+    def test_she_takes_hits_only_from_the_queued_a4_to_the_heavy(self):
+        # User 2026-12-31: super armor there, a dodge loses the round; A1-A3 dodge as usual.
+        stages = blackbird_coaxis
+        for stage, stand_in, protected in (
+            (stages.STAGE_SECOND, None, True),
+            (stages.STAGE_FIRST, None, False),
+            (stages.STAGE_A3_QUEUED, 0.5, True),  # back in time: A4 -> A5 -> E -> heavy
+            (stages.STAGE_A3_QUEUED, 9.0, False),  # the string restarts at A1
+        ):
+            with self.subTest(stage=stage, stand_in=stand_in):
+                char = self.attack_char(stage, unlock_taps=1 if protected else 99)
+                if stand_in is not None:
+                    char.a3_left_at, char.switch_in_requested_at = 50.0, 50.0 + stand_in
+                seen, attack = [], char.normal_attack
+                low = [False]
+
+                def normal_attack(char=char, seen=seen, attack=attack):
+                    seen.append(blackbird_coaxis.dodge_block_reason(char) is not None)
+                    low[0] = True
+                    self.assertIsNone(blackbird_coaxis.dodge_block_reason(char))
+                    low[0] = False
+                    attack()
+
+                char.normal_attack = normal_attack
+                char.task.frame = None
+                with mock.patch.object(blackbird_coaxis, "low_health", lambda _frame: low[0]):
+                    self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                    self.assertEqual(set(seen), {protected})
+                    # After the heavy she dodges again; with A4 queued she does not.
+                    self.assertEqual(
+                        blackbird_coaxis.dodge_block_reason(char) is not None, not protected
+                    )
+
+    def test_nobody_dodges_once_the_key_back_for_a5_went_out(self):
+        from src.lw.blackbird_sub_dps import BlackbirdSubDps
+
+        blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
+        clock_now = [100.5]
+        blackbird.now = lambda: clock_now[0]
+        mate = SimpleNamespace(task=SimpleNamespace(chars=[blackbird], frame=None))
+        for stage, key_at, now, health_low, blocked in (
+            (blackbird_coaxis.STAGE_SECOND, 100.2, 100.5, False, True),
+            (blackbird_coaxis.STAGE_SECOND, 100.2, 100.5, True, False),
+            (blackbird_coaxis.STAGE_SECOND, 100.2, 101.5, False, False),  # it never came
+            (blackbird_coaxis.STAGE_SECOND, 98.0, 98.9, False, False),  # the key before she left
+            (blackbird_coaxis.STAGE_FIRST, 100.2, 100.5, False, False),
+            (None, 100.2, 100.5, False, False),
+        ):
+            with self.subTest(stage=stage, key_at=key_at, now=now, health_low=health_low):
+                blackbird.witch_axis_stage = stage
+                blackbird.switch_in_key_at, blackbird.witch_stint_end = key_at, 99.0
+                clock_now[0] = now
+                with mock.patch.object(blackbird_coaxis, "low_health", return_value=health_low):
+                    reason = blackbird_coaxis.switch_back_block_reason(mate)
+                self.assertEqual(reason is not None, blocked)
+
     def test_a_missed_enhanced_e_restarts_the_string_at_a1(self):
         # Live 04:16: E stayed locked, no heavy or A3 normal followed, yet the stage stayed
         # A3_QUEUED and the next return wasted another 2s waiting for E.

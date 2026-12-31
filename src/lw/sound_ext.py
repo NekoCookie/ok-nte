@@ -453,10 +453,12 @@ class SoundContextExtMixin:
             logger.error(f"Failed to resolve sound-dodge character policy: {exc}")
             return None
         block_reason = getattr(current_char, "lw_sound_dodge_block_reason", None)
-        if not callable(block_reason):
-            return None
         try:
-            return block_reason()
+            if callable(block_reason) and (reason := block_reason()):
+                return reason
+            from src.lw.blackbird_coaxis import switch_back_block_reason
+
+            return switch_back_block_reason(current_char)
         except Exception as exc:
             logger.error(f"Failed to read sound-dodge character policy: {exc}")
             return None

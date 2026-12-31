@@ -1222,6 +1222,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             and self.witch_field_time() <= blackbird_coaxis.RESTARTED_FINISH_UNTIL
         )
 
+    def lw_sound_dodge_block_reason(self):
+        return blackbird_coaxis.dodge_block_reason(self)
+
     def prepare_for_sound_dodge(self):
         if getattr(self, "_coaxis_heavy_held", False):
             self.task.mouse_up()
@@ -1667,6 +1670,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.witch_stint_end = -1.0
+        self.heavy_tail_running = False
         self.dark_star_after_heavy = False
         self.witch_q1_pending = False
         self.witch_q1_casting = False

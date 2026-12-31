@@ -44,6 +44,7 @@ from src.lw.coaxis import (
     overlap_stint_scope,
     sleep_to_beat,
 )
+from src.lw.own_health import low_health
 from src.lw.requiem_zankou_axis import (
     coordinated_axis_settings,
     last_sound_dodge_outcome,
@@ -221,6 +222,13 @@ RESTARTED_FINISH_UNTIL = 13.1  # s of the form used on her return
 # Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
 # logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
 A3_RETURN_ALLOWANCE = 0.35
+# Her Witch-form normals, enhanced E and heavy have super armor for their whole length (the
+# game's HTSuperArmor montage notifies): 34 hits taken in 11 fights of 2026-12-31 broke none of
+# them, a dodge does. User 2026-12-31: only A5 -> enhanced E -> heavy is worth the hit; A1-A3
+# have just started, so she dodges there and lives through long fights.
+# While the switch back to her is on its way a dodge makes it 0.85s instead of 0.37s (601
+# switches) and A5 is lost.
+SWITCH_BACK_WITHIN = 1.0  # s from the switch key
 # User 2026-12-26: after a perfect dodge her second normal is A3 (counter -> A3), usually the
 # third (A1 -> A2 -> A3). Battle reports 2026-12-26, 17 entries: A3 lands 1.47-1.73s after the
 # dodge key in 13 of them, whenever the switch showed; she leaves once it has landed.
@@ -248,6 +256,35 @@ def a5_stint_pending(char) -> bool:
         # switch decided before it (live 10-19: Sakiri's ultimate claim) broke the string.
         return stage_after_q1(char) == STAGE_SECOND
     return stage == STAGE_SECOND
+
+
+def dodge_block_reason(char) -> str | None:
+    """No automatic dodge from the queued A4 to the end of the heavy, unless health is low."""
+
+    if getattr(char, "witch_axis_stage", None) is None:
+        return None
+    if not (a5_stint_pending(char) or getattr(char, "heavy_tail_running", False)):
+        return None
+    if low_health(char.task.frame):
+        return None
+    return "blackbird A5 -> enhanced E -> heavy in super armor"
+
+
+def switch_back_block_reason(char) -> str | None:
+    """No automatic dodge of whoever is still on field once the key back for A5 went out."""
+
+    from src.lw.blackbird_sub_dps import team_blackbird
+
+    blackbird = team_blackbird(char)
+    if blackbird is None or blackbird is char or not a5_stint_pending(blackbird):
+        return None
+    key_at = getattr(blackbird, "switch_in_key_at", -1.0)
+    left_at = getattr(blackbird, "witch_stint_end", -1.0)
+    if key_at <= left_at or blackbird.now() - key_at > SWITCH_BACK_WITHIN:
+        return None
+    if low_health(char.task.frame):
+        return None
+    return "already switching back to blackbird for A5"
 
 
 def a3_return_window(char) -> float:
@@ -449,6 +486,7 @@ def resolve_a3_queued(char) -> int:
 def heavy_tail(char) -> tuple[list[tuple[str, float]], int]:
     """Enhanced E -> heavy -> the A3 normal, and the stage after it."""
 
+    char.heavy_tail_running = True
     return [
         ("skill", 0.0),
         ("wait", seconds(char, SKILL_HEAVY)),
@@ -583,6 +621,7 @@ def _run_inputs(
                     return False, tail_stage
         return True, tail_stage
     finally:
+        char.heavy_tail_running = False
         normals.report(label)
 
 
