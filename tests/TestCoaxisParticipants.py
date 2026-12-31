@@ -1600,6 +1600,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
             _run_entry(blackbird)
         self.assertEqual(casts, [])
 
+    def test_an_unheard_a3_waits_less_with_nitsa_in_the_gap(self):
+        char = SimpleNamespace()
+        gap = "src.lw.nitsa_blackbird_axis.gap_nitsa"
+        for nitsa, later in ((None, 0.7), (object(), 0.1)):
+            with mock.patch(gap, return_value=nitsa):
+                self.assertEqual(blackbird_coaxis._a3_heard_later(char), later)
+
     def test_q2_rounds_zero_leaves_only_the_lead(self):
         team, _ = self.witch_team()
         blackbird = team.blackbird

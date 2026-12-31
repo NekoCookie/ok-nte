@@ -208,6 +208,10 @@ FREEZE_HEARD_BEFORE = 0.6  # before the hold: from about the E's key on
 # sooner ones). A3 lands 1.5-2.3s after her entry, so its sound tells when, not the set time.
 A3_HEARD_EARLIER = 0.4  # before the set time: from here on an A3 heard is this string's
 A3_HEARD_LATER = 0.7  # after it: missed, no endless wait
+# With Nitsa in the gaps (logs 2026-12-31): 15 of 60 went unheard; leaving 0.7s late lost A5 in 6
+# of 8 returns, 0.1s late in 1 of 6, and no A3 was heard later than that. With Zankou 27 of 139
+# were heard later and most went on, so there the wait stays.
+A3_HEARD_LATER_WITH_NITSA = 0.1
 A4_OFF_FIELD_WITHIN = 3.0  # a stand-in stays 1-2s
 A4_CUE_DELAY = 0.15  # heard this long after its first hit
 A3_HEARD_POLL = 0.025  # the listener's own step
@@ -625,6 +629,12 @@ def _run_inputs(
         normals.report(label)
 
 
+def _a3_heard_later(char) -> float:
+    from src.lw.nitsa_blackbird_axis import gap_nitsa
+
+    return A3_HEARD_LATER if gap_nitsa(char) is None else A3_HEARD_LATER_WITH_NITSA
+
+
 def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
     """Normals from A1 go on until A3 is heard; for ``duration`` when the sound is off.
 
@@ -634,7 +644,7 @@ def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
     since = normals.start + duration - A3_HEARD_EARLIER
     heard_at = cue_heard_at(task, BLACKBIRD_A3)
     sound_on = cues_work(task, char.now())
-    limit = normals.start + duration + (A3_HEARD_LATER if sound_on else 0.0)
+    limit = normals.start + duration + (_a3_heard_later(char) if sound_on else 0.0)
     while (not sound_on or heard_at < since) and char.now() < limit - BEAT_TOLERANCE:
         beat = min(limit, char.now() + COAXIS_NORMAL_ATTACK_INTERVAL)
         if icon is not None and _lit_during_normals(char, icon):
