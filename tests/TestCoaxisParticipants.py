@@ -256,7 +256,7 @@ class TestCoaxisParticipants(unittest.TestCase):
         self.assertIs(planner.decide_switch(requiem).target, blackbird)
 
     def test_after_the_a3_window_the_plain_tie_break_comes_back(self):
-        window = blackbird_coaxis.a3_return_window(self.a3_window_team()[4])
+        window = blackbird_coaxis.A3_RETURN_WINDOW
         _, planner, requiem, zankou, _ = self.a3_window_team(left_ago=window + 0.1)
         self.assertIs(planner.decide_switch(requiem).target, zankou)
 
@@ -1034,7 +1034,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_back_within_zankous_overlap_time_the_a3_string_goes_on(self):
         # User 2026-10-18: back within Zankou's configured overlap (0.85 + 0.2s, planner
         # time on top) A3 was still going, so A4 -> A5 -> enhanced E follow.
-        window = blackbird_coaxis.a3_return_window(self.a3_return(0.0))
+        window = blackbird_coaxis.A3_RETURN_WINDOW
         char = self.a3_return(window - 0.05)
         self.assertTrue(blackbird_coaxis.a3_continues(char))
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
@@ -1100,7 +1100,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
     def test_a_missed_enhanced_e_restarts_the_string_at_a1(self):
         # Live 04:16: E stayed locked, no heavy or A3 normal followed, yet the stage stayed
         # A3_QUEUED and the next return wasted another 2s waiting for E.
-        window = blackbird_coaxis.a3_return_window(self.a3_return(0.0))
+        window = blackbird_coaxis.A3_RETURN_WINDOW
         char = self.a3_return(window - 0.05)
         char.lw_skill_icon_ratio = lambda: 0.0
         self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
@@ -1108,7 +1108,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
 
     def test_a_longer_stand_in_or_a_ring_entry_restarts_the_string_at_a1(self):
-        window = blackbird_coaxis.a3_return_window(self.a3_return(0.0))
+        window = blackbird_coaxis.A3_RETURN_WINDOW
         for char in (self.a3_return(window + 0.05), self.a3_return(0.5, ring_entry=True)):
             with self.subTest(has_intro=char.has_intro):
                 self.assertFalse(blackbird_coaxis.a3_continues(char))

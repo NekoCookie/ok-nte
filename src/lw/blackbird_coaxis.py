@@ -46,7 +46,6 @@ from src.lw.coaxis import (
 )
 from src.lw.own_health import low_health
 from src.lw.requiem_zankou_axis import (
-    coordinated_axis_settings,
     last_sound_dodge_outcome,
     last_sound_dodge_time,
     run_coaxis_heavy_until_sound_dodge,
@@ -223,9 +222,10 @@ RESTARTED_A3_AFTER = 1.1
 # Q2 comes due during that detour (live 2026-12-27 01:21:14 it cut A5 -> E -> heavy off): she
 # still plays them first, about 1.9s, while the 15s Witch form lasts.
 RESTARTED_FINISH_UNTIL = 13.1  # s of the form used on her return
-# Zankou's overlap stint keeps him on field its configured hold + normals plus planner time:
-# logs 2026-10-17/18, 144 stints at 0.85 + 0.2s: median 1.24s, 95% within 1.39s.
-A3_RETURN_ALLOWANCE = 0.35
+# Logs 2026-10-17/18, 144 Zankou stints: median 1.24s, 95% within 1.39s. Her own string sets
+# it, not how long he stays: he leaves sooner since 2027-01-01.
+A3_RETURN_WINDOW = 1.35  # a stand-in on field no longer leaves her queued A3 string going
+PLAIN_OVERLAP_NORMALS = 1.0
 # Her Witch-form normals, enhanced E and heavy have super armor for their whole length (the
 # game's HTSuperArmor montage notifies): 34 hits taken in 11 fights of 2026-12-31 broke none of
 # them, a dodge does. User 2026-12-31: only A5 -> enhanced E -> heavy is worth the hit; A1-A3
@@ -291,17 +291,6 @@ def switch_back_block_reason(char) -> str | None:
     return "already switching back to blackbird for A5"
 
 
-def a3_return_window(char) -> float:
-    """How long a stand-in may stay on field and leave her queued A3 string going."""
-
-    settings = coordinated_axis_settings(char)
-    return (
-        settings.zankou_hold_duration
-        + settings.zankou_normal_attack_duration
-        + A3_RETURN_ALLOWANCE
-    )
-
-
 def a3_stand_in_time(char) -> float | None:
     """Field time of whoever stood in since she left with A3 queued, up to the switch back
     (or now, before it)."""
@@ -321,7 +310,7 @@ def a3_continues(char) -> bool:
     stand_in = a3_stand_in_time(char)
     return (
         stand_in is not None
-        and stand_in <= a3_return_window(char)
+        and stand_in <= A3_RETURN_WINDOW
         and not (getattr(char, "is_current_char", False) and getattr(char, "has_intro", False))
     )
 
@@ -476,7 +465,7 @@ def resolve_a3_queued(char) -> int:
 
     stand_in = a3_stand_in_time(char)
     goes_on = a3_continues(char)
-    window = a3_return_window(char)
+    window = A3_RETURN_WINDOW
     stand_in_text = "unknown" if stand_in is None else f"{stand_in:.2f}s"
     char.logger.info(
         f"blackbird back after the heavy: stand-in {stand_in_text} "
@@ -828,13 +817,10 @@ def _recast_skill_lost_to_parry(char, pressed_at, dodge_at, icon: _IconWatch) ->
 def plain_overlap_stint(char) -> None:
     """User 2026-10-18: while the game refuses Requiem after her real skill and nobody has
     resources, Zankou leads the overlap; outside the Witch form Blackbird stands in with
-    normals as long as his overlap stint (hold + normals), then hands back."""
+    normals, then hands back."""
 
-    settings = coordinated_axis_settings(char)
-    duration = settings.zankou_hold_duration + settings.zankou_normal_attack_duration
-    _run_inputs(
-        char, [("attack", duration)], last_sound_dodge_time(char), label="plain overlap stint"
-    )
+    inputs = [("attack", PLAIN_OVERLAP_NORMALS)]
+    _run_inputs(char, inputs, last_sound_dodge_time(char), label="plain overlap stint")
     finish_axis_turn(char, reason="blackbird plain overlap while Requiem is refused")
 
 

@@ -268,13 +268,13 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
         CONF_COAXIS_REQUIEM_DURATION: 1.1,
         CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION: 1.0,
         CONF_COAXIS_ZANKOU_SWITCH_DELAY: 0.3,
-        CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: 1.3,
+        CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: 1.0,
         CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: True,
         CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL: True,
         CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: True,
         CONF_COAXIS_OPENING_ZANKOU_STYLE: OPENING_ZANKOU_GOLD_SKILL,
-        CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.8,
+        CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.55,
         CONF_COAXIS_ZANKOU_NORMAL_DURATION: 0.2,
         CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: 0.6,
         CONF_ORDINARY_DODGE_WAIT: 0.6,
@@ -535,7 +535,7 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_ZANKOU_SWITCH_DELAY: "仅按键测试: 按下残虹切换键后等待这么久再长按普攻; 实战由切人识别和环合结算",
                 self.CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION: (
                     "实战合轴中, 残虹通过环合切入后静默等待这么久, "
-                    "不进行普攻输入, 再从重击开始; 默认1.3s"
+                    "再按住重击, 入场动作一结束自动蓄力; 默认1.0s"
                 ),
                 self.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT: (
                     "开=合轴中识别到残虹黄色强化E时中断当前动作, "
@@ -560,7 +560,10 @@ class RequiemCombatConfigTask(BaseNTETask, TriggerTask):
                 self.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL_NON_BOSS: (
                     "开=Boss和小怪战斗都插入开局残虹(黄E或重击); 关=仅屏幕顶部有Boss血条时插入"
                 ),
-                self.CONF_COAXIS_ZANKOU_HOLD_DURATION: "残虹合轴阶段长按普攻的持续秒数",
+                self.CONF_COAXIS_ZANKOU_HOLD_DURATION: (
+                    "残虹长按普攻的秒数, 从确认上场 (环合时从入场动作结束) 算起; "
+                    "0.45s以下会丢重击尾巴, 默认0.55s"
+                ),
                 self.CONF_COAXIS_ZANKOU_NORMAL_DURATION: "残虹长按结束后按共享间隔持续普攻这么久, 然后切回安魂曲",
                 self.CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION: (
                     "仅残虹完美闪避使用: 从完美闪避声音开始计时, 只点2次普攻, "

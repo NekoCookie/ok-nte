@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from src.char.BaseChar import _AvailableActionStatus
 from src.char.Zankou import Zankou
-from src.combat.planner import ActionSlot, ActionTag, FieldClaim
+from src.combat.planner import ActionSlot, ActionTag, FieldClaim, SwitchInGuard
 from src.lw.blackbird_sub_dps import (
     SetupStep,
     setup_relay,
@@ -15,14 +15,19 @@ from src.lw.blackbird_sub_dps import (
 )
 from src.lw.coaxis import (
     clear_coaxis_handoff,
+    coaxis_handoff_pending,
     coaxis_idle_allowed,
     coordinated_axis_partner,
 )
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
-from src.lw.early_heavy import release_early_heavy
+from src.lw.early_heavy import HOLD_AFTER_KEY, release_early_heavy
 from src.lw.nitsa_main_dps import zankou_overlap_claims
 from src.lw.requiem_zankou_axis import (
+    TAIL_PLAYS_FOR,
     coordinated_axis_settings,
+    heavy_tail_left,
+    note_ring_entry,
+    note_ultimate_over,
     perform_zankou_combat_axis,
 )
 from src.lw.zankou_iroi_team import iroi_team, zankou_claims, zankou_waits_for_flame
@@ -97,8 +102,17 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             return coordinated_axis_settings(self).zankou_intro_wait_duration
         return super().intro_motion_freeze_duration()
 
+    def add_intro_motion_freeze(self, start):
+        """The entry stops the cooldowns as long as anyone's, however soon he attacks."""
+
+        self.task.lw_add_freeze_duration(
+            start, super().intro_motion_freeze_duration(), freeze_time=-100, cause="intro/entry"
+        )
+
     def wait_intro(self, time_out=-1, click=True):
-        """Keep Zankou's coordinated-axis entry silent until its heavy attack."""
+        """Keep Zankou's coordinated-axis entry silent until its heavy attack.
+
+        The heavy goes down in the entry (user 2027-01-01: as early as everyone's Q and E)."""
 
         if self.has_intro and setup_relay(self):
             self.logger.info("zankou relay entry skips intro wait")
@@ -108,9 +122,30 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
         if not self.has_intro:
             return
         duration = self.intro_motion_freeze_duration() if time_out < 0 else time_out
+        note_ring_entry(self)
         self.logger.info(f"zankou coordinated axis wait intro {duration:.2f}s without attack")
         self.sleep(duration)
         self.logger.info("zankou coordinated axis wait intro end")
+
+    def switch_in_guard(self, from_char, has_intro):
+        """A heavy pressed in his last tail is lost: the mate fights on until he can press it.
+
+        User 2027-01-01: better than he standing idle. Someone whose string is queued leaves at
+        once; he waits on field then."""
+
+        if (
+            has_intro
+            or coaxis_handoff_pending(from_char)
+            or heavy_tail_left(self) <= HOLD_AFTER_KEY
+            or self.ultimate_available()
+        ):
+            return super().switch_in_guard(from_char, has_intro)
+        return SwitchInGuard.delay_until_ready(
+            lambda: heavy_tail_left(self) <= HOLD_AFTER_KEY,
+            timeout=TAIL_PLAYS_FOR,
+            reason="zankou's tail still plays",
+            poll_interval=0.025,
+        )
 
     def should_force_off_field(self):
         return bool(getattr(self, "_coaxis_switch_pending", False))
@@ -132,7 +167,10 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
 
     def click_ultimate(self, *args, **kwargs):
         release_early_heavy(self, "ultimate goes first")
-        return super().click_ultimate(*args, **kwargs)
+        cast = super().click_ultimate(*args, **kwargs)
+        if cast:
+            note_ultimate_over(self)
+        return cast
 
     def switch_next_char(self, post_action=None, free_intro=False):
         release_early_heavy(self, "leaving without the heavy")

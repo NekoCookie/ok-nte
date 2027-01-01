@@ -14,8 +14,13 @@ from src.char.BaseChar import BaseChar, _AvailableActionResult, _AvailableAction
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot
 from src.lw.blackbird_sub_dps import SetupStep
+from src.lw.early_heavy import HOLD_AFTER_KEY
 from src.lw.requiem_zankou_axis import (
     COUNTER_PLAYS_FOR,
+    RING_ENTRY_PLAYS_FOR,
+    TAIL_PLAYS_FOR,
+    TAIL_RECOVERED_AT,
+    ULTIMATE_RECOVERY,
     axis_settings_from_config,
     RequiemZankouAxisTester,
     coordinated_axis_settings,
@@ -23,6 +28,8 @@ from src.lw.requiem_zankou_axis import (
     perform_requiem_combat_axis,
     perform_requiem_double_4a_coaxis,
     perform_requiem_free_skill_followup,
+    note_ring_entry,
+    note_ultimate_over,
     perform_zankou_combat_axis,
     run_zankou_opening_gold_skill,
 )
@@ -692,7 +699,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
             ],
             [
                 ("intro_freeze", 1.25),
-                ("sleep", 1.25),
+                ("sleep", 1.0),  # the heavy is held in the entry, as early as a Q or an E
                 ("hold", 1.8),
             ],
         )
@@ -721,7 +728,7 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
         self.assertEqual(
             [event for event in zankou.events if event[0] == "gold_skill"],
-            [("gold_skill", 3.05, "zankou_opening_gold_skill")],
+            [("gold_skill", 2.8, "zankou_opening_gold_skill")],
         )
         self.assertFalse(zankou.has_intro)
         self.assertIs(task.get_current_char(), zankou)
@@ -1465,10 +1472,16 @@ class TestRequiemZankouAxis(unittest.TestCase):
         played_at = zankou.clock
         self.assertAlmostEqual(stint(), usual, delta=0.02)  # covers the tail
         zankou.clock = played_at + 1.2
-        self.assertAlmostEqual(stint(0.0) + 1.2, 2.0 + usual, delta=0.05)
+        self.assertAlmostEqual(stint(0.0) + 1.2, TAIL_RECOVERED_AT + usual, delta=0.05)
         self.assertAlmostEqual(stint(), usual, delta=0.02)  # the tail of the third
-        zankou.lw_entry_started_at = zankou.clock  # he left and came back
-        self.assertAlmostEqual(stint(1.0), usual, delta=0.02)
+        # Live 2027-01-01 18:55:28: back from Iroi while it still played, the same happened. A
+        # mate's dodge meanwhile does not end it.
+        played_at = zankou.clock
+        zankou.lw_axis_played = (played_at, 0.0)
+        zankou.lw_entry_started_at, zankou._last_dodge_time = played_at + 1.7, played_at + 0.5
+        self.assertAlmostEqual(stint(1.7) + 1.7, TAIL_RECOVERED_AT + usual, delta=0.05)
+        zankou.lw_entry_started_at = zankou.clock + 2.5
+        self.assertAlmostEqual(stint(2.5), usual, delta=0.02)
 
     def test_zankou_and_requiem_stints_play_out_without_combat_checks(self):
         # User 2026-10-19: a check never breaks an overlap stint.
@@ -1522,6 +1535,54 @@ class TestRequiemZankouAxis(unittest.TestCase):
         zankou._last_dodge_outcome = SimpleNamespace(
             perfect_dodge=perfect, result="x", anchor_monotonic=99.9
         )
+
+    def test_the_hold_counts_from_his_entry_however_early_it_was_pressed(self):
+        # Battle reports 2027-01-01: a slow switch left 0.25s of a 0.5s hold on field, no heavy.
+        config_task = make_config_task(
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.55}
+        )
+        for case, entered, key_at, released in (
+            ("switch confirmed after the press", 100.2, None, 100.75),
+            ("long on field", 90.0, None, 100.55),
+            ("held in the ring entry", 99.0, 99.0, 99.0 + RING_ENTRY_PLAYS_FOR + 0.55),
+            ("ring entry over", 90.0, 90.0, 100.55),
+            ("right after his ultimate", 90.0, "ultimate", 100.55 + ULTIMATE_RECOVERY),
+        ):
+            with self.subTest(case=case):
+                zankou = FakeCombatChar(config_task)
+                zankou.clock, zankou.lw_entry_started_at = 100.0, entered
+                if key_at == "ultimate":
+                    note_ultimate_over(zankou)
+                elif key_at is not None:
+                    zankou.switch_in_key_at = key_at
+                    note_ring_entry(zankou)
+                with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"):
+                    perform_zankou_combat_axis(
+                        zankou, SimpleNamespace(), FakeCombatChar(config_task)
+                    )
+                held = next(e[1] for e in zankou.events if e[0] == "hold")
+                self.assertAlmostEqual(100.0 + held, released, delta=0.02)
+
+    def test_mates_fight_on_until_his_tail_is_over(self):
+        # User 2027-01-01: better than Zankou on field unable to press his heavy.
+        zankou = ZankouMainDps.__new__(ZankouMainDps)
+        now = [101.0]
+        zankou.now = lambda: now[0]
+        zankou.task = SimpleNamespace(chars=[], last_dodge_time=lambda: 0.0)
+        zankou.lw_axis_played, zankou.lw_entry_started_at = (100.0, 0.0), 99.0
+        zankou.ultimate_available = lambda: False
+        mate = SimpleNamespace(_coaxis_switch_pending=False)
+        guard = zankou.switch_in_guard(mate, False)
+        self.assertTrue(guard.should_delay())
+        now[0] = 100.0 + TAIL_PLAYS_FOR - HOLD_AFTER_KEY + 0.01  # the press comes after the key
+        self.assertFalse(guard.should_delay())
+
+        now[0] = 101.0
+        queued = SimpleNamespace(_coaxis_switch_pending=True)
+        self.assertFalse(zankou.switch_in_guard(queued, False).should_delay())
+        self.assertFalse(zankou.switch_in_guard(mate, True).should_delay())
+        zankou.ultimate_available = lambda: True
+        self.assertFalse(zankou.switch_in_guard(mate, False).should_delay())
 
     def test_his_perfect_dodge_on_entry_counters_before_the_heavy(self):
         # Battle reports 2026-12-27/28: the counter came with the heavy's press and ate it.
@@ -1840,9 +1901,19 @@ class TestRequiemZankouAxis(unittest.TestCase):
         task.chars = [requiem, zankou]
 
         self.assertEqual(zankou.intro_motion_freeze_duration(), 1.25)
+        zankou.switch_in_key_at = 50.0
         zankou.wait_intro()
 
         zankou.sleep.assert_called_once_with(1.25)
+        self.assertAlmostEqual(zankou.lw_charges_from, 50.0 + RING_ENTRY_PLAYS_FOR)
+
+        # The cooldowns stand still for the whole entry, not only until he attacks.
+        task.lw_add_freeze_duration = mock.Mock()
+        zankou.add_intro_motion_freeze(50.0)
+        self.assertEqual(
+            task.lw_add_freeze_duration.call_args.args,
+            (50.0, BaseChar.intro_motion_freeze_duration(zankou)),
+        )
 
     def test_zankou_without_coaxis_keeps_standard_intro_behavior(self):
         zankou = ZankouMainDps.__new__(ZankouMainDps)

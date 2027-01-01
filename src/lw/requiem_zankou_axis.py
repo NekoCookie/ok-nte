@@ -499,11 +499,21 @@ def _opening_switcher(task_switch_to_char):
     without planner retargeting (``retry_intro`` stays False in RU).
     """
 
+    def scripted_switch(*args, **kwargs):
+        task = getattr(task_switch_to_char, "__self__", None)
+        if task is None:
+            return task_switch_to_char(*args, **kwargs)
+        task._lw_scripted_opening_switch = True
+        try:
+            return task_switch_to_char(*args, **kwargs)
+        finally:
+            task._lw_scripted_opening_switch = False
+
     def switch_to_char(target, *, current_char, has_intro, log_prefix, send_switch_attack=True):
         from src.combat.planner import SwitchDecision
 
         decision = SwitchDecision(target, log_prefix, 0, has_intro)
-        return task_switch_to_char(
+        return scripted_switch(
             decision,
             current_char=current_char,
             log_prefix=log_prefix,
@@ -530,19 +540,20 @@ def _opening_switch_has_intro(planner, current_char: "BaseChar", target: "BaseCh
 def _consume_opening_intro(char: "BaseChar", ability_next: bool = False) -> None:
     """Consume a ring intro during the opening before the next scripted input.
 
-    With ``ability_next`` a Q or E follows: it is tried as early as in any other ring entry
-    (``BaseChar.perform_intro``). Only Zankou's heavy needs the whole entry.
+    With ``ability_next`` a Q, an E or Zankou's heavy follows: it is tried as early as in any
+    other ring entry (``BaseChar.perform_intro``).
     """
 
     if not bool(getattr(char, "has_intro", False)):
         return
     char.add_intro_motion_freeze(clock.now())
-    # The opening must finish entry before charging, even when ordinary relay skips it.
+    # The opening waits for the entry even when ordinary relay skips it.
     duration = char.intro_motion_freeze_duration()
     if ability_next:
         duration = min(duration, CharExtMixin.INTRO_ENTRY_ABILITY_DELAY)
     duration = max(0.0, duration - _entry_played_in_dodge(char))
     char.logger.info(f"combat opening waits for {char} ring entry {duration:.2f}s")
+    note_ring_entry(char)
     char.sleep(duration)
     char.has_intro = False
 
@@ -675,7 +686,7 @@ def run_zankou_opening_gold_skill(task) -> bool:
     if get_current_char(raise_exception=False) is not zankou:
         return False
 
-    _consume_opening_intro(zankou)
+    _consume_opening_intro(zankou, ability_next=True)
     iroi_mates = None if settings.opening_zankou_heavy_only else iroi_team(zankou)
     if iroi_mates is not None and iroi_mates.all_alive():
         return _opening_iroi_team(
@@ -912,7 +923,7 @@ def _opening_cover_gold_skill(
         send_switch_attack=False,
     )
     if get_current_char(raise_exception=False) is zankou:
-        _consume_opening_intro(zankou)
+        _consume_opening_intro(zankou, ability_next=True)
 
 
 def _opening_iroi_team(
@@ -936,7 +947,7 @@ def _opening_iroi_team(
         )
         if task.get_current_char(raise_exception=False) is not char:
             return False
-        _consume_opening_intro(char, ability_next=char is not team.zankou)
+        _consume_opening_intro(char, ability_next=True)
         return True
 
     return play_opening(
@@ -995,7 +1006,7 @@ def _opening_daffodill_turn(
     )
     if get_current_char(raise_exception=False) is not zankou:
         return False
-    _consume_opening_intro(zankou)
+    _consume_opening_intro(zankou, ability_next=True)
     # This gold E is the one that breaks the boss (user 2026-11-07): a heavy lost to an
     # unnoticed entry gets one more try.
     if _opening_heavy_then_gold_skill(zankou, coordinated_axis_settings(zankou), heavies=2):
@@ -1294,6 +1305,13 @@ def _run_normal_attacks_until_sound_dodge(
 
 
 HOLD_WAIT_POLL = 0.025  # the sound listener's own step
+# Battle reports 2027-01-01, ring entries: he takes no input for about 1.46s from the switch key,
+# but a button held in it is remembered. Held until 2.05s after the key: heavy and whole tail 4
+# of 4, 0.4s sooner than waiting 1.3s and holding 0.8s; until 1.9s none of 4, 2.0s 1 of 2.
+RING_ENTRY_PLAYS_FOR = 1.5
+# After his ultimate the heavy's first hit comes about 0.12s later than usual (41 of them):
+# held 0.56s from the end of it, one of three lost the tail (live 2027-01-01 18:59:55).
+ULTIMATE_RECOVERY = 0.15
 
 
 def run_coaxis_heavy_until_sound_dodge(
@@ -1304,8 +1322,9 @@ def run_coaxis_heavy_until_sound_dodge(
 ) -> tuple[bool, float, "SoundDodgeOutcome | None"]:
     """Hold attack while polling sound outcomes; release immediately when dodge input starts.
 
-    After ``duration`` the hold goes on as long as ``still_waiting()`` says so. Held into his
-    counter, the charge only begins once that is over: ``duration`` counts from there."""
+    After ``duration`` the hold goes on as long as ``still_waiting()`` says so. Pressed before
+    he is on field, in his ring entry, right after his ultimate or in his counter, the charge
+    only begins once that is over: ``duration`` counts from there."""
 
     task = getattr(char, "task", None)
     mouse_down = getattr(task, "mouse_down", None)
@@ -1319,7 +1338,7 @@ def run_coaxis_heavy_until_sound_dodge(
     if held_at is None:
         held_at = char.now()
         mouse_down()
-    deadline = max(held_at, _counter_over_at(char)) + max(0.0, duration)
+    deadline = max(held_at, _charges_from(char), _counter_over_at(char)) + max(0.0, duration)
     char._coaxis_heavy_held = True
     try:
         while (left := deadline - char.now()) > 0 or (still_waiting and still_waiting()):
@@ -1341,6 +1360,27 @@ def run_coaxis_heavy_until_sound_dodge(
     char.sleep(0.01)
     dodged, dodge_at, dodge_outcome = _sound_dodge_since(char, dodge_at)
     return dodged, dodge_at, dodge_outcome
+
+
+def note_ring_entry(char: "BaseChar") -> None:
+    """Called in a ring entry: a hold pressed in it is taken, and charges once it is over."""
+
+    key_at = getattr(char, "switch_in_key_at", None)
+    if isinstance(key_at, float):
+        char.lw_charges_from = key_at + RING_ENTRY_PLAYS_FOR
+
+
+def note_ultimate_over(char: "BaseChar") -> None:
+    """His ultimate just ended; a hold charges a moment later."""
+
+    char.lw_charges_from = char.now() + ULTIMATE_RECOVERY
+
+
+def _charges_from(char: "BaseChar") -> float:
+    """From when a hold charges: he is on field, out of his ring entry and his ultimate."""
+
+    times = (getattr(char, "lw_entry_started_at", 0.0), getattr(char, "lw_charges_from", 0.0))
+    return max((at for at in times if isinstance(at, float)), default=0.0)
 
 
 def _counter_over_at(char: "BaseChar") -> float:
@@ -1701,22 +1741,35 @@ def _real_skill_handoff_running(char: "BaseChar", partner: "BaseChar") -> bool:
 # normals came after it, heavy and tail were lost (live 23:54:26, 00:10:36; at 00:53:43 it was
 # held 1.47s, 0.7s past the tail, and still gave none). So it goes down when the tail is over.
 # No normals until then: one of them would come between the tail and the heavy.
-TAIL_COVER_UNTIL = 0.6  # a stint begun sooner than this only covers the tail
-TAIL_PLAYS_FOR = 2.0
+# Back within the tail it is the same (live 2027-01-01 18:55:28: pressed 0.14s before the
+# tail's last hit, no heavy; 0.15s after it 12 of 12). That hit comes about 1.9s after a stint.
+# Pressed 0.15-0.3s after the last hit he still recovers: the heavy came 0.2s late, and let go
+# after 0.55s as usual it lost its tail (19:06:37, 19:08:09; held 0.8s it did not).
+TAIL_COVER_UNTIL = 0.8  # a stint begun sooner than this only covers the tail
+TAIL_PLAYS_FOR = 2.1
+TAIL_RECOVERED_AT = 2.4
 TAIL_WAIT_POLL = 0.05
 
 
 def _tail_playing_for(char: "BaseChar", dodge_at: float) -> float | None:
-    """Seconds since his last whole stint while its tail still plays with him on field."""
+    """Seconds since his last whole stint while its tail still plays."""
 
     played = getattr(char, "lw_axis_played", None)
     if played is None:
         return None
     played_at, dodge_then = played
-    since = char.now() - played_at
-    if dodge_then != dodge_at or getattr(char, "lw_entry_started_at", -1.0) > played_at:
+    came_back = getattr(char, "lw_entry_started_at", -1.0) > played_at
+    if dodge_then != dodge_at and not came_back:  # a mate's dodge does not end his tail
         return None
-    return since if since < TAIL_PLAYS_FOR else None
+    since = char.now() - played_at
+    return since if since < TAIL_RECOVERED_AT else None
+
+
+def heavy_tail_left(char: "BaseChar") -> float:
+    """Seconds until his last tail is over and a hold is taken again."""
+
+    since = _tail_playing_for(char, last_sound_dodge_time(char))
+    return 0.0 if since is None else max(0.0, TAIL_PLAYS_FOR - since)
 
 
 @overlap_stint_scope
@@ -1736,8 +1789,10 @@ def perform_zankou_combat_axis(
     tail_for = _tail_playing_for(char, dodge_at)
     covers_tail = tail_for is not None and tail_for < TAIL_COVER_UNTIL
     if tail_for is not None and not covers_tail:
-        char.logger.info(f"zankou stays on field {tail_for:.2f}s into his tail; heavy after it")
+        char.logger.info(f"zankou on field {tail_for:.2f}s into his tail; heavy after it")
         tail_over = char.now() + TAIL_PLAYS_FOR - tail_for
+        recovered_at = char.now() + TAIL_RECOVERED_AT - tail_for
+        char.lw_charges_from = max(_charges_from(char), recovered_at)
         while (left := tail_over - char.now()) > 0 and last_sound_dodge_time(char) == dodge_at:
             char.sleep(min(TAIL_WAIT_POLL, left))
     entry_dodge = _perfect_dodge_on_entry(char)

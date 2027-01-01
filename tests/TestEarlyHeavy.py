@@ -8,6 +8,7 @@ from src.combat.BaseCombatTask import BaseCombatTask
 from src.lw import blackbird_coaxis, early_heavy
 from src.lw.blackbird_sub_dps import BlackbirdSubDps
 from src.lw.early_heavy import CONFIRM_LIMIT, HOLD_AFTER_KEY, EarlyHeavyMixin, early_heavy_wanted
+from src.lw.iroi_support import IroiSupport
 from src.lw.requiem_zankou_axis import run_coaxis_heavy_until_sound_dodge
 from src.lw.zankou_main_dps import ZankouMainDps
 
@@ -102,8 +103,11 @@ def zankou_on(task):
 
 
 class TestEarlyHeavySwitch(unittest.TestCase):
-    def switch(self, task, wanted=True, **kwargs):
+    def switch(self, task, wanted=True, axis_ended=None, **kwargs):
         zankou = zankou_on(task)
+        if axis_ended is not None:
+            zankou.lw_axis_played = (task.clock.time - axis_ended, 0.0)
+            zankou.lw_entry_started_at = zankou.lw_axis_played[0] - 1.0
         blackbird = SimpleNamespace(
             ufn_name="blackbird", index=1, is_cycle_full=lambda: False, has_intro=False
         )
@@ -127,6 +131,14 @@ class TestEarlyHeavySwitch(unittest.TestCase):
         self.assertFalse(dodged)
         self.assertEqual(task.names(), ["down", "up"])  # one hold, not a second press
         self.assertAlmostEqual(task.events[1][1] - held_at, 0.86, delta=0.02)
+
+    def test_no_hold_in_the_tail_of_his_last_stint(self):
+        # Live 2027-01-01 18:55:28: a hold begun in it gave normals, no heavy.
+        for axis_ended, names in ((1.0, []), (2.5, ["down"])):
+            with self.subTest(axis_ended=axis_ended):
+                task = FakeTask(lands_after=0.42)
+                self.switch(task, axis_ended=axis_ended)
+                self.assertEqual(task.names(), names)
 
     def test_slow_switch_rounds_do_not_push_the_hold_past_the_limit(self):
         # Battle reports 2026-12-26: from 0.39s on 7 of 53 holds became normals, before 0.38s
@@ -235,13 +247,14 @@ class TestEarlyHeavySwitch(unittest.TestCase):
 
 class TestEarlyHeavyWanted(unittest.TestCase):
     def wanted(self, stage, *, has_intro=False, ultimate=False, opening=False, partner=True,
-               source=BlackbirdSubDps, target=ZankouMainDps):
+               source=BlackbirdSubDps, target=ZankouMainDps, scripted=False):
         blackbird = source.__new__(source)
         blackbird.witch_axis_stage = stage
         zankou = target.__new__(target)
         zankou.ultimate_available = lambda: ultimate
         zankou.leaves_to_opening_q1 = lambda: opening
         zankou.has_intro = has_intro
+        zankou.task = SimpleNamespace(chars=[], _lw_scripted_opening_switch=scripted)
         with mock.patch(
             "src.lw.requiem_zankou_axis.coordinated_axis_partner",
             return_value=blackbird if partner else None,
@@ -266,9 +279,15 @@ class TestEarlyHeavyWanted(unittest.TestCase):
         self.assertTrue(self.wanted(blackbird_coaxis.STAGE_FIRST))
         self.assertTrue(self.wanted(None))
 
-    def test_only_blackbird_to_zankou(self):
+    def test_from_any_mate_but_only_to_zankou(self):
+        # Live 2027-01-01 19:06:30: from Iroi the clicks of a slow switch became A1 A2, no heavy.
         self.assertFalse(self.wanted(blackbird_coaxis.STAGE_SECOND, target=BlackbirdSubDps))
-        self.assertFalse(self.wanted(blackbird_coaxis.STAGE_SECOND, source=ZankouMainDps))
+        self.assertTrue(self.wanted(None, source=IroiSupport))
+        self.assertFalse(self.wanted(None, source=IroiSupport, ultimate=True))
+
+    def test_a_scripted_opening_may_want_his_gold_e_first(self):
+        self.assertFalse(self.wanted(None, source=IroiSupport, scripted=True))
+        self.assertTrue(self.wanted(None, scripted=True))  # from Blackbird as before
 
 
 if __name__ == "__main__":

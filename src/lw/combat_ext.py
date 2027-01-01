@@ -1231,8 +1231,12 @@ class CombatExtMixin(
         """Keep an overlap participant's entry free of incidental attack inputs."""
 
         from src.lw.coaxis import coordinated_axis_partners
+        from src.lw.zankou_iroi_team import iroi_team
 
-        return not coordinated_axis_partners(switch_to)
+        if coordinated_axis_partners(switch_to):
+            return False
+        team = iroi_team(switch_to)
+        return team is None or switch_to is not team.zankou
 
     # RU's switch attack interval; 0.1s matches the overlap normal attack rhythm.
     SWITCH_ATTACK_INTERVAL = 0.3

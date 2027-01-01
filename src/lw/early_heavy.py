@@ -34,26 +34,34 @@ class _EarlyHeavy:
 
 
 def early_heavy_wanted(current_char, switch_to) -> bool:
-    """Blackbird leaves and Zankou's next action is his heavy.
+    """Zankou's next action is his heavy, whoever leaves.
 
     Battle reports 2026-12-26, 40 fights: he lost his tail 22 times to one normal more before
     the heavy, 21 of them where this only covered a queued string (after a dodge or outside the
     Witch form). Logs 2026-12-25/26: 434 of 485 such entries began with his overlap heavy; the
-    others let go of it in his ultimate or as he leaves."""
+    others let go of it in his ultimate or as he leaves.
+
+    Live 2027-01-01 19:06:30, from Iroi: the switch showed after 0.69s, its clicks had become
+    A1 A2 and the heavy was lost. Any mate's switch holds as well now, except in a scripted
+    opening, where his gold E may come first."""
 
     from src.lw import blackbird_coaxis
     from src.lw.blackbird_sub_dps import BlackbirdSubDps
     from src.lw.requiem_zankou_axis import coordinated_axis_partner
+    from src.lw.zankou_iroi_team import iroi_team
     from src.lw.zankou_main_dps import ZankouMainDps
 
-    if not isinstance(current_char, BlackbirdSubDps) or not isinstance(switch_to, ZankouMainDps):
+    if current_char is switch_to or not isinstance(switch_to, ZankouMainDps):
         return False
     if switch_to.has_intro or switch_to.leaves_to_opening_q1():
         return False
-    if coordinated_axis_partner(switch_to, None) is None:
+    if coordinated_axis_partner(switch_to, None) is None and iroi_team(switch_to) is None:
         return False
-    if blackbird_coaxis.a5_stint_pending(current_char):
-        return True  # his ultimate is reserved
+    if isinstance(current_char, BlackbirdSubDps):
+        if blackbird_coaxis.a5_stint_pending(current_char):
+            return True  # his ultimate is reserved
+    elif getattr(switch_to.task, "_lw_scripted_opening_switch", False):
+        return False
     return not switch_to.ultimate_available()
 
 
@@ -90,6 +98,8 @@ class EarlyHeavyMixin:
         """One switch loop round, before the switch is read."""
 
         self.lw_boss_break_tick(frame)
+        from src.lw.requiem_zankou_axis import heavy_tail_left
+
         state = self._lw_early_heavy
         if state is None or not key_sent_at:
             return
@@ -100,7 +110,7 @@ class EarlyHeavyMixin:
         if since_key >= CONFIRM_LIMIT:
             self.lw_release_early_heavy(f"switch not shown {since_key:.2f}s after the key")
             return
-        wait = HOLD_AFTER_KEY - since_key
+        wait = max(HOLD_AFTER_KEY - since_key, heavy_tail_left(switch_to))
         if state.held_at is not None or wait > HOLD_LOOKAHEAD or not self.is_in_team(frame=frame):
             return
         if wait > 0:

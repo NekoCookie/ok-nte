@@ -143,7 +143,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
         self.assertEqual(task.default_config[task.CONF_COAXIS_REQUIEM_DURATION], 1.1)
         self.assertEqual(task.default_config[task.CONF_COAXIS_REQUIEM_FREE_SKILL_ATTACK_DURATION], 1.0)
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_SWITCH_DELAY], 0.3)
-        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION], 1.3)
+        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_INTRO_WAIT_DURATION], 1.0)
         self.assertTrue(task.default_config[task.CONF_COAXIS_ZANKOU_GOLD_SKILL_INTERRUPT])
         self.assertTrue(task.default_config[task.CONF_COAXIS_ZANKOU_GOLD_SKILL_ONCE_PER_BAR])
         self.assertTrue(task.default_config[task.CONF_COAXIS_OPENING_ZANKOU_GOLD_SKILL])
@@ -163,7 +163,7 @@ class TestRequiemCombatConfigTaskMigration(unittest.TestCase):
             task.config_type[task.CONF_COAXIS_OPENING_ZANKOU_STYLE]["options"],
             [task.OPENING_ZANKOU_GOLD_SKILL, task.OPENING_ZANKOU_HEAVY],
         )
-        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_HOLD_DURATION], 0.8)
+        self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_HOLD_DURATION], 0.55)
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_NORMAL_DURATION], 0.2)
         self.assertEqual(task.default_config[task.CONF_COAXIS_ZANKOU_DODGE_NORMAL_DURATION], 0.6)
         self.assertEqual(task.default_config[task.CONF_ORDINARY_DODGE_WAIT], 0.6)
