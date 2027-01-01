@@ -197,6 +197,25 @@ class TestZankouUltimateLeadsTheTeam(unittest.TestCase):
         self.daffodill_q = False
         self.assertIs(self.target(team.sakiri), team.zankou)
 
+    def test_the_break_rules_are_hers_in_any_team(self):
+        """User 2027-01-02: a break pays out her own mark, whether Blackbird is there or not."""
+
+        daffodill = self.team.daffodill
+        daffodill.arc_finish = daffodill.arc_tick = mock.Mock()
+        daffodill.click_ultimate = mock.Mock(return_value=True)
+        with mock.patch("src.lw.daffodill_sub_dps.team_blackbird", return_value=None):
+            self.assertFalse(daffodill.ultimate_breaks_boss())
+            self.nearly_broken = True
+            self.assertTrue(daffodill.ultimate_breaks_boss())
+            claim = daffodill.lw_zankou_ultimate_claims()[0]
+            self.assertIn("before the boss breaks", claim.reason)
+            self.mark_useful = False
+            self.assertFalse(daffodill.break_mark_useful())
+            self.mark_useful = True
+            self.team.put_on_field(daffodill)
+            self.planner.perform_current_char(daffodill)
+        daffodill.click_ultimate.assert_called_once()
+
     def test_without_his_ultimate_her_q_still_asks_for_the_field(self):
         self.team.state["zankou_ult"] = False
         self.assertEqual(len(self.team.daffodill.lw_zankou_ultimate_claims()), 1)

@@ -103,15 +103,16 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         blackbird = team_blackbird(self)
         return blackbird is not None and blackbird.zankou_ultimate_next()
 
-    def break_mark_useful(self) -> bool:
+    def _blackbird_opening_running(self) -> bool:
+        """Blackbird's opening places her Q itself. Nothing else about a break depends on the
+        team (user 2027-01-02): it is her own mark that the break pays out."""
+
         blackbird = team_blackbird(self)
+        return blackbird is not None and not blackbird.opening_turn_complete
+
+    def break_mark_useful(self) -> bool:
         useful = getattr(self.task, "lw_break_mark_useful", None)
-        return (
-            blackbird is None
-            or not blackbird.opening_turn_complete
-            or not callable(useful)
-            or useful()
-        )
+        return self._blackbird_opening_running() or not callable(useful) or useful()
 
     def charge_for_break(self) -> bool:
         """Stay on normals while her Q lacks a last bit and the boss heads for a break.
@@ -121,11 +122,9 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         above it (user 2026-12-26). True once her Q is ready.
         """
 
-        blackbird = team_blackbird(self)
         heads_for_break = getattr(self.task, "lw_boss_heads_for_break", None)
         if (
-            blackbird is None
-            or not blackbird.opening_turn_complete
+            self._blackbird_opening_running()
             or not callable(heads_for_break)
             or not heads_for_break()
             or self.lw_ultimate_held()
@@ -151,11 +150,9 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
         return False
 
     def ultimate_breaks_boss(self) -> bool:
-        blackbird = team_blackbird(self)
         nearly_broken = getattr(self.task, "lw_boss_nearly_broken", None)
         return (
-            blackbird is not None
-            and blackbird.opening_turn_complete
+            not self._blackbird_opening_running()
             and callable(nearly_broken)
             and self.now() >= getattr(self, "_break_paused_until", 0.0)
             and not self.lw_skills_disabled_for_test()
@@ -185,7 +182,8 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
             self._arc_entry_start()
             breaks_boss = self.ultimate_breaks_boss()
             if breaks_boss:
-                team_blackbird(self).drop_a4_for_break()
+                if (blackbird := team_blackbird(self)) is not None:
+                    blackbird.drop_a4_for_break()
             elif setup_relay(self):
                 # Blackbird team ultimate setup: pass it on without field time, as Requiem does.
                 yield relay
