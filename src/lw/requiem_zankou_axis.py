@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Callable, Protocol
 
 from src.Labels import Labels
+from src.lw.char_ext import CharExtMixin
 from src.lw.coaxis import (
     COAXIS_NORMAL_ATTACK_INTERVAL,
     ZANKOU_MAIN_DPS_IMPL_ID,
@@ -526,14 +527,21 @@ def _opening_switch_has_intro(planner, current_char: "BaseChar", target: "BaseCh
         return False
 
 
-def _consume_opening_intro(char: "BaseChar") -> None:
-    """Consume a ring intro during the opening before the next scripted input."""
+def _consume_opening_intro(char: "BaseChar", ability_next: bool = False) -> None:
+    """Consume a ring intro during the opening before the next scripted input.
+
+    With ``ability_next`` a Q or E follows: it is tried as early as in any other ring entry
+    (``BaseChar.perform_intro``). Only Zankou's heavy needs the whole entry.
+    """
 
     if not bool(getattr(char, "has_intro", False)):
         return
     char.add_intro_motion_freeze(clock.now())
     # The opening must finish entry before charging, even when ordinary relay skips it.
-    duration = max(0.0, char.intro_motion_freeze_duration() - _entry_played_in_dodge(char))
+    duration = char.intro_motion_freeze_duration()
+    if ability_next:
+        duration = min(duration, CharExtMixin.INTRO_ENTRY_ABILITY_DELAY)
+    duration = max(0.0, duration - _entry_played_in_dodge(char))
     char.logger.info(f"combat opening waits for {char} ring entry {duration:.2f}s")
     char.sleep(duration)
     char.has_intro = False
@@ -928,7 +936,7 @@ def _opening_iroi_team(
         )
         if task.get_current_char(raise_exception=False) is not char:
             return False
-        _consume_opening_intro(char)
+        _consume_opening_intro(char, ability_next=char is not team.zankou)
         return True
 
     return play_opening(
@@ -965,7 +973,7 @@ def _opening_daffodill_turn(
     )
     if get_current_char(raise_exception=False) is not daffodill:
         return False
-    _consume_opening_intro(daffodill)
+    _consume_opening_intro(daffodill, ability_next=True)
     daffodill.perform_opening_turn()
     last = _opening_blackbird_dark_star(
         task, planner, zankou, daffodill, switch_to_char, get_current_char

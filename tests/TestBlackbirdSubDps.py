@@ -1252,6 +1252,21 @@ class TestZankouGoldSkillWaitsForFirstDarkStar(unittest.TestCase):
                 self.assertAlmostEqual(char.sleep.call_args.args[0], left)
                 self.assertFalse(char.has_intro)
 
+    def test_daffodill_tries_her_q_in_the_opening_as_early_as_in_any_ring_entry(self):
+        # User 2027-01-01: she stood idle for the 1.3s meant for Zankou's heavy.
+        from src.lw.char_ext import CharExtMixin
+        from src.lw.requiem_zankou_axis import _consume_opening_intro
+
+        delay = CharExtMixin.INTRO_ENTRY_ABILITY_DELAY
+        self.assertLess(delay, 1.3)
+        for ability_next, left in ((True, delay), (False, 1.3)):
+            with self.subTest(ability_next=ability_next):
+                char = mock.Mock(has_intro=True, switch_in_key_at=None)
+                char.intro_motion_freeze_duration.return_value = 1.3
+                _consume_opening_intro(char, ability_next=ability_next)
+                char.sleep.assert_called_once_with(left)
+                self.assertFalse(char.has_intro)
+
     def test_daffodill_without_a_full_ring_gets_the_dark_star_back_from_blackbird(self):
         # User 2026-11-07: no ring into Blackbird, so her entry is not silent; her normal E
         # fills her ring at once and she rings straight back into Daffodill for the Dark Star
