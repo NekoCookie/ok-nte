@@ -178,8 +178,7 @@ def _fill_up(nitsa) -> bool:
     before = gauge.points if gauge is not None else -1
     nitsa.normal_attack()
     if not nitsa.skill_available():
-        leave = blackbird_coaxis.stand_in_until(nitsa) or nitsa.now()
-        how, gives, full = "normals", NORMALS_GIVE, _normals(nitsa, leave)
+        how, gives, full = "normals", NORMALS_GIVE, _normals(nitsa)
     elif before + SKILL_GIVES < FULL:
         cast, full = _queue_skill(nitsa, key), False
         how, gives = ("E queued", SKILL_GIVES) if cast else ("E did not go out", 0)
@@ -202,14 +201,13 @@ def _queue_skill(nitsa, key: float) -> bool:
     lit, a hit took the press (20:37:20): it is pressed again until Blackbird has to come back.
     """
 
-    until = blackbird_coaxis.stand_in_until(nitsa) or key + blackbird_coaxis.STAND_IN_LEAVES
     nitsa.sleep(max(0.0, key + SKILL_PRESS - nitsa.now()))
     dodged_at = nitsa.task.last_dodge_time()
     if dodged_at > key:  # the dodge took the normal
         nitsa.normal_attack()
         nitsa.sleep(max(0.0, min(dodged_at + 0.35, key + 1.1) - nitsa.now()))
     pressed_at, dark = float("-inf"), 0
-    while nitsa.now() < until:
+    while nitsa.now() < _leave_at(nitsa, key + blackbird_coaxis.STAND_IN_LEAVES):
         if not dark and nitsa.now() - pressed_at >= SKILL_AGAIN:
             pressed_at = nitsa.now()
             nitsa.press_skill()
@@ -239,10 +237,15 @@ def _skill_until_full(nitsa, key: float) -> bool:
     return False
 
 
-def _normals(nitsa, leave: float) -> bool:
-    """Pressed until she leaves, so that the last one is queued."""
+def _leave_at(nitsa, otherwise: float) -> float:
+    until = blackbird_coaxis.stand_in_until(nitsa)
+    return otherwise if until is None else until
 
-    while nitsa.now() < leave - 0.06:
+
+def _normals(nitsa) -> bool:
+    """Pressed until Blackbird has to come back."""
+
+    while nitsa.now() < (leave := _leave_at(nitsa, 0.0)) - 0.06:
         nitsa.normal_attack()
         if _is_full(nitsa):
             return True

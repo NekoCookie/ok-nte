@@ -1215,8 +1215,10 @@ class TestRequiemZankouAxis(unittest.TestCase):
 
     def test_requiem_leaves_in_time_for_blackbirds_a5(self):
         # Live 2027-01-01 20:33:35: 1.1s from the shown switch were 1.63s from the key.
+        from src.lw.blackbird_coaxis import STAND_IN_LEAVES
+
         for waits, shown_after, expected in (
-            (True, 0.4, 0.9),
+            (True, 0.4, STAND_IN_LEAVES - 0.4),
             (True, 1.5, 0.0),
             (False, 0.4, 1.1),
         ):

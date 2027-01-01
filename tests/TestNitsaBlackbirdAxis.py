@@ -192,6 +192,16 @@ class TestHerPart(unittest.TestCase):
         self.assertEqual(team.game.pressed, [])
         self.assertTrue(team.entries[1][2])  # the switch click is her first normal
 
+    def test_an_early_a4_heard_sends_her_back_at_once(self):
+        # Live 2027-01-01 21:24:16: A4 landed 0.84s after the switch, she stayed 1.33s, A5 lost.
+        def prepare(team):
+            team.task.lw_sound_cue_heard_at = lambda name: (
+                100.9 if name == blackbird_coaxis.BLACKBIRD_A4 and team.game.now >= 100.9 else 0.0
+            )
+
+        team = run_gap(prepare, skill_in=9)
+        self.assertLessEqual(self._stay(team), 1.05)
+
     def test_full_on_field_bursts_and_the_string_starts_over(self):
         for state in ({"points": 100}, {"points": 80}, {"points": 97, "skill_in": 9}):
             with self.subTest(state=state):
@@ -247,6 +257,12 @@ class TestBlackbirdSetsTheTime(unittest.TestCase):
                     mate.task = SimpleNamespace(chars=[mate, black])
                     until = 100.0 + blackbird_coaxis.STAND_IN_LEAVES if waits else None
                     self.assertEqual(blackbird_coaxis.stand_in_until(mate), until)
+                    # Her A4 heard ends it; one from before the switch is an older one.
+                    for heard_at, expected in ((100.9, 100.9), (99.0, until), (101.9, until)):
+                        mate.task.lw_sound_cue_heard_at = lambda _name, at=heard_at: at
+                        self.assertEqual(
+                            blackbird_coaxis.stand_in_until(mate), expected if waits else None
+                        )
 
 
 class TestUltimatesInTheGap(unittest.TestCase):

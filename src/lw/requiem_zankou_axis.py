@@ -170,9 +170,14 @@ def _run_combat_normal_attacks(
     interval: float,
     *,
     stop_when: Callable[[], bool] | None = None,
+    leave_at: Callable[[], float | None] | None = None,
 ) -> bool:
     deadline = char.now() + duration
     while char.now() < deadline:
+        if leave_at is not None and (until := leave_at()) is not None:
+            deadline = min(deadline, until)
+            if char.now() >= deadline:
+                break
         tick = char.now()
         if stop_when is not None and stop_when():
             return True
@@ -1502,13 +1507,6 @@ def _log_zankou_sound_dodge_recovery(
         )
 
 
-def _requiem_field_time(char: "BaseChar", duration: float) -> float:
-    from src.lw.blackbird_coaxis import stand_in_until
-
-    until = stand_in_until(char)
-    return duration if until is None else min(duration, max(0.0, until - char.now()))
-
-
 @overlap_stint_scope
 def perform_requiem_combat_axis(
     char: "BaseChar",
@@ -1517,12 +1515,15 @@ def perform_requiem_combat_axis(
 ) -> bool:
     """Run Requiem's no-resource field time, then request Zankou."""
 
+    from src.lw.blackbird_coaxis import stand_in_until
+
     settings = coordinated_axis_settings(char)
     interrupted = _run_combat_normal_attacks(
         char,
-        _requiem_field_time(char, settings.requiem_attack_duration),
+        settings.requiem_attack_duration,
         COAXIS_NORMAL_ATTACK_INTERVAL,
         stop_when=lambda: _requiem_axis_interrupt_pending(char),
+        leave_at=lambda: stand_in_until(char),
     )
     if interrupted:
         return _resume_requiem_axis_after_interrupt(char, context, partner)
