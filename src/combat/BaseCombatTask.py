@@ -1251,6 +1251,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
         search_area = gf.ultimate_ready_filter(target_box.crop_frame(self.frame))
         ret = find_best_overlap(feature, search_area, mask, target_box)
         conf = ret.confidence if ret else -1
+        self.lw_note_portrait_ultimate(index, conf)  # [lw]
         if ret and ret.confidence >= 0.7:
             ret.name = str(index)
             self.draw_boxes(boxes=ret, color="red")

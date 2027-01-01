@@ -91,6 +91,9 @@ class CombatExtMixin(
     # 锚定技能/大招 CD 时, 若 OCR 读不到数字且图标不亮(无旧锚点)的保守占位:
     # 当成仍在冷却, 宁可多冷却也不误判可用(避免空切)。
     UNKNOWN_CD_SECONDS = 20.0
+    ULTIMATE_NUMBER_GONE = 0.6
+    PORTRAIT_REMEMBERED = 1.5  # seen right before she came in
+    PORTRAIT_EMPTY = 0.3
     SKILL_CAST_READY_GRACE = 2.0  # 放完技能后 N 秒内, "图标就绪"必为坏帧, 不许冲掉刚锚的CD(过渡态撑不到2s)
     # 技能"连续没数字才判就绪"的平时去抖窗。OCR 数字识别可靠: 在CD时几乎每帧都有数字, 只偶发漏帧;
     # 真就绪才会持续没数字。故没读到数字时, 连续没数字 < 此值当偶发坏帧(保留锚点倒数), >= 才判就绪。
@@ -1011,6 +1014,27 @@ class CombatExtMixin(
         # 冲回就绪(0) → 下场推算恒可用 → 空切。清掉后去抖从放招后重新起算, grace 才真正生效。
         cds.pop("skill_no_number_since", None)
 
+    def lw_note_portrait_ultimate(self, char_index, confidence):
+        self.cds.setdefault(char_index, {})["portrait_ultimate"] = (confidence, clock.now())
+
+    def lw_cooled_without_energy(self, char_index) -> bool:
+        """The Q number is only just gone and her portrait showed an empty diamond before.
+
+        What is left of the number passes for a lit icon. Daffodill pressed Q for nothing 3 times
+        out of 112 that way and stood 1.1s (live 2027-01-02 03:48:33): the diamond matched 0.0.
+        Her 23 casts right after coming in had 0.42 and more, also with the cooldown running.
+        """
+
+        cds = self.cds.get(char_index) or {}
+        reads, now = cds.get("ultimate_reads"), clock.now()
+        confidence, seen_at = cds.get("portrait_ultimate", (1.0, 0.0))
+        return (
+            bool(reads)
+            and now - reads[-1][1] < self.ULTIMATE_NUMBER_GONE
+            and now - seen_at < self.PORTRAIT_REMEMBERED
+            and 0 <= confidence < self.PORTRAIT_EMPTY
+        )
+
     def note_skill_ready(self, char_index):
         """把技能锚点设成"就绪/可用"(CD=0)。用于放招后被闪避打断、补放仍没放出去时——
         别留标称CD(20s)撒谎, 锚成就绪让下场判它可用、下次再上来放。清掉 skill_cast_at,
@@ -1105,6 +1129,7 @@ class CombatExtMixin(
                 e = est[box]
                 real = cds.get(box, 0)
                 e_rdy, r_rdy = e <= 0, real <= 0
+                error = f"{max(0.0, e) - real:+.1f}s"  # ready is ready, however long
                 flag = "准"
                 if e_rdy and not r_rdy:
                     # 切入后该角色自己把技能放出去了(skill_cast_at 晚于切入时刻)→ 推算"可用"其实是对的,
@@ -1115,7 +1140,7 @@ class CombatExtMixin(
                     if box == "skill" and self.main_dps_overlapping():
                         flag = "overlap切人(主C真技能强制切, 非CD误)"
                     elif cast_after_switch_in:
-                        flag = "准(切入即放招: 推算可用且已放出, 非空切)"
+                        flag, error = "切入即放招: 画面是这次放完的新冷却, 不比", "-"
                     else:
                         flag = "切早(推算可用·实际冷却=空切)"
                 elif not e_rdy and r_rdy:
@@ -1124,7 +1149,7 @@ class CombatExtMixin(
                     f"cd-truth char{index + 1} {box} 切上场对照: "
                     f"下场推算={e:.1f}({'可用' if e_rdy else '冷却'}) vs "
                     f"在场真实={real:.1f}({'就绪' if r_rdy else '冷却'}) "
-                    f"误差={e - real:+.1f}s [{flag}]"
+                    f"误差={error} [{flag}]"
                 )
                 del est[box]
             if not est:

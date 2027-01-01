@@ -245,6 +245,7 @@ class CharExtMixin(_CharProxy):
         state = {"retry_used": False}
 
         def send_skill_action():
+            self.lw_last_skill_press_at = self.clock.now()
             sent = self.send_skill_key(
                 down_time=down_time, action_name="skill_send", interval=0.25
             )

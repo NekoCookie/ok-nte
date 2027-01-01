@@ -97,6 +97,12 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
             return []
         return [FieldClaim.high(reason="Daffodill ultimate ready with Zankou teammate")]
 
+    def ultimate_available(self, check_color=True):
+        ready = super().ultimate_available(check_color=check_color)
+        if ready and self.is_current_char and self.task.lw_cooled_without_energy(self.index):
+            return False
+        return ready
+
     def _zankou_ultimate_next(self) -> bool:
         from src.lw.zankou_iroi_team import iroi_team
 

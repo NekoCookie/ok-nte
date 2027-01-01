@@ -155,16 +155,24 @@ class TestSwitchInCdTruth(unittest.TestCase):
         t.log_debug = mock.MagicMock()
         t.chars = [mock.Mock(index=IDX, lw_last_skill_press_at=press_at)]
         t.main_dps_overlapping = mock.MagicMock(return_value=False)
-        t._switch_in_pending = {"index": IDX, "est": {"skill": -1.0}, "at": 100.0}
+        t._switch_in_pending = {"index": IDX, "est": {"skill": -1.8}, "at": 100.0}
         return t
 
-    def _report(self, task):
-        cds = {"skill": 15.9, "skill_time": 101.0}
+    def _report(self, task, real=11.9):
+        cds = {"skill": real, "skill_time": 101.0}
         task._report_switch_in_cd_truth(IDX, cds, 101.0)
         return task.log_info.call_args.args[0]
 
     def test_own_cast_after_switch_in_is_not_reported_as_early_switch(self):
-        self.assertIn("切入即放招", self._report(self._task(press_at=100.3)))
+        message = self._report(self._task(press_at=100.3))
+        self.assertIn("切入即放招", message)
+        self.assertIn("误差=-", message)
+        self.assertNotIn("13.7", message)
+
+    def test_ready_for_a_while_adds_nothing_to_the_error(self):
+        # User 2027-01-02: an error of 13.7s cannot be, Iroi's E cools for 12s.
+        self.assertIn("误差=-11.9s", self._report(self._task(press_at=90.0)))
+        self.assertIn("误差=+0.0s", self._report(self._task(press_at=90.0), real=0))
 
     def test_ready_estimate_with_cooldown_on_entry_is_early_switch(self):
         self.assertIn("切早", self._report(self._task(press_at=90.0)))

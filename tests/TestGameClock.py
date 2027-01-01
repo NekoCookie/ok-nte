@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from src.char.BaseChar import BaseChar, _AvailableActionResult
+from src.combat.BaseCombatTask import BaseCombatTask
 from src.lw import game_clock
 from src.lw.blackbird_sub_dps import BlackbirdSubDps
 from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
@@ -104,6 +105,24 @@ class TestSkillCooldownStarts(unittest.TestCase):
 
     def test_an_unknown_cooldown_is_not_made_up(self):
         self._cast(BaseChar).assert_not_called()
+
+
+class TestUltimateWithoutEnergy(unittest.TestCase):
+    def test_a_number_just_gone_is_no_ready_q_when_the_portrait_was_empty(self):
+        for confidence, read_at, empty in (
+            (0.0, 99.9, True),
+            (0.25, 99.9, True),
+            (0.45, 99.9, False),  # full, only cooling
+            (0.0, 99.0, False),  # the number is long gone: the icon itself counts
+        ):
+            task = BaseCombatTask.__new__(BaseCombatTask)
+            task.cds = {1: {"ultimate_reads": ((0.1, read_at),)}}
+            with self.subTest(confidence=confidence, read_at=read_at):
+                with at(99.5):
+                    task.lw_note_portrait_ultimate(1, confidence)
+                with at(100.0):
+                    self.assertEqual(task.lw_cooled_without_energy(1), empty)
+                    self.assertFalse(task.lw_cooled_without_energy(2))
 
 
 if __name__ == "__main__":
