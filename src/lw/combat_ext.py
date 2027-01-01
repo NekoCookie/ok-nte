@@ -454,6 +454,18 @@ class CombatExtMixin(
 
         return run_zankou_opening_gold_skill(self)
 
+    def lw_combat_start_normal(self) -> None:
+        """RU's first normal of a fight, left out when E or Q can go at once.
+
+        Live 2027-01-01, Haniel first, 4 openings each: after that normal the first E press was
+        lost 3 times out of 4, without it once; she left 0.5s earlier on average.
+        """
+
+        char = self.get_current_char(raise_exception=False)
+        if char is not None and (char.skill_available() or char.ultimate_available()):
+            return
+        self.click(after_sleep=0.25)
+
     RESTART_DIALOG_CHECK_INTERVAL = 0.5
     # Buttons row of the "确认退出 / 是否退出异象空间?" dialog (2000x1125 shot: y 0.65).
     RESTART_DIALOG_BOX = (0.30, 0.60, 0.70, 0.70)

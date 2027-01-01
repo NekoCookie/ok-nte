@@ -84,6 +84,7 @@ class TestCombatSession(unittest.TestCase):
 
         task.switch_to_combat_start_char = switch_to_start
         task.lw_prepare_combat_start = lambda: False
+        task.lw_combat_start_normal = lambda: None
         task.get_current_char = lambda raise_exception=False: task.current_char
         task.click = lambda *_args, **_kwargs: None
         return task
@@ -154,6 +155,7 @@ class TestCombatSession(unittest.TestCase):
         task.current_char = object()
         task.switch_to_combat_start_char = lambda **_kwargs: None
         task.lw_prepare_combat_start = lambda: False
+        task.lw_combat_start_normal = lambda: None
         task.get_current_char = lambda raise_exception=False: task.current_char
         task.click = lambda *_args, **_kwargs: None
 

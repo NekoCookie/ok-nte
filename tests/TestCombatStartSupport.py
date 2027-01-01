@@ -248,20 +248,27 @@ class TestCombatStartDispatch(unittest.TestCase):
         task.click.assert_not_called()
         task.switch_to_combat_start_char.assert_not_called()
 
-    def test_regular_start_keeps_the_initial_attack_after_lw_opening_declines(self):
-        task = BaseCombatTask.__new__(BaseCombatTask)
-        task.combat_session = None
-        task.sleep_check_skip = SleepCheckSkip()
-        current = mock.MagicMock()
-        task.get_current_char = mock.MagicMock(return_value=current)
-        task.lw_prepare_combat_start = mock.MagicMock(return_value=False)
-        task.click = mock.MagicMock()
-        task.switch_to_combat_start_char = mock.MagicMock()
+    def test_regular_start_attacks_first_only_without_a_ready_skill_or_ultimate(self):
+        for skill, ultimate in ((False, False), (True, False), (False, True)):
+            with self.subTest(skill=skill, ultimate=ultimate):
+                task = BaseCombatTask.__new__(BaseCombatTask)
+                task.combat_session = None
+                task.sleep_check_skip = SleepCheckSkip()
+                current = mock.MagicMock()
+                current.skill_available.return_value = skill
+                current.ultimate_available.return_value = ultimate
+                task.get_current_char = mock.MagicMock(return_value=current)
+                task.lw_prepare_combat_start = mock.MagicMock(return_value=False)
+                task.click = mock.MagicMock()
+                task.switch_to_combat_start_char = mock.MagicMock()
 
-        task.begin_combat_session()
+                task.begin_combat_session()
 
-        task.click.assert_called_once_with(after_sleep=0.25)
-        task.switch_to_combat_start_char.assert_called_once_with()
+                if skill or ultimate:
+                    task.click.assert_not_called()
+                else:
+                    task.click.assert_called_once_with(after_sleep=0.25)
+                task.switch_to_combat_start_char.assert_called_once_with()
 
     def test_settles_lw_resources_before_asking_planner(self):
         calls = []

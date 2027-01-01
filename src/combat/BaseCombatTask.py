@@ -144,7 +144,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             self.sleep_check_skip.all = False
             session.combat_start = self.clock.now()
             if not self.lw_prepare_combat_start():  # [lw] Run the input-sensitive opening first.
-                self.click(after_sleep=0.25)
+                self.lw_combat_start_normal()  # [lw]
                 self.switch_to_combat_start_char()
             session.start_char = self.get_current_char(raise_exception=False)
             logger.info(f"combat session started, start char: {session.start_char}")
