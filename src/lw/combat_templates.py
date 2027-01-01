@@ -9,6 +9,7 @@ from src.combat.planner import (
     RoleProfile,
 )
 from src.combat.planner import Role as PlannerRole
+from src.lw import game_clock
 from src.lw.coaxis import coaxis_idle_allowed, sleep_to_beat
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.field_claim_ext import lw_preemptive_field_claim
@@ -146,6 +147,16 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
 
 class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
     """增益辅助模板：确认有资源时先入场铺 buff，再把输出窗口交给主 C。"""
+
+    SKILL_COOLDOWN = 16.0  # Haniel's, as the battle reports have it
+
+    def lw_ultimate_stop(self, measured):
+        """Haniel's length; another character on this template keeps what was measured."""
+
+        measured = super().lw_ultimate_stop(measured)
+        if self.LW_ULTIMATE_STOP is None and abs(measured - game_clock.HANIEL_STOP) < 0.4:
+            return game_clock.HANIEL_STOP
+        return measured
 
     def _support_setting_enabled(self, config_key):
         """读取角色自定义配置的辅助调度开关; 拿不到配置时用角色配置的代码默认值。"""
@@ -364,6 +375,7 @@ class SakiriBuffSupport(BuffSupport):
 
     SKILL_DOWN_TIME = 0.25
     SKILL_COOLDOWN = 16.0  # 早雾技能CD 16s
+    LW_ULTIMATE_STOP = game_clock.SAKIRI_STOP
     SKILL_BEFORE_ULTIMATE = False
     SKILL_FITS_A5_GAP = True
 
@@ -385,7 +397,7 @@ class SakiriBuffSupport(BuffSupport):
             cast = cast or not self.skill_available()
         if cast:
             self.last_skill_time = self.now()
-            self.task.note_skill_on_cd(self.index, cd=self.SKILL_COOLDOWN)
+            self.lw_skill_went_out()
             self.update_resource_after_perform(False, True)
         return cast
 

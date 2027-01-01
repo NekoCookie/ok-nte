@@ -231,7 +231,7 @@ class TestGoldIconWhileCooling(unittest.TestCase):
     def test_the_last_plausible_number_counts_down(self):
         task = SimpleNamespace(
             cds={0: {"skill_reads": ((2.6, 100.0), (8.0, 100.6))}},
-            time_elapsed_accounting_for_freeze=lambda start: 100.7 - start,
+            lw_game_seconds_since=lambda start: 100.7 - start,
         )
         read = CombatExtMixin.lw_skill_cd_from_number
         self.assertAlmostEqual(read(task, 0, 5.5), 1.9)

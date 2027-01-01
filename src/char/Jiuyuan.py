@@ -8,6 +8,7 @@ from src.combat.planner import (
 class Jiuyuan(BaseChar):
     cn_name = "九原"
     element = BaseChar.ElementType.GREEN
+    LW_ULTIMATE_STOP = 5.6  # [lw] from teammates' cooldowns on screen, 32 casts
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

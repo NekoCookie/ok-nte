@@ -17,6 +17,7 @@ import numpy as np
 
 from src.char.Daffodill import Daffodill
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim
+from src.lw import game_clock
 from src.lw.blackbird_sub_dps import (
     setup_relay,
     perform_setup_relay,
@@ -36,6 +37,8 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
 
     en_name = "Daffodill Sub DPS"
     cn_name = "达芙蒂尔副C"
+    SKILL_COOLDOWN = 16.0
+    LW_ULTIMATE_STOP = game_clock.DAFFODILL_STOP
 
     ARC_TEMPLATE_PATHS = {
         ARC_LOCKED: "assets/images/daffodill_arc_locked.png",

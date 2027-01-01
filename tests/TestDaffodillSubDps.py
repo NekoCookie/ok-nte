@@ -23,6 +23,7 @@ from src.lw.blackbird_sub_dps import (
 from src.lw.coaxis import BLACKBIRD_SUB_DPS_IMPL_ID, ZANKOU_MAIN_DPS_IMPL_ID
 from src.lw.combat_templates import SakiriBuffSupport
 from src.lw.daffodill_sub_dps import ARC_ACTIVE, ARC_LOCKED, ARC_READY, DaffodillSubDps
+from src.lw.game_clock import GameClock
 from src.lw.zankou_main_dps import ZankouMainDps
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask as Conf
 from tests.TestBlackbirdSubDps import _Clock, _make_blackbird, _mate, _run_entry
@@ -43,6 +44,8 @@ def _daffodill_team(purple_cls=DaffodillSubDps):
         wait_until=lambda *args, **kwargs: False,
         find_one=lambda feature: False,
     )
+    task.lw_game_seconds_since = task.time_elapsed_accounting_for_freeze
+    task.lw_game_clock = GameClock
     blackbird, _, state = _make_blackbird(task)
     blackbird.is_current_char = False
     state["zankou_ult"] = True

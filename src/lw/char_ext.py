@@ -1,6 +1,7 @@
 # [lw] BaseChar 的用户扩展: 技能打断恢复、空闲平A填充、输入模式重试和大招演出保护等。
 # 接线: class BaseChar(CharExtMixin), self 即角色实例。
 from typing import TYPE_CHECKING
+from src.lw.game_clock import STOP_SEEN_LATE
 from src.utils import clock
 
 if TYPE_CHECKING:
@@ -82,6 +83,33 @@ class CharExtMixin(_CharProxy):
 
         return False
 
+    LW_ULTIMATE_STOP: float | None = None  # how long her Q stops the fight, if it is known
+
+    def lw_ultimate_stop(self, measured: float) -> float:
+        known = self.LW_ULTIMATE_STOP
+        return measured - STOP_SEEN_LATE if known is None else known
+
+    def lw_note_ultimate_stop(self, start, measured) -> None:
+        self.task.lw_game_clock().add_stop(start, self.lw_ultimate_stop(measured))
+
+    def lw_skill_went_out(self) -> None:
+        """Her E is out: its cooldown runs from here, whoever pressed it and by which way.
+
+        The number shows up to 1s later. Who left before that kept the last reading, "ready",
+        off field: Nitsa 110 times out of 159, Iroi 16 out of 71 (logs to 2027-01-02).
+        """
+
+        cooldown = self.lw_skill_cooldown_hint()
+        if cooldown is not None:
+            self.task.note_skill_on_cd(self.index, cd=cooldown)
+
+    def _lw_skill_number_missing(self) -> bool:
+        """Cast with a dark icon, and no number to go by yet."""
+
+        return self.task.skill_ocr_raw(self.index) is None and not self.task.box_highlighted(
+            "skill"
+        )
+
     def lw_skill_cooldown_hint(self):
         """返回技能结算使用的标称 CD；未知角色交给 CombatExt 的保守占位。"""
 
@@ -107,6 +135,8 @@ class CharExtMixin(_CharProxy):
         if clicked:
             # CD 对照诊断用: 切上场后自己放了技能, 在场读数就是新 CD, 不能拿来对照推算。
             self.lw_last_skill_press_at = result.action_time or self.clock.now()
+            if self.lw_skill_cooldown_hint() is not None and self._lw_skill_number_missing():
+                self.lw_skill_went_out()
         if not clicked or animated:
             return
         cooldown, max_duration = getattr(

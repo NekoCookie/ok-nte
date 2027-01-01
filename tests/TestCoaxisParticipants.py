@@ -1664,7 +1664,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         del blackbird.q1_cooldown_left
         self.assertEqual(blackbird.q1_cooldown_left(), float("inf"))
         blackbird.start_witch_axis()
-        team.task.time_elapsed_accounting_for_freeze = lambda start: _Clock.now - start - 4.0
+        team.task.lw_game_seconds_since = lambda start: _Clock.now - start - 4.0
         _Clock.now += 22.5
         self.assertAlmostEqual(blackbird.q1_cooldown_left(), 1.5)
 

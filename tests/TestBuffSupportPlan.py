@@ -210,15 +210,14 @@ class TestBuffSupportPlannerMigration(unittest.TestCase):
         with mock.patch.object(BaseChar, "combat_plan", return_value="base-default"):
             self.assertEqual(bind_plan(c, None), "base-default")
 
-    def test_skill_execute_anchors_cd_after_common_click_flow(self):
-        # 闪避打断恢复已由 BaseChar.click_skill 统一处理；资源模板只负责精确锚 CD。
+    def test_skill_execute_leaves_the_cooldown_to_the_common_click_flow(self):
+        # 闪避打断恢复和记冷却都由 BaseChar.click_skill 统一处理 (tests/TestGameClock.py)。
         c = make_buff()
-        c.SKILL_COOLDOWN = 20.0
         c.click_skill = mock.MagicMock(return_value=True)
         c.logger = mock.MagicMock()
         c.task = mock.MagicMock()
         self.assertTrue(c._execute_support_skill(None))
-        c.task.note_skill_on_cd.assert_called_once_with(1, cd=20.0)
+        c.task.note_skill_on_cd.assert_not_called()
         c.click_skill.assert_called_once_with(down_time=0.05)  # shorter than a frame is lost
 
     def test_skill_execute_falls_back_to_about_ready(self):

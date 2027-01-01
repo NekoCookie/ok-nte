@@ -24,6 +24,7 @@ from enum import Enum
 
 from src.char.Nitsa import Nitsa
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim, Planner
+from src.lw import game_clock
 from src.lw.coaxis import coordinated_axis_partners, partner_switch_in_ready
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.gap_fill import choose_filler, own_turn_waits
@@ -181,6 +182,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     CHARGE_LIMIT = 8.0  # one stay; E, five normals and E take about 7.5s
     SKILL_COOLDOWN = 16.0
+    LW_ULTIMATE_STOP = game_clock.NITSA_STOP
     CHARGE_GUARD = 15.0  # Sakiri's ready Q waits no longer than this for her
     WAIT_LIMIT = 5.0  # full for this long without Sakiri's Q: burst without it
     SKILL_CD = 16.0
@@ -465,7 +467,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
                 return step
         if not self.lw_gap_open() and (step := self._kept_ultimate_step(sakiri_ready)):
             return step
-        buff_age = self._elapsed(sakiri.last_ultimate_time)
+        buff_age = self._buff_age(sakiri)
         on_field = requiem is not None and requiem.is_current_char
         if (
             buff_age < (REQUIEM_LEAVES if on_field else REQUIEM_UNTIL)
@@ -576,7 +578,10 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     def buffed(self) -> bool:
         sakiri = self.team_sakiri()
-        return sakiri is not None and self._elapsed(sakiri.last_ultimate_time) < SAKIRI_BUFF
+        return sakiri is not None and self._buff_age(sakiri) < SAKIRI_BUFF
+
+    def _buff_age(self, sakiri) -> float:
+        return self.task.lw_game_seconds_since(sakiri.last_ultimate_time)
 
     def buff_waits_for_burst(self) -> bool:
         """Sakiri's buff is running and Nitsa has not burst under it yet."""
@@ -751,12 +756,6 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     # Inputs
 
-    def skill_went_out(self) -> None:
-        """Her cooldown starts now. She often leaves before its number shows, and off field the
-        last reading, "ready", then stayed: wrong 110 times out of 159, by 7s (logs of 3 days)."""
-
-        self.task.note_skill_on_cd(self.index, cd=self.SKILL_COOLDOWN)
-
     def press_skill(self) -> None:
         self.send_skill_key(down_time=0.05)
         self.last_skill_time = self.now()
@@ -808,7 +807,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         sakiri = self.team_sakiri()
         buff_age = ""
         if sakiri is not None:
-            buff_age = f", sakiri's Q {self._elapsed(sakiri.last_ultimate_time):.1f}s before hers"
+            buff_age = f", sakiri's Q {self._buff_age(sakiri):.1f}s before hers"
         if spend_ultimate and self.ultimate_available():
             ultimate = bool(self.click_ultimate())
         self._heart_kept = not ultimate and (checkmate or self._heart_kept)
@@ -890,5 +889,9 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
                     break
         finally:
             self.task.mouse_up()
+        if begun is not None:  # its time stop ends with the last hits
+            self.task.lw_game_clock().add_stop(
+                self.now() - game_clock.CHECKMATE_STOP, game_clock.CHECKMATE_STOP
+            )
         self.sleep(0.01)
         return begun is not None

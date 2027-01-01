@@ -130,6 +130,9 @@ class FakeCombatChar:
     def now(self):
         return self.clock
 
+    def lw_skill_went_out(self):
+        self.skill_went_out_at = self.clock
+
     def is_cycle_full(self):
         return self._cycle_full
 

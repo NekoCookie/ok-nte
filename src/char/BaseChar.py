@@ -895,6 +895,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
                 self.sleep(wait)
             duration = self.clock.now() - start
             self.task.lw_add_freeze_duration(start, duration, cause="ultimate")  # [lw]
+            self.lw_note_ultimate_stop(start, duration)  # [lw]
             return duration
 
         self.task.wait_until(
@@ -927,6 +928,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
         )
         duration = self.clock.now() - start
         self.task.lw_add_freeze_duration(start, duration, cause="ultimate")  # [lw]
+        self.lw_note_ultimate_stop(start, duration)  # [lw]
         return duration
 
     def click_skill(

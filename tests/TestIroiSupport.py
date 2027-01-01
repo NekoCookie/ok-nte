@@ -26,6 +26,7 @@ def _team(*mates):
         chars=[],
         combat_session=object(),
         time_elapsed_accounting_for_freeze=lambda start: clock.now - start,
+        lw_game_seconds_since=lambda start: clock.now - start,
         last_dodge_time=lambda: clock.dodge,
         mouse_down=mock.Mock(),
         mouse_up=mock.Mock(),

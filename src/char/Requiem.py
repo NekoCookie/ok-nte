@@ -10,6 +10,7 @@ from ok import TaskDisabledException  # [lw]
 from src.combat import requiem_combo
 from src.combat.planner import ActionSlot, ActionTag, FollowupStep
 from src.Labels import Labels
+from src.lw import game_clock  # [lw]
 from src.lw.blackbird_coaxis import a5_waits_for  # [lw]
 from src.lw.blackbird_sub_dps import (
     setup_relay,
@@ -156,6 +157,7 @@ class Requiem(RequiemActionsMixin, MainDps):
     # 2026-10-16..18: 13 switches back within 2.3s took 0.3-3.3s and mostly landed 3.1-3.3s
     # after the skill; 13 from 3.9s on took 0.2-0.4s.
     REAL_SKILL_RETURN_LOCK = 3.2
+    LW_ULTIMATE_STOP = game_clock.REQUIEM_STOP  # [lw]
     REAL_SKILL_CD = 16.0  # 真技能固定16s CD(从释放起算);免费技能不影响, 不锚。
     # 真技能(伤害大头)放招瞬间常被闪避打断、按键没进CD。被打断后继续平A(打出闪避反击)
     # 并反复重试放招的最长时间; 超时仍没放进就本轮放弃, 下轮再试。不死等。

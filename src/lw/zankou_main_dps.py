@@ -5,6 +5,7 @@ from dataclasses import replace
 from src.char.BaseChar import _AvailableActionStatus
 from src.char.Zankou import Zankou
 from src.combat.planner import ActionSlot, ActionTag, FieldClaim, SwitchInGuard
+from src.lw import game_clock
 from src.lw.blackbird_sub_dps import (
     SetupStep,
     setup_relay,
@@ -23,6 +24,7 @@ from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.early_heavy import HOLD_AFTER_KEY, release_early_heavy
 from src.lw.nitsa_main_dps import zankou_overlap_claims
 from src.lw.requiem_zankou_axis import (
+    GOLD_SKILL_COOLDOWN,
     TAIL_PLAYS_FOR,
     coordinated_axis_settings,
     heavy_tail_left,
@@ -39,6 +41,7 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
 
     en_name = "Zankou Main DPS"
     cn_name = "残虹主C"
+    SKILL_COOLDOWN = GOLD_SKILL_COOLDOWN
     # Program guard: after an entry where the round let his ultimate go but it did not
     # (portrait ready, HUD not), the claim below rests instead of pulling him back at once.
     ULTIMATE_CLAIM_PAUSE = 5.0
@@ -240,6 +243,19 @@ class ZankouMainDps(LWCombatTestPolicyMixin, Zankou):
             self.sleep(0.05, checks=self.SleepChecks.NONE)
             self.task.next_frame()
         return True
+
+    def wait_second_ultimate(self):
+        ready = super().wait_second_ultimate()
+        self._second_ultimate_seen_at = clock.now() if ready else -1.0
+        return ready
+
+    def lw_ultimate_stop(self, measured: float) -> float:
+        pressed_at = clock.now() - measured
+        if abs(pressed_at - getattr(self, "_second_ultimate_seen_at", -99.0)) < 2.0:
+            return game_clock.ZANKOU_SECOND_STOP
+        if measured < game_clock.ZANKOU_LAST_SEEN_BY:
+            return game_clock.ZANKOU_LAST_STOP
+        return game_clock.ZANKOU_STOP
 
     def _wait_for_awakened_second_ultimate(self) -> bool:
         """RU Zankou's own second-Q wait (normal attacks meanwhile), so the two stay in step."""

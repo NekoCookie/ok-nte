@@ -51,7 +51,7 @@ from src import text_white_color
 from src.char.Blackbird import Blackbird
 from src.combat.planner import FieldClaim, FollowupStep, Planner
 from src.Labels import Labels
-from src.lw import blackbird_coaxis, nitsa_blackbird_axis
+from src.lw import blackbird_coaxis, game_clock, nitsa_blackbird_axis
 from src.lw.coaxis import (
     ZANKOU_MAIN_DPS_IMPL_ID,
     overlap_stint,
@@ -364,6 +364,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     SECOND_ULTIMATE_WAIT = 1.5
     SECOND_ULTIMATE_POLL_INTERVAL = 0.1
     DARK_STAR_REACTION_WAIT = 3.0
+    SKILL_COOLDOWN = 16.0
     WITCH_Q1_FREEZE = 2.6  # RU Blackbird's Q1 unfreeze wait, still recorded as the freeze
     MAIN_ULT_GONE_CONFIRM = 1.0  # a round ends once its ultimates read gone this long
     # A program guard, not a game value: a Scorch never recognised or a Sakiri who cannot
@@ -761,6 +762,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.skill_available()
         )
 
+    def lw_ultimate_stop(self, measured: float) -> float:
+        return game_clock.BLACKBIRD_Q2_STOP if self.in_ult else game_clock.BLACKBIRD_Q1_STOP
+
+    def lw_skill_cooldown_hint(self):
+        """Her plain E; the Witch form's enhanced one has no cooldown of its own."""
+
+        return None if self.in_ult else self.SKILL_COOLDOWN
+
     def _wait_ultimate_unfreeze(self, start, click=True):
         """Q1 opening an overlap Witch form: the Q1 stint inputs replace RU's attacks."""
 
@@ -774,6 +783,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         blackbird_coaxis.run_q1_stint(self, self.witch_stint_start - start)
         duration = min(self._stamp(), freeze_end) - start
         self.add_freeze_duration(start, duration)
+        self.lw_note_ultimate_stop(start, duration)
         return duration
 
     def _wait_q2_unfreeze(self, start, click):
@@ -788,6 +798,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         )
         duration = clock.now() - start
         self.task.lw_add_freeze_duration(start, duration, cause="ultimate")
+        self.lw_note_ultimate_stop(start, duration)
         return duration
 
     WITCH_FORM_CONFIRM_WAIT = 0.5  # RU's Witch-form detection wait on entry
@@ -1200,7 +1211,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
         if self.witch_q1_at < 0:
             return float("inf")
-        since = self.time_elapsed_accounting_for_freeze(self.witch_q1_at)
+        since = self.task.lw_game_seconds_since(self.witch_q1_at)
         return blackbird_coaxis.Q1_COOLDOWN - since
 
     def _q1_ready_after_skill(self) -> bool:
@@ -1482,7 +1493,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         ):
             # Report 367, 2026-12-31: she stood 13.8s to charge it and dealt 0.21 million.
             return False
-        remaining = SAKIRI_BUFF_DURATION - self._elapsed(
+        remaining = SAKIRI_BUFF_DURATION - self.task.lw_game_seconds_since(
             getattr(sakiri, "last_ultimate_time", -1.0)
         )
         return remaining <= 0

@@ -40,6 +40,7 @@ from src.lw.blackbird_sub_dps import (
 )
 from src.lw.combat_templates import SakiriBuffSupport
 from src.lw.field_claim_ext import lw_preemptive_field_claim
+from src.lw.game_clock import GameClock
 from src.lw.requiem_zankou_axis import (
     perform_zankou_combat_axis,
     run_zankou_opening_gold_skill,
@@ -98,6 +99,11 @@ class _Task:
         if start < 0:
             return 10000
         return _Clock.now - start - self.freeze
+
+    lw_game_seconds_since = time_elapsed_accounting_for_freeze
+
+    def lw_game_clock(self):
+        return GameClock()
 
 
 def _make_blackbird(task=None, ult_ready=True, second_ult_ready=True, skill_ready=True):

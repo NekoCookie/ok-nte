@@ -21,6 +21,7 @@ it takes pushed that ultimate out of the Dark Star twice out of twice.
 from src.char.Iroi import Iroi
 from src.char.Support import Support
 from src.combat.planner import Planner
+from src.lw import game_clock
 from src.lw.combat_test_policy import LWCombatTestPolicyMixin
 from src.lw.own_health import low_health
 from src.lw.zankou_iroi_team import iroi_claims
@@ -38,6 +39,8 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
     cn_name = "伊洛伊辅助"
 
     BUFF = 20.0
+    SKILL_COOLDOWN = 12.0
+    LW_ULTIMATE_STOP = game_clock.IROI_STOP
     RENEW_FROM = 1.0  # seconds of the buff left
     SKILL_TO_ULTIMATE = 0.8
     SHOOTING_HOLD = 1.5  # after the Q is seen over
@@ -62,7 +65,7 @@ class IroiSupport(LWCombatTestPolicyMixin, Iroi):
         self._sync_session()
         if self._buff_at is None:
             return 0.0
-        return self.BUFF - self.time_elapsed_accounting_for_freeze(self._buff_at)
+        return self.BUFF - self.task.lw_game_seconds_since(self._buff_at)
 
     def shooting(self) -> bool:
         """Her shots are still on their way; her E would end them."""

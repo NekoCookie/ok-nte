@@ -16,6 +16,7 @@ from src.lw import nitsa_requiem_axis as axis
 from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
 from src.combat.planner import ActionSlot
 from src.lw import gap_fill
+from src.lw.game_clock import GameClock
 from src.lw.gap_fill import gap_fill_plan
 from src.lw.nitsa_main_dps import (
     NitsaMainDps,
@@ -164,6 +165,8 @@ def _team(game, chars=()):
         time_elapsed_accounting_for_freeze=lambda start: (
             10000 if start < 0 else game.now - start
         ),
+        lw_game_seconds_since=lambda start: 10000 if start < 0 else game.now - start,
+        lw_game_clock=lambda clock=GameClock(): clock,
         ultimate_available=lambda index: ready.get(type(task.chars[index]).__name__, False),
         last_dodge_time=lambda: game.last_dodge,
         can_element_react=lambda _a, _b: True,

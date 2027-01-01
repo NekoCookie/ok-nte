@@ -112,7 +112,7 @@ def nitsa_quick_skill(nitsa) -> bool:
 
     if not nitsa.skill_available() or not _press_until_dark(nitsa, nitsa.press_skill):
         return False
-    nitsa.skill_went_out()
+    nitsa.lw_skill_went_out()
     nitsa.sleep(SKILL_LEAVE)
     return True
 
@@ -164,7 +164,7 @@ def nitsa_string(nitsa, *, stop, hand_over=lambda: False, stay=lambda: False) ->
         if ready and not nitsa.charged:
             tried, cast = True, _press_until_dark(nitsa, nitsa.press_skill)
             if cast:
-                nitsa.skill_went_out()
+                nitsa.lw_skill_went_out()
             nitsa.logger.info(f"nitsa E pressed, icon went dark {cast}")
             third = nitsa.now() + (
                 NITSA_THIRD_AFTER_SKILL if cast else NITSA_THIRD - SWITCH_CONFIRM

@@ -17,6 +17,7 @@ from src.char.custom.CustomCharManager import CustomCharManager
 from src.lw import current_char_number, field_element
 from src.lw.boss_break import BossBreakMixin
 from src.lw.early_heavy import EarlyHeavyMixin
+from src.lw.game_clock import GameClock
 from src.lw.long_press_diag import LongPressDiagMixin
 from src.lw.pre_combat_zankou import PreCombatZankouMixin
 from src.lw.task_preempt import trigger_yield_reason
@@ -310,14 +311,24 @@ class CombatExtMixin(
                 f"deduct={deduct:.2f}s{' (intro not deducted)' if freeze_time == -100 else ''}"
             )
 
+    def lw_game_clock(self) -> GameClock:
+        game_clock = self.__dict__.get("_lw_game_clock")
+        if game_clock is None:
+            game_clock = self._lw_game_clock = GameClock()
+        return game_clock
+
+    def lw_game_seconds_since(self, start) -> float:
+        """For cooldowns and buffs; what paces input stays on RU's measured freezes."""
+
+        return self.lw_game_clock().since(start)
+
     def lw_get_cd(self, box_name, char_index, cds):
         """Apply LW unknown-CD and diagnostic rules to the current RU CD snapshot."""
 
         if box_name not in cds:
             return self.UNKNOWN_CD_SECONDS
         anchor_time = cds.get(f"{box_name}_time", cds.get("time"))
-        time_elapsed = self.time_elapsed_accounting_for_freeze(anchor_time)
-        result = cds[box_name] - time_elapsed
+        result = cds[box_name] - self.lw_game_seconds_since(anchor_time)
         if self.SKILL_CD_DIAG:
             self._log_cd_estimate(box_name, char_index, cds, result)
         return result
@@ -897,7 +908,7 @@ class CombatExtMixin(
 
         for number, read_at in reversed(self.cds.get(char_index, {}).get("skill_reads", ())):
             if number <= longest:
-                return number - self.time_elapsed_accounting_for_freeze(read_at)
+                return number - self.lw_game_seconds_since(read_at)
         return None
 
     def _box_ready_no_number(self, box):
@@ -1072,7 +1083,7 @@ class CombatExtMixin(
             est = {}
             for box in ("skill", "ultimate"):
                 if box in cds and (box + "_time") in cds:
-                    elapsed = self.time_elapsed_accounting_for_freeze(cds[box + "_time"])
+                    elapsed = self.lw_game_seconds_since(cds[box + "_time"])
                     est[box] = cds[box] - elapsed
             self._switch_in_pending = {"index": index, "est": est, "at": clock.now()} if est else None
         except Exception as e:

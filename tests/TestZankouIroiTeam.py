@@ -48,6 +48,7 @@ def _team(classes=TEAM, **config):
         combat_session=object(),
         get_task_by_class=lambda _cls: settings,
         time_elapsed_accounting_for_freeze=lambda start: clock.now - start,
+        lw_game_seconds_since=lambda start: clock.now - start,
     )
     task.get_current_char = lambda raise_exception=False: next(
         (char for char in task.chars if char.is_current_char), None

@@ -344,7 +344,7 @@ def _queue_skill(nitsa, key: float) -> bool:
         nitsa.task.next_frame()
         dark = 0 if nitsa.skill_available() else dark + 1
         if dark >= 2:
-            nitsa.skill_went_out()
+            nitsa.lw_skill_went_out()
             return True
         nitsa.sleep(0.02)
     return False
@@ -358,7 +358,7 @@ def _skill_until_full(nitsa, key: float) -> bool:
         return True
     if not _press_until_dark(nitsa, nitsa.press_skill, until=key + SKILL_PRESS_LIMIT):
         return False
-    nitsa.skill_went_out()
+    nitsa.lw_skill_went_out()
     return _normals_until_full(nitsa)
 
 

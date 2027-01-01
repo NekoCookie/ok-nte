@@ -323,4 +323,5 @@ class Hotori(BaseChar):
         finally:
             duration = self.clock.now() - start - 0.1
             self.task.lw_add_freeze_duration(start, duration, cause="hotori ultimate")  # [lw]
+            self.lw_note_ultimate_stop(start, duration)  # [lw]
         return duration

@@ -164,7 +164,6 @@ class ResourceSupportMixin:
             if self.skill_available():
                 if self.click_skill(down_time=self.SKILL_DOWN_TIME):
                     self.logger.info(f"{type(self).__name__} 技能差{cd:.1f}s就绪, 等放完再走")
-                    self.task.note_skill_on_cd(self.index, cd=self.SKILL_COOLDOWN)
                     self.task.diag_cast(self.index, enter_at, "辅助技能等待→放成功")
                     return True
                 self.task.diag_cast(self.index, enter_at, "辅助技能等待→按键没发出, 放弃")
@@ -243,12 +242,9 @@ class ResourceSupportMixin:
         return self.plan(ultimate, skill, claims=claims, entry=entry)
 
     def _execute_support_skill(self, context=None):
-        """放招后锚定资源 CD；通用闪避打断恢复由 BaseChar.click_skill 处理。"""
+        """放招；记冷却和闪避打断恢复都由 BaseChar.click_skill 统一处理。"""
 
         if self.click_skill(down_time=self.SKILL_DOWN_TIME):
-            self.logger.info(
-                f"{type(self).__name__} skill cast (anchor cd {self.SKILL_COOLDOWN}s)"
-            )
-            self.task.note_skill_on_cd(self.index, cd=self.SKILL_COOLDOWN)
+            self.logger.info(f"{type(self).__name__} skill cast")
             return True
         return self._cast_skill_if_about_ready()

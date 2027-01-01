@@ -232,6 +232,7 @@ def _gold_skill_held_for_dark_star(char: "BaseChar") -> bool:
 
 def _note_gold_skill_cast(char: "BaseChar") -> None:
     char.lw_gold_skill_cast_at = clock.now()  # same clock as last_ultimate_time
+    char.lw_skill_went_out()
     task = getattr(char, "task", None)
     note = getattr(task, "lw_note_gold_skill", None)
     nullable_frame = getattr(getattr(task, "executor", None), "nullable_frame", None)
