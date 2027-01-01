@@ -174,6 +174,16 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
 
     # Haniel, the only one with this template: about her own Q and E, so in every team.
     SKILL_BEFORE_ULTIMATE = True
+    # Her E takes 1.5s and more on field; Blackbird's A5 was lost 3 times out of 3 (2027-01-01).
+    SKILL_FITS_A5_GAP = False
+
+    def _too_long_for_a5(self) -> bool:
+        from src.lw.blackbird_coaxis import a5_waits_for
+
+        return not self.SKILL_FITS_A5_GAP and a5_waits_for(self)
+
+    def skill_priority_ready(self):
+        return not self._too_long_for_a5() and super().skill_priority_ready()
 
     def click_ultimate(self, *args, **kwargs):
         """[lw] Haniel: E first, and Q only once E is on cooldown.
@@ -227,9 +237,13 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
         return self.task.off_field_ultimate_ready(self.index)
 
     def resource_field_claims(self, needs_probe):
+        from src.lw.blackbird_coaxis import a5_waits_for
         from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 
-        if self.ultimate_buff_pending():
+        if self._too_long_for_a5():
+            return []
+        # Her Q is reserved while A4 waits: called in for it she only stood there (2027-01-01).
+        if self.ultimate_buff_pending() and not a5_waits_for(self):
             if self._support_setting_enabled(
                 RequiemCombatConfigTask.CONF_SUPPORT_ULTIMATE_PREEMPTION
             ):
@@ -329,6 +343,7 @@ class SakiriBuffSupport(BuffSupport):
     SKILL_DOWN_TIME = 0.25
     SKILL_COOLDOWN = 16.0  # 早雾技能CD 16s
     SKILL_BEFORE_ULTIMATE = False
+    SKILL_FITS_A5_GAP = True
 
     def skill_available(self, *args, **kwargs):
         return not nitsa_skips_sakiri_skill(self) and super().skill_available(*args, **kwargs)

@@ -4,9 +4,13 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from src.combat.planner import ActionIntent, CombatPlan, CombatPlanner
 from src.lw import blackbird_coaxis, gap_fill
 from src.lw import nitsa_blackbird_axis as axis
 from src.lw.blackbird_sub_dps import BlackbirdSubDps
+from src.lw.combat_templates import BuffSupport, SakiriBuffSupport
+from tests.TestBuffSupportPlan import make_buff
+from tests.TestCombatPlanner import FakeTask, PublicApiChar
 from tests.TestNitsaMainDps import _Game, _team
 
 
@@ -179,6 +183,77 @@ class TestHerPart(unittest.TestCase):
         team = run_gap(kept, points=100)
         self.assertEqual(team.nitsa.click_ultimate.call_count, 2)
         self.assertFalse(team.nitsa._heart_kept)
+
+
+class TestUltimatesInTheGap(unittest.TestCase):
+    """While A4 waits for A5 the teammates' ultimates are reserved."""
+
+    def test_the_reservation_ends_before_nitsa_bursts(self):
+        # Live 2026-12-31 to 2027-01-01: her Q went out in 2 of 30 fights with Blackbird.
+        waiting = []
+
+        def burst(team):
+            team.nitsa._burst.side_effect = lambda: waiting.append(
+                blackbird_coaxis.a5_stint_pending(team.black)
+            )
+
+        run_gap(burst, points=100)
+        self.assertEqual(waiting, [False])
+
+    def test_an_ultimate_goes_out_as_soon_as_the_stage_is_left(self):
+        task, results = FakeTask(), []
+        task.is_cycle_full = lambda: False
+
+        def press(_context):
+            blackbird_coaxis.reserve_team_ultimates(black, black.combat_context)
+            results.append(bool(mate.click_ultimate()))
+            black.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+            results.append(bool(mate.click_ultimate()))
+            return True
+
+        def plan(char, _context):
+            registered = char.plan()
+            char.register_ultimate(registered)  # as Nitsa does beside Blackbird
+            return registered
+
+        gap = ActionIntent(name="gap", tags=set(), execute=press)
+        black = PublicApiChar(task, 0, "black", lambda *_a: CombatPlan([gap]))
+        mate = PublicApiChar(task, 1, "mate", plan)
+        black.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
+        task.chars = [black, mate]
+        planner = CombatPlanner(task)
+        planner.reset(task.chars)
+        planner.decide_switch(black)  # her plan is known, as in every fight
+        planner.perform_current_char(black)
+        self.assertEqual(results, [False, True])
+        self.assertEqual(mate.ultimate_clicked, 1)
+
+    def support(self, template, stage, ult_ready):
+        black = BlackbirdSubDps.__new__(BlackbirdSubDps)
+        black.is_dead, black.witch_axis_stage = False, stage
+        support = make_buff(ult_ready=ult_ready, buff_pending=ult_ready)
+        support.__class__ = template
+        support.should_switch_for_ready_skill = lambda: True
+        support._support_setting_enabled = lambda _key: True
+        support.task = SimpleNamespace(chars=[support, black])
+        return support
+
+    def test_haniel_is_not_called_in_while_a5_waits(self):
+        # Live 2027-01-01 20:09:11: called for her reserved Q she stood 3s and A5 was lost.
+        for stage, called in (
+            (blackbird_coaxis.STAGE_SECOND, False),
+            (blackbird_coaxis.STAGE_FIRST, True),
+        ):
+            for ult_ready in (True, False):
+                with self.subTest(stage=stage, ult_ready=ult_ready):
+                    haniel = self.support(BuffSupport, stage, ult_ready)
+                    self.assertEqual(bool(haniel.resource_field_claims(False)), called)
+                    self.assertEqual(haniel.skill_priority_ready(), called)
+
+    def test_sakiri_only_keeps_her_reserved_ultimate_back(self):
+        sakiri = self.support(SakiriBuffSupport, blackbird_coaxis.STAGE_SECOND, True)
+        reasons = [c.reason for c in BuffSupport.resource_field_claims(sakiri, False)]
+        self.assertEqual(reasons, ["support skill resource ready"])
 
 
 class TestDodgeInTheGap(unittest.TestCase):

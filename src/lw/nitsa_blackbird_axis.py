@@ -90,10 +90,12 @@ def perform_axis(blackbird, context):
         return done
     if _fill_up(nitsa):
         nitsa.gap_points = 0
-        _burst(nitsa)
-        back = _switch_back(blackbird)
+        # The burst outlasts A5, so she waits for it no longer: until then every teammate's Q is
+        # reserved, and Nitsa's went out in 2 of 30 fights (2026-12-31 to 2027-01-01).
         if blackbird.witch_axis_stage is not None:
             blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+        _burst(nitsa)
+        back = _switch_back(blackbird)
         if back:
             finish_axis_turn(blackbird, reason="nitsa burst in blackbird's gap")
         return True
@@ -240,8 +242,7 @@ def _normals(nitsa, leave: float) -> bool:
 def _burst(nitsa) -> None:
     """Her Q goes at once, buff or not: nobody calls her back for a kept one in this team.
 
-    Twice (2026-12-31 06:18:42, 2027-01-01 04:50:37) it was refused in the very frame after
-    Checkmate, so one failure does not end the second look.
+    One failure does not end the second look.
     """
 
     if not nitsa._burst():
