@@ -10,6 +10,7 @@ from ok import TaskDisabledException  # [lw]
 from src.combat import requiem_combo
 from src.combat.planner import ActionSlot, ActionTag, FollowupStep
 from src.Labels import Labels
+from src.lw.blackbird_coaxis import a5_waits_for  # [lw]
 from src.lw.blackbird_sub_dps import (
     setup_relay,
     opening_burst_held,
@@ -391,7 +392,9 @@ class Requiem(RequiemActionsMixin, MainDps):
                 yield combo_continue
                 return
             # G技能: 图标变了=就绪, 第一优先级按G(在大招/技能之前); 按了就结束本轮决策。
-            if not real_ready and self._maybe_trigger_g_skill():  # [lw] real_ready
+            # [lw] 黑羽排着 A4 等着接 A5 时不按 G: 等图标确认约 1.4 秒, 2 次都断了 A5 (2026-12-29, 01-01)。
+            g_allowed = not real_ready and not a5_waits_for(self)
+            if g_allowed and self._maybe_trigger_g_skill():  # [lw] g_allowed
                 return
             # Test switch only disables E/Q. Keep G and an enabled coordinated axis intact
             # so the paired normal-attack timing can still be tested in actual combat.

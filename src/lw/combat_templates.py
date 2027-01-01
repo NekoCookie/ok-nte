@@ -109,6 +109,8 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
         return self.support_has_resource() or (include_probe and self.support_needs_probe())
 
     def should_stay_on_field(self):
+        from src.lw.blackbird_coaxis import a5_waits_for
+
         return (
             self.is_current_char
             and coaxis_idle_allowed(self)
@@ -116,6 +118,7 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
             and not self.is_cycle_full()
             and not self.should_yield_to_support()
             and not nitsa_wants_field(self)
+            and not a5_waits_for(self)
         )
 
     def should_force_off_field(self):
@@ -134,6 +137,8 @@ class MainDps(LWCombatTestPolicyMixin, BaseChar):
 
     def switch_next_char(self, post_action=None, free_intro=False):
         if self.should_stay_on_field():
+            # Live 2027-01-01 19:48:02: the ring entry was waited for a second time.
+            self.has_intro = False
             self.logger.debug("main dps stays on field during team downtime")
             return
         super().switch_next_char(post_action=post_action, free_intro=free_intro)

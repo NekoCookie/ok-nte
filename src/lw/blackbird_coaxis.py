@@ -262,6 +262,20 @@ def a5_stint_pending(char) -> bool:
     return stage == STAGE_SECOND
 
 
+def a5_waits_for(char) -> bool:
+    """A teammate's Blackbird has A4 queued and needs this character off the field for A5."""
+
+    from src.lw.blackbird_sub_dps import team_blackbird
+
+    blackbird = team_blackbird(char)
+    return (
+        blackbird is not None
+        and blackbird is not char
+        and not getattr(blackbird, "is_dead", False)
+        and a5_stint_pending(blackbird)
+    )
+
+
 def dodge_block_reason(char) -> str | None:
     """No automatic dodge from the queued A4 to the end of the heavy, unless health is low."""
 

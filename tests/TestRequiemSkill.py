@@ -18,6 +18,8 @@ from src.char.BaseChar import BaseChar
 from src.char.Requiem import Requiem
 from src.combat.BaseCombatTask import BaseCombatTask
 from src.combat.planner import ActionResult, ActionSlot, CombatPlanner, ExpectedEntry
+from src.lw import blackbird_coaxis
+from src.lw.blackbird_sub_dps import BlackbirdSubDps
 from src.lw.requiem_g_skill import MAX_INPUTS, trigger_ready_g
 from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 from src.utils import clock as src_clock
@@ -146,6 +148,50 @@ class TestRequiemSkillBeforeG(unittest.TestCase):
                 requiem = self.run_entry(**state)
                 requiem._run_double_4a_outside.assert_called_once()
                 requiem.cast_real_skill.assert_not_called()
+
+
+class TestRequiemInBlackbirdsGap(unittest.TestCase):
+    """Live 2027-01-01 19:47:58: 5.3s on field while Blackbird's A4 waited for A5."""
+
+    def test_no_g_while_blackbirds_a5_waits(self):
+        for waits in (True, False):
+            with self.subTest(waits=waits):
+                requiem = make_requiem(FakeClock(), skill_available=False)
+                with mock.patch("src.char.Requiem.a5_waits_for", return_value=waits):
+                    run_requiem_plan(requiem)
+                self.assertEqual(requiem._maybe_trigger_g_skill.called, not waits)
+
+    def test_a_ready_real_skill_still_goes_out(self):
+        requiem = make_requiem(FakeClock())
+        requiem.cast_real_skill = mock.MagicMock(return_value=True)
+        with mock.patch("src.char.Requiem.a5_waits_for", return_value=True):
+            run_requiem_plan(requiem)
+        requiem.cast_real_skill.assert_called_once()
+
+    def staying_requiem(self, stage):
+        requiem = make_requiem(FakeClock(), skill_available=False)
+        blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
+        blackbird.is_dead, blackbird.witch_axis_stage = False, stage
+        requiem.task.chars = [requiem, blackbird]
+        requiem.task.switch_next_char = mock.MagicMock()
+        requiem.is_current_char = requiem.has_intro = True
+        requiem.is_cycle_full = mock.MagicMock(return_value=False)
+        requiem.should_force_off_field = mock.MagicMock(return_value=False)
+        with (
+            mock.patch("src.lw.combat_templates.coaxis_idle_allowed", return_value=True),
+            mock.patch("src.char.Requiem.clear_coaxis_handoff"),
+        ):
+            requiem.switch_next_char()
+        return requiem
+
+    def test_staying_on_field_ends_the_ring_entry(self):
+        requiem = self.staying_requiem(blackbird_coaxis.STAGE_FIRST)
+        requiem.task.switch_next_char.assert_not_called()
+        self.assertFalse(requiem.has_intro)
+
+    def test_she_does_not_stay_while_blackbirds_a5_waits(self):
+        requiem = self.staying_requiem(blackbird_coaxis.STAGE_SECOND)
+        requiem.task.switch_next_char.assert_called_once()
 
 
 class TestRequiemWithNitsa(unittest.TestCase):
