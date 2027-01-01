@@ -570,7 +570,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
             - 切人评分使用 skill_available() 判断技能是否就绪。
             - planner 根据动作槽位和 reservation 检查是否允许释放。
             - 固定执行 self.click_skill(...), 不接受 execute 替换。
-            - down_time 默认保持 0.01 秒, 其余释放参数沿用 click_skill() 的默认值。
+            - down_time 默认 0.05 秒, 其余释放参数沿用 click_skill() 的默认值。
               释放参数写在返回动作的调用处, 含义见 click_skill()。
             - 如果计划中的动作也应使用指定参数, 先绑定再加入计划。
               plan.add() 只追加动作, 不会替换已经登记的版本。
@@ -589,7 +589,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
             reason=reason,
             can_execute=can_execute,
             availability=self.skill_available,
-            down_time=0.01,
+            down_time=0.05,  # [lw] 0.01s is shorter than a frame: 13 of 28 presses were lost
         )
         if plan is not None:
             plan.add(action)
@@ -1012,7 +1012,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
     def click_arc(self):
         return self.send_arc_key()
 
-    def send_skill_key(self, after_sleep=0, interval=-1, down_time=0.01, action_name=None):
+    def send_skill_key(self, after_sleep=0, interval=-1, down_time=0.05, action_name=None):  # [lw]
         """发送技能按键。
 
         Args:
@@ -1029,7 +1029,7 @@ class BaseChar(CharExtMixin):  # [lw] 插入用户扩展基类
             action_name=action_name,
         )
 
-    def send_arc_key(self, after_sleep=0, interval=-1, down_time=0.01):
+    def send_arc_key(self, after_sleep=0, interval=-1, down_time=0.05):  # [lw]
         """发送弧盘技能的按键。
 
         Args:

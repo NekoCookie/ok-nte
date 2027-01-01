@@ -13,7 +13,9 @@ class ResourceSupportMixin:
     # 刚用过资源后的防抖间隔，仅防止切出瞬间又被判有资源。
     RESOURCE_RECHECK_AFTER_USE_INTERVAL = 4.0
     ULTIMATE_COMBAT_SETTLE_TIMEOUT = 0.8
-    SKILL_DOWN_TIME = 0.01
+    # Live 2027-01-01 at 45-55 fps, eight characters: held 0.01s the game missed 13 of 28 first
+    # E presses, held 0.05s none of 27. A missed one costs 0.2-1.7s.
+    SKILL_DOWN_TIME = 0.05
     SKILL_COOLDOWN = 20.0
     SKILL_ABOUT_READY_WAIT = 1.0
     last_use_had_ultimate = True

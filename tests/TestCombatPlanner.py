@@ -4303,7 +4303,7 @@ class TestCombatPlannerCompatibility(_PlannerTestCase):
 
         self.assertTrue(route.is_fulfilled)
         self.assertEqual((a.skill_clicked, a.ultimate_clicked), (1, 0))
-        self.assertEqual(a.events[0][1], 0.01)
+        self.assertEqual(a.events[0][1], 0.05)  # [lw]
         self.assertFalse(planner.context_for(a).is_slot_available(a, ActionSlot.SKILL))
 
     def _action(
@@ -4771,7 +4771,7 @@ class TestCombatPlannerCompatibility(_PlannerTestCase):
         skill(post_sleep=0.2).run(context)
         skill(0.3, post_sleep=0.4).run(context)
 
-        self.assertEqual(calls, [(0.01, 0), (0.01, 0.2), (0.3, 0.4)])
+        self.assertEqual(calls, [(0.05, 0), (0.05, 0.2), (0.3, 0.4)])  # [lw]
 
     def test_different_parameters_do_not_bypass_entry_deduplication(self):
         task = FakeTask()

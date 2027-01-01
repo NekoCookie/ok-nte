@@ -151,7 +151,7 @@ class CharExtMixin(_CharProxy):
         if not (cast_at > 0 and self.task.last_dodge_time() >= cast_at):
             return False
 
-        down_time = 0.01 if down_time is None else down_time
+        down_time = 0.05 if down_time is None else down_time
         duration = self.SKILL_SETTLE_MAX_DURATION if max_duration is None else max_duration
         self.logger.info("放招后触发闪避, 留场结算技能(校准/补放)")
         deadline = clock.now() + duration

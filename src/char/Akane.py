@@ -60,7 +60,7 @@ class Akane(BaseChar):
         return self.click_skill(down_time=self.skill_down_time, post_sleep=0.2)
 
     def cast_second_skill(self):
-        return self.click_skill(down_time=0.01)
+        return self.click_skill(down_time=0.05)  # [lw]
 
     def perform_ult_combo(self):
         timer = self.clock.timer(timeout=13)
