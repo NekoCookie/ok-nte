@@ -603,7 +603,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     f"{blackbird_coaxis.q2_rounds(self)} rounds, "
                     f"dark star opening {opens_dark_star})"
                 )
-                yield close_witch
+                if self.witch_form_on_screen(confirm_wait=self.WITCH_FORM_CONFIRM_WAIT) is False:
+                    # Live 2027-01-02 00:38:31: it had run out, this Q opened the next form and
+                    # was taken for the Q2 that closes one.
+                    self.logger.info("blackbird witch form ran out before Q2")
+                else:
+                    yield close_witch
                 self.end_witch_axis()
                 if self.sakiri_q_goes_now():
                     self.logger.info("sakiri's ready ultimate goes before blackbird's E and Q1")
@@ -1177,6 +1182,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         if self.witch_stint_start >= 0:
             used += self._elapsed(self.witch_stint_start)
         return used
+
+    def witch_form_ran_out(self) -> bool:
+        return self.witch_field_time() >= self.ULT_DURATION
 
     def witch_q2_at(self) -> float:
         lead = blackbird_coaxis.seconds(self, blackbird_coaxis.WITCH_Q2_LEAD)

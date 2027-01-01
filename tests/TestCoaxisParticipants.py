@@ -1265,6 +1265,14 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assert_clicked_until_skill(char, [])  # no E or heavy
         self.assertAlmostEqual(char.clock, UNLOCK_LIMIT, delta=0.06)
 
+    def test_a_stint_ends_once_the_witch_form_has_run_out(self):
+        # Live 2027-01-02 00:38:28: she went on for 2.7s out of the form.
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND, unlock_taps=99)
+        char.witch_form_ran_out = lambda: char.clock >= 1.0
+        self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assert_clicked_until_skill(char, [])
+        self.assertAlmostEqual(char.clock, 1.0, delta=0.15)
+
     def test_a_switch_in_flash_of_the_icon_is_not_pressed(self):
         # Logs: back from Zankou the icon flashes lit 0.09-0.36s after the switch while the
         # E cannot be cast; reads in the first 0.5s are ignored, a later one counts at once.
@@ -1646,6 +1654,31 @@ class TestBlackbirdOverlap(unittest.TestCase):
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", heavy_stint):
             _run_entry(blackbird)
         return team, casts
+
+    def test_a_witch_form_that_ran_out_is_not_closed_with_the_next_q1(self):
+        # Live 2027-01-02 00:38:31: that Q opened a new form and it was taken for closed.
+        for on_screen, expected in ((False, ["E", "Q1"]), (True, ["Q2", "E", "Q1"]), (None, ["Q2", "E", "Q1"])):
+            with self.subTest(on_screen=on_screen):
+                team, casts = self.witch_team()
+                team.state["main_ult"] = team.state["zankou_ult"] = False
+                blackbird = team.blackbird
+                blackbird.witch_field_used = 15.5
+                blackbird.sync_witch_form_with_screen = lambda _coaxis: None
+                blackbird.witch_form_on_screen = lambda on_screen=on_screen, **_kw: on_screen
+
+                def click_ultimate(blackbird=blackbird, casts=casts, team=team):
+                    casts.append("Q2" if blackbird.in_ult else "Q1")
+                    team.state["ult"] = blackbird.in_ult
+                    return True
+
+                blackbird.click_ultimate = click_ultimate
+                team.state["ult"] = True
+                with mock.patch.object(
+                    blackbird_coaxis, "perform_blackbird_axis", return_value=True
+                ):
+                    _run_entry(blackbird)
+                self.assertEqual(casts, expected)
+                self.assertTrue(blackbird.in_ult)
 
     def test_beside_nitsa_the_new_witch_form_gets_its_own_stint_after_q1(self):
         # Live 2027-01-02 00:09:18: the planner skipped the second overlap of one entry, her full

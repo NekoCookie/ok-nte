@@ -840,6 +840,7 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
     start = char.now()
     attack_after = start
     give_up_at = start + seconds(char, SKILL_UNLOCK_LIMIT)
+    ran_out = getattr(char, "witch_form_ran_out", None)
     while skills_disabled or not icon.lit():
         if char.now() >= give_up_at:
             if skills_disabled:
@@ -848,6 +849,9 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
                 f"blackbird enhanced skill still locked after {char.now() - start:.2f}s; "
                 "skipping it and the heavy"
             )
+            return SKILL_MISSED
+        if not skills_disabled and callable(ran_out) and ran_out():
+            char.logger.info("blackbird witch form ran out; the enhanced skill is gone")
             return SKILL_MISSED
         a3_heard_at = cue_heard_at(getattr(char, "task", None), BLACKBIRD_A3)
         if not skills_disabled and a3_heard_at >= start + RESTARTED_A3_AFTER:
