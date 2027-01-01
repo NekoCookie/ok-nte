@@ -240,7 +240,9 @@ SWITCH_BACK_WITHIN = 1.0  # s from the switch key
 # User 2026-12-26: after a perfect dodge her second normal is A3 (counter -> A3), usually the
 # third (A1 -> A2 -> A3). Battle reports 2026-12-26, 17 entries: A3 lands 1.47-1.73s after the
 # dodge key in 13 of them, whenever the switch showed; she leaves once it has landed.
-EVADE_A3_QUEUED = 1.9
+# Unheard, the stay runs 0.1s longer with Nitsa in the gaps. A3 landed 1.36-1.74s after the dodge
+# key in 16 reports up to 2027-01-01; from 1.9s she left 0.5s after it and lost A5 (20:33:31).
+EVADE_A3_QUEUED = 1.75
 # Its sound came 1.51-1.90s after the dodge key (7 entries). Live 2027-01-01 20:20:38 it came 16ms
 # before the usual time to listen from: "not heard", she left 0.5s late and lost A5.
 EVADE_A3_HEARD_FROM = 1.2

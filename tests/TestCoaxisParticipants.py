@@ -1126,7 +1126,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         for dodge_at, result, shown_at, expected in (
             (100.12, perfect, 100.65, a3_queued - 100.65),
             (100.12, perfect, 100.9, a3_queued - 100.9),
-            (100.12, perfect, 100.2, full),  # never longer than the plain string
+            (100.12, perfect, 100.15, full),  # never longer than the plain string
             (100.12, ordinary, 100.65, full),  # A1 or A2 follows an ordinary dodge
             (99.0, perfect, 100.65, full),  # a dodge before the switch was not hers
             (0.0, None, 100.65, full),
