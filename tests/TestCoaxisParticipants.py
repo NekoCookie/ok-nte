@@ -2039,6 +2039,32 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertEqual(casts, expected)
                 self.assertTrue(blackbird.in_ult)
 
+    def test_dark_star_window_does_not_cut_q1_off_from_q2(self):
+        # Live 2027-01-02 01:51:49: Q1 was lit as Q2 ended, she left and came back 3.8s later.
+        for left in (-0.8, 1.5):
+            with self.subTest(left=left):
+                team, casts = self.witch_team()
+                team.state["main_ult"] = team.state["zankou_ult"] = False
+                blackbird = team.blackbird
+                blackbird.witch_field_used = 0.0
+                blackbird.witch_heavy_rounds = 2
+                ready_at = _Clock.now + left
+                blackbird.q1_cooldown_left = lambda ready_at=ready_at: ready_at - _Clock.now
+                blackbird.skill_available = lambda *_a, casts=casts: "E" not in casts
+
+                def normals(seconds, *_a, **_k):
+                    _Clock.now += seconds
+
+                def ready(*_a, blackbird=blackbird, ready_at=ready_at):
+                    return blackbird.in_ult or _Clock.now >= ready_at
+
+                blackbird.continues_normal_attack = normals
+                blackbird.ultimate_available = ready
+                with mock.patch.object(blackbird, "setup_step", return_value=SetupStep.WINDOW):
+                    self.enter(blackbird)
+                self.assertEqual(casts, ["Q2", "E", "Q1"])
+                self.assertTrue(blackbird.in_ult)
+
     def test_witch_overlap_plays_through_the_sakiri_step(self):
         # Live loop: her Q1 went out in the Sakiri step, then Zankou and Blackbird both
         # relayed the round to each other while Sakiri could not come in for A4's sake.

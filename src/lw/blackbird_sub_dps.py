@@ -397,11 +397,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         # The combat her state belongs to; a later combat does not inherit it.
         self.state_session = getattr(self.task, "combat_session", None)
         coaxis_enabled = bool(coordinated_axis_partners(self, context))
+        q1_follows_q2 = False  # this entry closed the Witch form and goes on to E -> Q1
 
         def resource_turn_allowed(_):
             if self.lw_skills_disabled_for_test():
                 return False
-            if coaxis_enabled and self.q1_goes_now():
+            if coaxis_enabled and (q1_follows_q2 or self.q1_goes_now()):
                 # She is a main DPS too: E (when ready) -> Q1 is not held back by the Dark
                 # Star window or any round step (user rule: her Q1, enhanced E and Q2 matter
                 # more than Q1 catching Sakiri's buff).
@@ -559,6 +560,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             yield coaxis
 
         def entry():
+            nonlocal q1_follows_q2
             if (
                 self.stint_opens_dark_star
                 and context is not None
@@ -621,9 +623,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     return
                 # Out of the Witch form her plain E can open Dark Star right away now.
                 opens_dark_star = opens_dark_star or self.setup_step() is SetupStep.OPEN
-                if not (
-                    opens_dark_star or self.ultimate_available() or self._q1_ready_after_skill()
-                ):
+                # Asked again: q1_now is from her entry, when the form was still on. Live
+                # 2027-01-02 01:51:49 the Dark Star window sent her off with Q1 lit.
+                q1_follows_q2 = q1_now = self.q1_goes_now() or self._q1_ready_after_skill()
+                if not (opens_dark_star or q1_now):
                     # Q1 still charging after Q2; leave instead of trying it.
                     yield coaxis
                     return
