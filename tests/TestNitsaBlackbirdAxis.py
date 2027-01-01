@@ -175,6 +175,27 @@ class TestHerPart(unittest.TestCase):
                 self.assertEqual(team.black.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
                 self.assertEqual(team.nitsa.gap_points, 0)
 
+    def test_haniels_ready_ultimate_goes_before_the_burst(self):
+        # User 2027-01-01; simulated about 4% faster.
+        for ready in (True, False):
+            with self.subTest(ready=ready):
+                order = []
+
+                def prepare(team, ready=ready, order=order):
+                    haniel = mock.Mock(ultimate_buff_pending=lambda: ready)
+                    haniel.click_ultimate.side_effect = lambda: order.append("haniel") or True
+                    team.nitsa.team_haniel = lambda: haniel
+                    team.nitsa._burst.side_effect = lambda: order.append("burst") or True
+
+                team = run_gap(prepare, points=100)
+                self.assertEqual(order, ["haniel", "burst"] if ready else ["burst"])
+                self.assertEqual(team.entries[-1][0], team.black)
+
+    def test_no_burst_when_nitsa_does_not_come_back_from_haniels_buff(self):
+        nitsa = mock.Mock()
+        with mock.patch.object(axis, "_switch", side_effect=[True, False]):
+            self.assertFalse(axis._buff_before_burst(nitsa))
+
     def test_her_ultimate_gets_a_second_look_after_checkmate(self):
         def kept(team):
             team.nitsa._heart_kept = True
