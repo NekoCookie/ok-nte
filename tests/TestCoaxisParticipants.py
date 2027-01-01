@@ -1126,6 +1126,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
             (blackbird_coaxis.STAGE_SECOND, 100.2, 100.5, False, True),
             (blackbird_coaxis.STAGE_SECOND, 100.2, 100.5, True, False),
             (blackbird_coaxis.STAGE_SECOND, 100.2, 101.5, False, False),  # it never came
+            (blackbird_coaxis.STAGE_SECOND, 101.3, 101.5, False, False),  # 2.3s: A5 is lost
             (blackbird_coaxis.STAGE_SECOND, 98.0, 98.9, False, False),  # the key before she left
             (blackbird_coaxis.STAGE_FIRST, 100.2, 100.5, False, False),
             (None, 100.2, 100.5, False, False),
@@ -1141,6 +1142,40 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     self.assertIsNone(blackbird_coaxis.switch_back_block_reason(mate))
                     blackbird.left_with_low_health = False
                 self.assertEqual(reason is not None, blocked)
+
+    def test_back_too_late_for_a5_she_dodges_as_at_a1(self):
+        # Live 2027-01-01 22:02:21: back 2.43s after she left, hit for 22% waiting for no A5.
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        char.task.frame, char.witch_stint_end = None, 100.0
+        with mock.patch.object(blackbird_coaxis, "low_health", return_value=False):
+            for back_at, skill_at, blocked in (
+                (101.25, None, True),
+                (102.4, None, False),
+                (102.4, char.clock, True),  # her enhanced E did go out
+                (99.0, None, True),  # she has not been called back yet
+            ):
+                with self.subTest(back_at=back_at, skill_at=skill_at):
+                    char.switch_in_key_at, char.enhanced_skill_key_at = back_at, skill_at
+                    for in_tail in (False, True):  # set as soon as she waits for her E
+                        char.heavy_tail_running = in_tail
+                        reason = blackbird_coaxis.dodge_block_reason(char)
+                        self.assertEqual(reason is not None, blocked)
+
+    def test_a_stint_back_too_late_for_a5_dodges_all_along(self):
+        for back_at, blocked in ((49.9, True), (52.4, False)):
+            with self.subTest(back_at=back_at):
+                char = self.attack_char(blackbird_coaxis.STAGE_SECOND, unlock_taps=99)
+                char.task.frame, seen, attack = None, [], char.normal_attack
+                char.witch_stint_end, char.switch_in_key_at = 49.0, back_at
+
+                def normal_attack(char=char, seen=seen, attack=attack):
+                    seen.append(blackbird_coaxis.dodge_block_reason(char) is not None)
+                    return attack()
+
+                char.normal_attack = normal_attack
+                with mock.patch.object(blackbird_coaxis, "low_health", return_value=False):
+                    self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertEqual(set(seen), {blocked})
 
     def test_her_health_is_read_as_she_leaves(self):
         # Live 2027-01-01 21:19:02: back on 27%, the stand-in's full bar kept the dodge off.

@@ -241,6 +241,10 @@ PLAIN_OVERLAP_NORMALS = 1.0
 # While the switch back to her is on its way a dodge makes it 0.85s instead of 0.37s (601
 # switches) and A5 is lost.
 SWITCH_BACK_WITHIN = 1.0  # s from the switch key
+# With the key back later than this after she left, A5 never went on (17 gaps, 15 of them behind a
+# ring entry of 2.3s): she starts over at A1 and dodges as usual there. Before, she took 4 hits
+# for nothing, 22% of her health each time on 2027-01-01 at 21:24:42 and 22:02:21.
+A5_BACK_WITHIN = 1.6
 # From its key the last of the enhanced E's four hits lands after 0.92s (124 casts; 95% within
 # 1.13s, so a dodge at 1.0s now and then costs that one). A hit comes 0.41s after its warning sound
 # (0.30-0.51s, 48 of them), so one heard in the E's last 0.35s lands in the heavy: that dodge waits
@@ -295,6 +299,13 @@ def a5_waits_for(char) -> bool:
     )
 
 
+def _a5_is_lost(blackbird) -> bool:
+    """She was called back too late for the queued A4 to go on."""
+
+    left_at = getattr(blackbird, "witch_stint_end", -1.0)
+    return left_at > 0 and getattr(blackbird, "switch_in_key_at", -1.0) - left_at > A5_BACK_WITHIN
+
+
 def stand_in_until(char) -> float | None:
     """When whoever stands in for her presses the key back, so that A5 still goes on.
 
@@ -319,6 +330,8 @@ def dodge_block_reason(char) -> str | None:
     if not (a5_stint_pending(char) or getattr(char, "heavy_tail_running", False)):
         return None
     key_at = getattr(char, "enhanced_skill_key_at", None)
+    if key_at is None and _a5_is_lost(char):
+        return None
     if key_at is not None and char.now() - key_at >= ENHANCED_SKILL_HITS_FOR:
         return None
     if low_health(char.task.frame):
@@ -347,6 +360,8 @@ def switch_back_block_reason(char) -> str | None:
     key_at = getattr(blackbird, "switch_in_key_at", -1.0)
     left_at = getattr(blackbird, "witch_stint_end", -1.0)
     if key_at <= left_at or blackbird.now() - key_at > SWITCH_BACK_WITHIN:
+        return None
+    if _a5_is_lost(blackbird):
         return None
     # The bar on screen is the stand-in's; hers was read as she left.
     if low_health(char.task.frame) or getattr(blackbird, "left_with_low_health", False):
