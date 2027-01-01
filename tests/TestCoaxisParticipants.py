@@ -1252,6 +1252,20 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertLess(char.clock, max(101.5, shown_at) + 0.15)
                 self.assertTrue([e for e in char.events if e[0] == "tap"])
 
+    def test_a_late_counter_sound_does_not_hide_the_a3_of_the_counter(self):
+        # Live 2027-01-02 01:15:11: key at 10.12, its sound at 10.88, A3 at 11.93 "not heard".
+        char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
+        char._lw_config()[blackbird_coaxis.A1_A4] = 1.7
+        char.clock, char.switch_in_requested_at = 111.31, 109.15
+        char.task.last_dodge_time = lambda: 110.88
+        char.task.lw_last_dodge_key_time = lambda: 110.12
+        char.task.last_sound_dodge_outcome = lambda: SoundDodgeOutcome(True, "", 0.0)
+        char.task.lw_sound_cue_heard_at = lambda _name: 111.93 if char.clock >= 111.93 else 0.0
+        with mock.patch.object(blackbird_coaxis, "cues_work", return_value=True):
+            self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assertLess(char.clock, 112.05)
+        self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+
     def test_skill_test_mode_keeps_the_plain_normals_with_a_lit_icon(self):
         char = self.attack_char(blackbird_coaxis.STAGE_FIRST)
         char.lw_skills_disabled_for_test = lambda: True

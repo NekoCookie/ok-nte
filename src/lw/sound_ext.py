@@ -238,6 +238,7 @@ class SoundContextExtMixin:
         self._lw_counter_sound_consumed = False
         self._lw_counter_sound_quiet_frames = 0
         self._lw_manual_perfect_dodge_time = 0.0
+        self._lw_manual_perfect_key_time = 0.0
         self._lw_pending_manual_perfect_wall = 0.0
         self._lw_pending_manual_perfect_monotonic = 0.0
         self._lw_last_dodge_outcome = None
@@ -420,6 +421,10 @@ class SoundContextExtMixin:
         except Exception as exc:
             logger.error(f"Character sound-dodge preparation failed: {exc}")
 
+    # The counter sound of an automatic dodge comes up to 1.04s after its key (about 130 of them
+    # in the logs to 2027-01-02, most at 0.6-0.9s), later than its confirmation waits.
+    LATE_COUNTER_SOUND = 1.1
+
     def lw_resolve_manual_perfect_dodge(self, task=None) -> bool:
         self._lw_prepare_current_char_for_sound_dodge(task)
         with self._context_lock:
@@ -431,7 +436,11 @@ class SoundContextExtMixin:
             anchor_monotonic = time.monotonic()
         if manual_wall <= 0:
             manual_wall = clock.now()
-        self._lw_manual_perfect_dodge_time = manual_wall
+        self._lw_manual_perfect_dodge_time = self._lw_manual_perfect_key_time = manual_wall
+        automatic_at = getattr(self._trigger, "last_dodge_time", 0.0) or 0.0
+        if 0.0 <= manual_wall - automatic_at <= self.LATE_COUNTER_SOUND:
+            self._lw_manual_perfect_key_time = automatic_at
+            logger.info(f"提示音晚到, 是 {manual_wall - automatic_at:.2f}s 前程序按的闪避")
         self._lw_record_dodge_outcome(
             perfect_dodge=True,
             result=self.DODGE_RESULT_MANUAL_PERFECT,
@@ -642,6 +651,19 @@ class SoundContextExtMixin:
         trigger = self._trigger
         automatic_dodge_at = getattr(trigger, "last_dodge_time", 0.0) if trigger else 0.0
         return max(automatic_dodge_at, self._lw_manual_perfect_dodge_time)
+
+    def lw_last_dodge_key_time(self) -> float:
+        """When the key of the last dodge went out; ``last_dodge_time`` is that of its counter
+        sound when the sound came after the confirmation had ended.
+
+        Live 2027-01-02 01:15:11 that put Blackbird's A3 0.76s late: she did not take the one
+        she heard and lost A5.
+        """
+
+        last_at = self.last_dodge_time()
+        if last_at == self._lw_manual_perfect_dodge_time:
+            return self._lw_manual_perfect_key_time
+        return last_at
 
     def lw_sound_cue_heard_at(self, name: str) -> float:
         listener = self._listener

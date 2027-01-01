@@ -725,6 +725,9 @@ class CombatExtMixin(
         """最近一次闪避(我方主动触发)的时刻; 没有则 0。供战斗循环判断"刚是否闪避了"。"""
         return SoundCombatContext().last_dodge_time()
 
+    def lw_last_dodge_key_time(self) -> float:
+        return SoundCombatContext().lw_last_dodge_key_time()
+
     def last_sound_dodge_outcome(self):
         """Return the latest resolved sound-dodge type and its timing anchor."""
 
@@ -1346,8 +1349,6 @@ class CombatExtMixin(
         self._lw_owed_dodge_at = None
         if char.has_intro or owed_at is None or clock.now() - owed_at > self.OWED_DODGE_WITHIN:
             return
-        from src.sound_trigger.SoundCombatContext import SoundCombatContext
-
         logger.info(f"{char} dodges for the cue during the switch")
         SoundCombatContext().lw_dodge_again()
         char.sleep(0.01)  # sound actions run inside a sleep

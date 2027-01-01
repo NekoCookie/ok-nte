@@ -533,6 +533,11 @@ def entered_with_perfect_dodge(char) -> bool:
     return outcome is not None and outcome.perfect_dodge
 
 
+def _dodge_key_time(char) -> float:
+    getter = getattr(getattr(char, "task", None), "lw_last_dodge_key_time", None)
+    return getter() if callable(getter) else last_sound_dodge_time(char)
+
+
 def first_string_seconds(char) -> float:
     """Normals from A1 until A3 lands with A4 queued; shorter when a perfect dodge starts her
     string at A3, timed from the dodge key. Live 2026-12-26 07:57:43 the full time let A4
@@ -541,7 +546,7 @@ def first_string_seconds(char) -> float:
     duration = seconds(char, A1_A4)
     if not entered_with_perfect_dodge(char):
         return duration
-    left = last_sound_dodge_time(char) + EVADE_A3_QUEUED - char.now()
+    left = _dodge_key_time(char) + EVADE_A3_QUEUED - char.now()
     shortened = min(duration, max(COAXIS_NORMAL_ATTACK_INTERVAL, left))
     char.logger.info(
         f"blackbird came in with a perfect dodge: counter -> A3, {shortened:.2f}s of normals "
@@ -722,7 +727,7 @@ def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
     task = getattr(char, "task", None)
     since = normals.start + duration - A3_HEARD_EARLIER
     if entered_with_perfect_dodge(char):
-        since = min(since, last_sound_dodge_time(char) + EVADE_A3_HEARD_FROM)
+        since = min(since, _dodge_key_time(char) + EVADE_A3_HEARD_FROM)
     heard_at = cue_heard_at(task, BLACKBIRD_A3)
     sound_on = cues_work(task, char.now())
     limit = normals.start + duration + (_a3_heard_later(char) if sound_on else 0.0)

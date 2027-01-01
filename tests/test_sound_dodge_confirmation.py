@@ -242,6 +242,20 @@ class SoundDodgeConfirmationTests(unittest.TestCase):
             "声音闪避跳过: requiem real skill waiting for off-field switch"
         )
 
+    def test_a_late_counter_sound_keeps_the_time_of_our_own_dodge_key(self):
+        for key_ago, kept in ((0.76, True), (3.0, False)):
+            with self.subTest(key_ago=key_ago):
+                context = _SoundContextHarness(_FakeTask())
+                context._trigger.last_dodge_time = 100.0
+                context._lw_pending_manual_perfect_wall = 100.0 + key_ago
+                self.assertTrue(context.lw_resolve_manual_perfect_dodge())
+                expected = 100.0 if kept else 100.0 + key_ago
+                self.assertEqual(context.last_dodge_time(), 100.0 + key_ago)
+                self.assertEqual(context.lw_last_dodge_key_time(), expected)
+                context._trigger.last_dodge_time = 110.0  # the next dodge
+                self.assertEqual(context.lw_last_dodge_key_time(), 110.0)
+                self.assertTrue(context.last_dodge_outcome().perfect_dodge)
+
     def test_a_refused_cue_is_dodged_by_who_comes_in(self):
         # Reports 2026-12-31 to 2027-01-02: the stand-in took that hit 8 times out of 8.
         task = _FakeTask()
