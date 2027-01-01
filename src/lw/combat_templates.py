@@ -165,6 +165,9 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
     def should_switch_for_ready_skill(self):
         from src.tasks.trigger.RequiemCombatConfigTask import RequiemCombatConfigTask
 
+        if self._skill_waits_for_ultimate():
+            return False
+
         return self._support_setting_enabled(
             RequiemCombatConfigTask.CONF_SUPPORT_SKILL_SWITCH
         )
@@ -182,8 +185,27 @@ class BuffSupport(LWCombatTestPolicyMixin, ResourceSupportMixin, BaseChar):
 
         return not self.SKILL_FITS_A5_GAP and a5_waits_for(self)
 
+    def _skill_waits_for_ultimate(self) -> bool:
+        """Haniel beside Blackbird and Nitsa comes in for E only together with Q.
+
+        User 2027-01-02. E alone gives +181 attack for 12s and about 10k damage; her Q keeps it
+        running for about 22s. Simulated, 80 fights each: 5 million in 51.4s instead of 52.8s, 30
+        million in 292s instead of 306s.
+        """
+
+        from src.lw.blackbird_sub_dps import team_blackbird
+        from src.lw.nitsa_blackbird_axis import gap_nitsa
+
+        if not self.SKILL_BEFORE_ULTIMATE or (blackbird := team_blackbird(self)) is None:
+            return False
+        if gap_nitsa(blackbird) is None:
+            return False
+        return not (self.is_current_char or self.ultimate_ready_now())
+
     def skill_priority_ready(self):
-        return not self._too_long_for_a5() and super().skill_priority_ready()
+        if self._too_long_for_a5() or self._skill_waits_for_ultimate():
+            return False
+        return super().skill_priority_ready()
 
     def click_ultimate(self, *args, **kwargs):
         """[lw] Haniel: E first, and Q only once E is on cooldown.
