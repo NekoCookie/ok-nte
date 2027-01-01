@@ -65,8 +65,6 @@ ENABLE = "黑羽参与合轴"
 INTRO_DURATION = "黑羽合轴入场静默等待(s)"
 SKILL_UNLOCK_LIMIT = "黑羽回场连点等强化E最长(s)"
 HOLD_TEAM_ULTIMATES = "黑羽测试:队友不放大招"
-WITCH_Q2_LEAD = "黑羽魔女Q2提前量(s)"
-WITCH_Q2_ROUNDS = "黑羽魔女打完几轮强化E重击放Q2"
 Q1_A4 = "黑羽Q1到预输入A4(s)"
 A1_A4 = "黑羽A1-A3并预输入A4时长(s)"
 SKILL_HEAVY = "黑羽强化E到重击间隔(s)"
@@ -82,8 +80,7 @@ RENAMED_KEYS = {
 GROUP_SETTINGS = "黑羽合轴设置"
 GROUP_TIMING = "黑羽合轴时序"
 SETTINGS_KEYS = [
-    ENABLE, INTRO_DURATION, SKILL_UNLOCK_LIMIT, WITCH_Q2_LEAD, WITCH_Q2_ROUNDS,
-    HOLD_TEAM_ULTIMATES,
+    ENABLE, INTRO_DURATION, SKILL_UNLOCK_LIMIT, HOLD_TEAM_ULTIMATES,
 ]
 TIMING_KEYS = [Q1_A4, A1_A4, SKILL_HEAVY, HEAVY]
 GROUPS = {
@@ -92,15 +89,12 @@ GROUPS = {
 }
 DEFAULTS = {
     **{group: False for group in GROUPS},
-    # Values below are the owner's in-game tuned settings (2026-10-19; Q1_A4, A1_A4,
-    # SKILL_UNLOCK_LIMIT and WITCH_Q2_LEAD 2026-12-26, checked in live fights).
+    # Values below are the owner's in-game tuned settings (2026-10-19; Q1_A4, A1_A4
+    # and SKILL_UNLOCK_LIMIT 2026-12-26, checked in live fights).
     ENABLE: True,
     INTRO_DURATION: 1.3,
     # A guard, not a game value: a broken string needs 3.5-3.9s from A1 to the lit E.
     SKILL_UNLOCK_LIMIT: 4.5,
-    WITCH_Q2_LEAD: 3.0,
-    # User choice: Q2 goes out once the third enhanced E -> heavy is done.
-    WITCH_Q2_ROUNDS: 3,
     HOLD_TEAM_ULTIMATES: False,
     # Both leave as A3 lands: earlier the game does not take the queued A4.
     Q1_A4: 6.0,
@@ -111,7 +105,7 @@ DEFAULTS = {
 DESCRIPTIONS = {
     GROUP_SETTINGS: (
         "黑羽参与合轴开关, 环合入场静默等待, 回场连点等强化E最长, "
-        "魔女Q2提前量, 几轮强化E重击后放Q2, 队友不放大招测试开关"
+        "队友不放大招测试开关"
     ),
     GROUP_TIMING: "黑羽开大后分段动作时序(按b站视频打法), 默认值为实机调好的设置",
     ENABLE: (
@@ -124,16 +118,6 @@ DESCRIPTIONS = {
     ),
     INTRO_DURATION: (
         "仅环合切入时静默等待, 默认1.3秒与残虹一致; 普通切人不等待"
-    ),
-    WITCH_Q2_LEAD: (
-        "合轴时魔女形态按15秒站场计(沿用RU, 未实测), 黑羽累计站场到 15-该值 秒时放Q2收尾; "
-        "调小=Q2更晚, 能多打一轮强化E, 太小可能魔女形态先结束放不出Q2; 默认3秒(RU为4秒); "
-        "累计只算黑羽在场出手的时间, 不含Q1演出和段后切人耗时, "
-        "但含Q1演出后RU记为时停的约2.6秒; 与下方轮数谁先到按谁"
-    ),
-    WITCH_Q2_ROUNDS: (
-        "魔女形态里打完这么多轮强化E->重击后, 黑羽下次上场就放Q2收尾; 默认3=打完第三轮就放; "
-        "与上方提前量谁先到按谁(提前量当保底, 防魔女形态先结束); 0=不按轮数, 只按提前量"
     ),
     HOLD_TEAM_ULTIMATES: (
         "测试用: 开=队里有黑羽副C时, 除黑羽外的角色都不放大招(视为大招未就绪), "
@@ -219,6 +203,14 @@ A3_HEARD_POLL = 0.025  # the listener's own step
 # a string was heard 1.3-1.8s after her entry in all five with sound: she leaves on it as after
 # any A1 start, and A4 plays off field. Without the sound she goes on until the E lights.
 RESTARTED_A3_AFTER = 1.1
+# The Witch form lasts 15s on field (game data; it pauses off field). By this clock it was gone at
+# 15.3s, and A5 -> enhanced E -> heavy takes up to 2.8s: from here on Q2 goes instead.
+WITCH_Q2_AT = 12.0
+# Q1's cooldown, time stops not counted: 326 forms up to 2027-01-02, Q1 lit right after Q2 0 times
+# out of 87 before 19s and nearly always from 20.5s, whatever the number of rounds.
+Q1_COOLDOWN = 20.0
+# Her plain E after Q2 takes 2.2s and more until Q1 is pressed.
+Q1_AFTER_SKILL = 2.0
 # Q2 comes due during that detour (live 2026-12-27 01:21:14 it cut A5 -> E -> heavy off): she
 # still plays them first, about 1.9s, while the 15s Witch form lasts.
 RESTARTED_FINISH_UNTIL = 13.1  # s of the form used on her return
@@ -437,18 +429,6 @@ def team_ultimates_held(char) -> bool:
         return False
     chars = getattr(getattr(char, "task", None), "chars", None) or ()
     return any(isinstance(mate, BlackbirdSubDps) for mate in chars)
-
-
-def q2_rounds(char) -> int:
-    """Enhanced E -> heavy rounds after which the Witch form closes with Q2 (0: off)."""
-
-    config = char._lw_config()
-    try:
-        value = int(config.get(WITCH_Q2_ROUNDS, DEFAULTS[WITCH_Q2_ROUNDS]) if config is not None
-                    else DEFAULTS[WITCH_Q2_ROUNDS])
-    except (TypeError, ValueError):
-        return DEFAULTS[WITCH_Q2_ROUNDS]
-    return min(10, max(0, value))
 
 
 def seconds(char, key):

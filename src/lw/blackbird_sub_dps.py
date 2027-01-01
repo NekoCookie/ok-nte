@@ -520,6 +520,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             if coaxis_enabled and not self.in_ult and self.sakiri_q_goes_now():
                 self.logger.info("sakiri's ready ultimate goes before blackbird's Q1")
                 return
+            if coaxis_enabled and not self.in_ult:
+                self._wait_for_q1_cooldown()
             if not self.in_ult and (yield from witch_q1()) and not coaxis_enabled:
                 self.perform_in_ult(context, skill)
 
@@ -588,7 +590,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 return
             if coaxis_enabled and self.witch_axis_stage is not None:
                 self.witch_stint_start = self._stamp()
-                if not self.witch_q2_wanted():
+                if self._string_goes_before_q2() or not self.witch_q2_wanted():
                     yield coaxis
                     # Off field after Nitsa's burst: her Q key would be somebody else's.
                     if not self.is_current_char or not self.witch_q2_right_after_heavy():
@@ -600,8 +602,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.logger.info(
                     f"blackbird witch Q2 after {self.witch_field_time():.2f}s on field and "
                     f"{getattr(self, 'witch_heavy_rounds', 0)} enhanced E -> heavy rounds "
-                    f"(Q2 at {self.witch_q2_at():.2f}s or "
-                    f"{blackbird_coaxis.q2_rounds(self)} rounds, "
+                    f"(Q1 ready in {self.q1_cooldown_left():.1f}s, "
                     f"dark star opening {opens_dark_star})"
                 )
                 if self.witch_form_on_screen(confirm_wait=self.WITCH_FORM_CONFIRM_WAIT) is False:
@@ -620,7 +621,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     return
                 # Out of the Witch form her plain E can open Dark Star right away now.
                 opens_dark_star = opens_dark_star or self.setup_step() is SetupStep.OPEN
-                if not opens_dark_star and not self.ultimate_available():
+                if not (
+                    opens_dark_star or self.ultimate_available() or self._q1_ready_after_skill()
+                ):
                     # Q1 still charging after Q2; leave instead of trying it.
                     yield coaxis
                     return
@@ -835,6 +838,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             self.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
             self.witch_field_used = 0.0
             self.witch_heavy_rounds = 0
+            self.witch_q1_at = -1.0
 
     def close_leftover_witch_form(self) -> bool:
         """Q2 for a Witch form the last fight left behind; returns whether it went out."""
@@ -851,6 +855,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_axis_stage = blackbird_coaxis.STAGE_OPENED
         self.witch_field_used = 0.0
         self.witch_heavy_rounds = 0
+        self.witch_q1_at = self._stamp()
         if self.witch_stint_start < 0:
             self.witch_stint_start = self._stamp()
         self.logger.info("blackbird witch form overlap start")
@@ -1187,18 +1192,53 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def witch_form_ran_out(self) -> bool:
         return self.witch_field_time() >= self.ULT_DURATION
 
-    def witch_q2_at(self) -> float:
-        lead = blackbird_coaxis.seconds(self, blackbird_coaxis.WITCH_Q2_LEAD)
-        return self.ULT_DURATION - lead
+    def q1_cooldown_left(self) -> float:
+        """Until Q1 is off cooldown; infinite when nobody saw it go out."""
+
+        if self.witch_q1_at < 0:
+            return float("inf")
+        since = self.time_elapsed_accounting_for_freeze(self.witch_q1_at)
+        return blackbird_coaxis.Q1_COOLDOWN - since
+
+    def _q1_ready_after_skill(self) -> bool:
+        return (
+            self.q1_cooldown_left() <= blackbird_coaxis.Q1_AFTER_SKILL
+            and bool(self.skill_available())
+        )
+
+    def _wait_for_q1_cooldown(self) -> None:
+        """Normals for the rest of it after her E, when that is all Q1 still waits for."""
+
+        left = self.q1_cooldown_left()
+        if not 0 < left <= blackbird_coaxis.Q1_AFTER_SKILL:
+            return
+        until = self.now() + left + 0.3
+        while self.now() < until and not self.ultimate_available():
+            self.continues_normal_attack(0.1)
 
     def witch_q2_due(self) -> bool:
-        """The configured enhanced E -> heavy rounds are done, or the Witch form, which only
-        runs on field, is about to run out (whichever comes first)."""
+        """Q1 can go out again right after Q2 and E, or no other round fits into the form.
 
-        rounds = blackbird_coaxis.q2_rounds(self)
-        if rounds > 0 and getattr(self, "witch_heavy_rounds", 0) >= rounds:
+        User 2027-01-02: three rounds done quickly closed the form 1-3s before Q1 was ready,
+        and she left without it. A fixed number of rounds says nothing about that.
+        """
+
+        if self._witch_form_is_ending():
             return True
-        return self.witch_field_time() >= self.witch_q2_at()
+        return (
+            getattr(self, "witch_heavy_rounds", 0) > 0
+            and self.q1_cooldown_left() <= blackbird_coaxis.Q1_AFTER_SKILL
+        )
+
+    def _witch_form_is_ending(self) -> bool:
+        return self.witch_field_time() >= blackbird_coaxis.WITCH_Q2_AT
+
+    def _string_goes_before_q2(self) -> bool:
+        """What she left queued plays out first; only the end of the form cuts it off."""
+
+        return not self._witch_form_is_ending() and (
+            blackbird_coaxis.a5_stint_pending(self) or blackbird_coaxis.a3_continues(self)
+        )
 
     def witch_q2_right_after_heavy(self) -> bool:
         """The stint just ended on a heavy (no A4 queued) and Q2 is due: cast it on the spot.
@@ -1224,7 +1264,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         return self._sakiri_buff_short() or not self.zankou_ultimate_next()
 
     def witch_q2_wanted(self) -> bool:
-        """Q2 by the Witch form's own clock (rounds or lead).
+        """Q2 by her own clock (Q1's cooldown or the end of the form).
 
         An ultimate setup waiting for her E does not cut the form short: the overlap goes
         first (user rule), and on 2026-10-18 that cut fired Q2 on the A5 return, wasting the
@@ -1653,6 +1693,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         "witch_axis_stage",
         "witch_field_used",
         "witch_heavy_rounds",
+        "witch_q1_at",
     )
 
     def lw_export_combat_state(self) -> dict:
@@ -1700,6 +1741,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_axis_stage = None
         self.witch_field_used = 0.0
         self.witch_heavy_rounds = 0
+        self.witch_q1_at = -1.0
         self.witch_stint_start = -1.0
         self.witch_q1_tail_stage = None
         self.witch_stint_end = -1.0

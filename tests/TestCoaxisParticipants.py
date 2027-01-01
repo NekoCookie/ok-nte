@@ -1375,9 +1375,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team = blackbird_team()
         team.blackbird._lw_config().update({
             MODE: MODE_ZANKOU_OPENING_WITCH,
-            # Q2 rules below are written for a 4s lead and two rounds.
-            blackbird_coaxis.WITCH_Q2_LEAD: 4.0, blackbird_coaxis.WITCH_Q2_ROUNDS: 2,
         })
+        # Q1 is off cooldown: one enhanced E -> heavy round and Q2 is due.
+        team.blackbird.q1_cooldown_left = lambda: 0.0
         team.zankou.lw_stored_flame = True
         team.blackbird.opening_turn_complete = True
         team.blackbird.dark_star_opened = True
@@ -1578,7 +1578,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 team.state["zankou_ult"] = False
                 blackbird = team.blackbird
                 team.state["main_ult"] = False
-                blackbird.witch_field_used = 11.0
+                blackbird.witch_field_used = blackbird_coaxis.WITCH_Q2_AT
+                blackbird.q1_cooldown_left = lambda: 9.0
 
                 def click_ultimate(blackbird=blackbird, casts=casts, q1_lit=q1_lit):
                     casts.append("Q2" if blackbird.in_ult else "Q1")
@@ -1590,51 +1591,103 @@ class TestBlackbirdOverlap(unittest.TestCase):
                     _run_entry(blackbird)
                 self.assertEqual(casts, expected)
 
+    def enter(self, blackbird, stint=None):
+        stint = stint or (lambda _char, _context: True)
+        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", side_effect=stint):
+            _run_entry(blackbird)
+
     def test_witch_stints_keep_q2_until_the_form_is_about_to_run_out(self):
         team, casts = self.witch_team()
         team.state["main_ult"] = False
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True) as run:
-            _run_entry(team.blackbird)
-        run.assert_called_once()
-        self.assertEqual(casts, [])
-        self.assertTrue(team.blackbird.in_ult)
-
-        team.blackbird._lw_config()[blackbird_coaxis.WITCH_Q2_LEAD] = 2.0
-        team.blackbird.witch_field_used = team.blackbird.ULT_DURATION - 4.0
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
-            _run_entry(team.blackbird)
-        self.assertEqual(casts, [])  # a smaller lead keeps the Witch form on until 13s
-        team.blackbird.witch_field_used = team.blackbird.ULT_DURATION - 2.0
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
-            _run_entry(team.blackbird)
-        self.assertEqual(casts[0], "Q2")
-        self.assertFalse(team.blackbird.in_ult)
-        self.assertIsNone(team.blackbird.witch_axis_stage)
-
-    def test_q2_goes_after_the_configured_enhanced_e_heavy_rounds(self):
-        # Set to two rounds: Q2 goes out once the second enhanced E -> heavy is done.
-        team, casts = self.witch_team()
-        team.state["main_ult"] = False
         blackbird = team.blackbird
-        blackbird.witch_field_used = 0.0
-        blackbird.witch_heavy_rounds = 1
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
-            _run_entry(blackbird)
-        self.assertEqual(casts, [])
-        blackbird.witch_heavy_rounds = 2
-        with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", return_value=True):
-            _run_entry(blackbird)
+        blackbird.q1_cooldown_left = lambda: 9.0
+        blackbird.witch_heavy_rounds = 4  # however many rounds are done
+        for used in (0.0, blackbird_coaxis.WITCH_Q2_AT - 0.5):
+            blackbird.witch_field_used = used
+            self.enter(blackbird)
+            self.assertEqual(casts, [])
+            self.assertTrue(blackbird.in_ult)
+        blackbird.witch_field_used = blackbird_coaxis.WITCH_Q2_AT
+        self.enter(blackbird)
         self.assertEqual(casts[0], "Q2")
+        self.assertFalse(blackbird.in_ult)
+        self.assertIsNone(blackbird.witch_axis_stage)
         self.assertEqual(blackbird.witch_heavy_rounds, 0)
 
+    def test_q2_goes_once_q1_can_follow_it(self):
+        # User 2027-01-02: three quick rounds closed the form 1-3s before Q1 was ready.
+        for rounds, left, due in (
+            (3, 3.0, False),  # a fourth round instead
+            (4, 2.0, True),  # Q2, then E covers the rest
+            (1, 0.0, True),  # a slow round: no need for three
+            (0, 0.0, False),
+            (3, float("inf"), False),  # taken over: nobody saw Q1 go out
+        ):
+            with self.subTest(rounds=rounds, left=left):
+                team, casts = self.witch_team()
+                team.state["main_ult"] = False
+                blackbird = team.blackbird
+                blackbird.witch_field_used = 0.0
+                blackbird.witch_heavy_rounds = rounds
+                blackbird.q1_cooldown_left = lambda left=left: left
+                self.assertEqual(blackbird.witch_q2_due(), due)
+                self.enter(blackbird)
+                self.assertEqual(casts[:1], ["Q2"] if due else [])
+
+    def test_a_due_q2_does_not_cut_off_what_she_left_queued(self):
+        for stage in (blackbird_coaxis.STAGE_SECOND, blackbird_coaxis.STAGE_A3_QUEUED):
+            with self.subTest(stage=stage):
+                team, casts = self.witch_team(stage=stage)
+                team.state["main_ult"] = team.state["zankou_ult"] = False
+                blackbird = team.blackbird
+                blackbird.witch_field_used = 0.0
+                blackbird.witch_heavy_rounds = 1
+                before_stint = []
+                with mock.patch.object(blackbird_coaxis, "a3_continues", return_value=True):
+                    self.enter(blackbird, lambda *_: before_stint.append(list(casts)) or True)
+                self.assertEqual(before_stint[:1], [[]])
+
+    def test_q1_cooldown_counts_from_the_form_without_time_stops(self):
+        team, _ = self.witch_team()
+        blackbird = team.blackbird
+        del blackbird.q1_cooldown_left
+        self.assertEqual(blackbird.q1_cooldown_left(), float("inf"))
+        blackbird.start_witch_axis()
+        team.task.time_elapsed_accounting_for_freeze = lambda start: _Clock.now - start - 4.0
+        _Clock.now += 22.5
+        self.assertAlmostEqual(blackbird.q1_cooldown_left(), 1.5)
+
+    def test_e_bridges_the_last_of_q1s_cooldown(self):
+        # Before, a Q1 not lit right after Q2 sent her off without even her E.
+        for left, skill, followed in ((1.5, True, True), (4.0, True, False), (1.5, False, False)):
+            with self.subTest(left=left, skill=skill):
+                team, casts = self.witch_team()
+                team.state["main_ult"] = False
+                blackbird = team.blackbird
+                blackbird.witch_field_used = blackbird_coaxis.WITCH_Q2_AT
+                ready_at = _Clock.now + left
+                blackbird.q1_cooldown_left = lambda ready_at=ready_at: ready_at - _Clock.now
+                blackbird.skill_available = lambda *_a, skill=skill: skill
+
+                def normals(seconds, *_a, **_k):
+                    _Clock.now += seconds
+
+                def ready(*_a, blackbird=blackbird, ready_at=ready_at):
+                    return blackbird.in_ult or _Clock.now >= ready_at
+
+                blackbird.continues_normal_attack = normals
+                blackbird.ultimate_available = ready
+                self.enter(blackbird)
+                self.assertEqual(casts, ["Q2", "E", "Q1"] if followed else ["Q2"])
+
     def test_q2_goes_on_the_spot_once_the_due_heavy_is_done(self):
-        # User: after the second enhanced E -> heavy, Q2 right away, no round trip.
+        # User: after the enhanced E -> heavy that makes it due, Q2 right away, no round trip.
         team, casts = self.witch_team(stage=blackbird_coaxis.STAGE_SECOND)
         team.state["zankou_ult"] = False
         team.state["main_ult"] = False
         blackbird = team.blackbird
         blackbird.witch_field_used = 0.0
-        blackbird.witch_heavy_rounds = 1
+        blackbird.witch_heavy_rounds = 0
 
         def heavy_stint(char, _context):
             char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
@@ -1656,7 +1709,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.state["zankou_ult"] = zankou_ready
         blackbird = team.blackbird
         blackbird.witch_field_used = 0.0
-        blackbird.witch_heavy_rounds = 1
+        blackbird.witch_heavy_rounds = 0
 
         def click_ultimate():
             casts.append("Q2" if blackbird.in_ult else "Q1")
@@ -1789,7 +1842,7 @@ class TestBlackbirdOverlap(unittest.TestCase):
             char.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
             return True
 
-        blackbird.witch_heavy_rounds = 1  # not due on entry
+        blackbird.witch_heavy_rounds = 0  # not due on entry
         with mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", a4_stint):
             _run_entry(blackbird)
         self.assertEqual(casts, [])
@@ -1800,14 +1853,6 @@ class TestBlackbirdOverlap(unittest.TestCase):
         for nitsa, later in ((None, 0.7), (object(), 0.1)):
             with mock.patch(gap, return_value=nitsa):
                 self.assertEqual(blackbird_coaxis._a3_heard_later(char), later)
-
-    def test_q2_rounds_zero_leaves_only_the_lead(self):
-        team, _ = self.witch_team()
-        blackbird = team.blackbird
-        blackbird._lw_config()[blackbird_coaxis.WITCH_Q2_ROUNDS] = 0
-        blackbird.witch_field_used = 0.0
-        blackbird.witch_heavy_rounds = 5
-        self.assertFalse(blackbird.witch_q2_due())
 
     def test_a_heavy_after_a_cast_enhanced_e_counts_one_round(self):
         self.assertEqual(self.run_stint(blackbird_coaxis.STAGE_SECOND).witch_heavy_rounds, 1)
