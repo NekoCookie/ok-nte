@@ -155,6 +155,31 @@ class TestHerPart(unittest.TestCase):
         team.game.advance(axis.SKILL_REMEMBERED + 0.1)
         self.assertTrue(axis._skill_ready(team.nitsa))
 
+    def test_a_lost_e_is_pressed_again_while_blackbird_can_wait(self):
+        # Live 2027-01-01 20:37:20: hit at 0.67s, E never went out and nobody pressed it again.
+        for lost, cast in ((1, True), (99, False)):
+            with self.subTest(lost=lost):
+                presses = []
+
+                def prepare(team, lost=lost, presses=presses):
+                    press = team.nitsa.send_skill_key
+
+                    def key(**kwargs):
+                        presses.append(team.game.now)
+                        if len(presses) > lost:
+                            press(**kwargs)
+                        else:
+                            team.game.advance(0.05)
+
+                    team.nitsa.send_skill_key = key
+
+                team = run_gap(prepare)
+                self.assertGreater(len(presses), 1)
+                self.assertEqual(bool(team.game.pressed), cast)
+                self.assertLessEqual(self._stay(team), blackbird_coaxis.STAND_IN_LEAVES + 0.1)
+                # Not cast: still ready for her next gap.
+                self.assertEqual(axis._skill_ready(team.nitsa), not cast)
+
     def test_a_dodge_puts_the_normal_and_e_back_together(self):
         team = run_gap(dodge_at=(100.5,))
         self.assertLessEqual(self._stay(team), 1.25)

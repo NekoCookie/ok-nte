@@ -29,7 +29,7 @@ from src.lw.nitsa_requiem_axis import _press_until_dark, switched_in_at
 FULL = 100
 SKILL_GIVES = 33  # E and the normal before it, once all of it has arrived
 SKILL_PRESS = 0.65
-SKILL_LEAVE = 0.75
+SKILL_AGAIN = 0.2
 SKILL_REMEMBERED = 8.0  # her cooldown is not seen when she leaves with E still queued
 NORMALS_GIVE = 8  # what still arrives after she left
 SKILL_PRESS_LIMIT = 1.15  # E that fills her up is watched until its icon is dark
@@ -181,8 +181,8 @@ def _fill_up(nitsa) -> bool:
         leave = blackbird_coaxis.stand_in_until(nitsa) or nitsa.now()
         how, gives, full = "normals", NORMALS_GIVE, _normals(nitsa, leave)
     elif before + SKILL_GIVES < FULL:
-        how, gives, full = "E queued", SKILL_GIVES, False
-        _queue_skill(nitsa, key)
+        cast, full = _queue_skill(nitsa, key), False
+        how, gives = ("E queued", SKILL_GIVES) if cast else ("E did not go out", 0)
     else:
         how, gives, full = "E to the full", SKILL_GIVES, _skill_until_full(nitsa, key)
     gauge = None if full else nitsa._look()
@@ -195,21 +195,31 @@ def _fill_up(nitsa) -> bool:
     return full
 
 
-def _queue_skill(nitsa, key: float) -> None:
-    """E pressed inside the first normal goes out behind it, off field as well."""
+def _queue_skill(nitsa, key: float) -> bool:
+    """E pressed inside the first normal goes out behind it, off field as well.
 
-    leave = key + SKILL_LEAVE
+    True once its icon is dark, within 0.1s of the key in both casts of 2027-01-01 20:53. Still
+    lit, a hit took the press (20:37:20): it is pressed again until Blackbird has to come back.
+    """
+
+    until = blackbird_coaxis.stand_in_until(nitsa) or key + blackbird_coaxis.STAND_IN_LEAVES
     nitsa.sleep(max(0.0, key + SKILL_PRESS - nitsa.now()))
     dodged_at = nitsa.task.last_dodge_time()
     if dodged_at > key:  # the dodge took the normal
         nitsa.normal_attack()
         nitsa.sleep(max(0.0, min(dodged_at + 0.35, key + 1.1) - nitsa.now()))
-        leave = min(nitsa.now() + 0.1, key + 1.2)
-    nitsa.press_skill()
-    nitsa.sleep(0.05)
-    nitsa.press_skill()
-    nitsa.sleep(max(0.0, leave - nitsa.now()))
-    nitsa.gap_skill_at = nitsa.now()
+    pressed_at, dark = float("-inf"), 0
+    while nitsa.now() < until:
+        if not dark and nitsa.now() - pressed_at >= SKILL_AGAIN:
+            pressed_at = nitsa.now()
+            nitsa.press_skill()
+        nitsa.task.next_frame()
+        dark = 0 if nitsa.skill_available() else dark + 1
+        if dark >= 2:
+            nitsa.gap_skill_at = nitsa.now()
+            return True
+        nitsa.sleep(0.02)
+    return False
 
 
 def _skill_until_full(nitsa, key: float) -> bool:
