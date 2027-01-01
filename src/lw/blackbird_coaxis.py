@@ -237,6 +237,9 @@ SWITCH_BACK_WITHIN = 1.0  # s from the switch key
 # third (A1 -> A2 -> A3). Battle reports 2026-12-26, 17 entries: A3 lands 1.47-1.73s after the
 # dodge key in 13 of them, whenever the switch showed; she leaves once it has landed.
 EVADE_A3_QUEUED = 1.9
+# Its sound came 1.51-1.90s after the dodge key (7 entries). Live 2027-01-01 20:20:38 it came 16ms
+# before the usual time to listen from: "not heard", she left 0.5s late and lost A5.
+EVADE_A3_HEARD_FROM = 1.2
 
 
 def renamed_values(saved) -> dict:
@@ -645,10 +648,15 @@ def _normals_until_a3_heard(char, normals, duration, dodge_at, icon) -> bool:
 
     task = getattr(char, "task", None)
     since = normals.start + duration - A3_HEARD_EARLIER
+    if entered_with_perfect_dodge(char):
+        since = min(since, last_sound_dodge_time(char) + EVADE_A3_HEARD_FROM)
     heard_at = cue_heard_at(task, BLACKBIRD_A3)
     sound_on = cues_work(task, char.now())
     limit = normals.start + duration + (_a3_heard_later(char) if sound_on else 0.0)
-    while (not sound_on or heard_at < since) and char.now() < limit - BEAT_TOLERANCE:
+    # At least one normal: without it A4 is not queued when A3 was heard before she could act.
+    while (
+        not sound_on or heard_at < since or not normals.count
+    ) and char.now() < limit - BEAT_TOLERANCE:
         beat = min(limit, char.now() + COAXIS_NORMAL_ATTACK_INTERVAL)
         if icon is not None and _lit_during_normals(char, icon):
             char.logger.info(

@@ -161,6 +161,35 @@ class TestRequiemInBlackbirdsGap(unittest.TestCase):
                     run_requiem_plan(requiem)
                 self.assertEqual(requiem._maybe_trigger_g_skill.called, not waits)
 
+    def test_a_dodge_leaves_her_time_on_field_as_it_was(self):
+        for hook in ("on_dodge_counter", "on_ordinary_dodge"):
+            for waits in (True, False):
+                with self.subTest(hook=hook, waits=waits):
+                    requiem = make_requiem(FakeClock())
+                    requiem._pending_double_4a = object()
+                    requiem._coaxis_ordinary_dodge_restart_pending = False
+                    requiem._jump_task = lambda: object()
+                    requiem._dodge_double_4a_inside = mock.Mock()
+                    with (
+                        mock.patch("src.lw.blackbird_coaxis.a5_waits_for", return_value=waits),
+                        mock.patch(
+                            "src.char.Requiem.coordinated_axis_partner", return_value=object()
+                        ),
+                    ):
+                        getattr(requiem, hook)()
+                    longer = (
+                        requiem._dodge_double_4a_inside.called
+                        or requiem._coaxis_ordinary_dodge_restart_pending
+                    )
+                    self.assertEqual(longer, not waits)
+
+    def test_an_unfinished_counter_string_ends_when_she_leaves(self):
+        requiem = make_requiem(FakeClock())
+        requiem._pending_double_4a = object()
+        with mock.patch("src.char.Requiem.clear_coaxis_handoff"):
+            requiem.switch_out()
+        self.assertIsNone(requiem._pending_double_4a)
+
     def test_a_ready_real_skill_still_goes_out(self):
         requiem = make_requiem(FakeClock())
         requiem.cast_real_skill = mock.MagicMock(return_value=True)

@@ -1142,6 +1142,24 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertAlmostEqual(char.clock - shown_at, expected, delta=0.02)
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
 
+    def test_the_a3_of_a_counter_is_heard_from_the_dodge_on(self):
+        # Live 2027-01-01 20:20:38: heard 1.51s after the dodge key and taken for an old one.
+        perfect = SoundDodgeOutcome(True, "", 0.0)
+        for shown_at in (101.39, 101.7):  # the second: A3 came before she could act
+            with self.subTest(shown_at=shown_at):
+                char = self.attack_char(blackbird_coaxis.STAGE_FIRST, unlock_taps=99)
+                char._lw_config()[blackbird_coaxis.A1_A4] = 1.7
+                char.clock, char.switch_in_requested_at = shown_at, 99.7
+                char.task.last_dodge_time = lambda: 100.0
+                char.task.last_sound_dodge_outcome = lambda: perfect
+                char.task.lw_sound_cue_heard_at = lambda _name, c=char: (
+                    101.5 if c.clock >= 101.5 else 0.0
+                )
+                with mock.patch.object(blackbird_coaxis, "cues_work", return_value=True):
+                    self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                self.assertLess(char.clock, max(101.5, shown_at) + 0.15)
+                self.assertTrue([e for e in char.events if e[0] == "tap"])
+
     def test_skill_test_mode_keeps_the_plain_normals_with_a_lit_icon(self):
         char = self.attack_char(blackbird_coaxis.STAGE_FIRST)
         char.lw_skills_disabled_for_test = lambda: True

@@ -206,8 +206,16 @@ def requiem_leaves_after_dodge(requiem) -> bool:
     The string is made for a Requiem who holds the field. Reports of 2026-12-27: its second
     deals about 9k, a second of Nitsa's charging about 40k, and in Nitsa's gap it also cost the
     fifth normal (back within 1.35s after a dodge 6 of 7 went on, later 0 of 11).
+
+    The same while Blackbird's A5 waits: live 2027-01-01 20:20:43 her normals started over after
+    a dodge, she stood 2.2s and A5 was lost. The normals under way end at their set time.
     """
 
+    from src.lw.blackbird_coaxis import a5_waits_for
+
+    if a5_waits_for(requiem):
+        requiem.logger.info("requiem dodged while blackbird's A5 waits, leaving in time")
+        return True
     if nitsa_overlap_partner(requiem) is None:
         return False
     requiem.logger.info("requiem dodged in nitsa's team, no counter string")

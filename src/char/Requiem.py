@@ -842,6 +842,8 @@ class Requiem(RequiemActionsMixin, MainDps):
 
         self._pending_double_4a = None
         self._d4_front_left_ms = 0.0
+        if requiem_leaves_after_dodge(self):
+            return
         coaxis_partner = coordinated_axis_partner(
             self,
             None,
@@ -850,14 +852,17 @@ class Requiem(RequiemActionsMixin, MainDps):
             self._coaxis_ordinary_dodge_restart_pending = True
             self.logger.info("安魂曲普通闪避: 专用等待结束, 请求重开完整无取消合轴普攻")
             return
-        if requiem_leaves_after_dodge(self):
-            return
         self.logger.info("安魂曲普通闪避: 等待结束, 直接接combo")
         self.combo_attack()
 
     def switch_out(self):  # [lw]
-        """Discard an unconsumed ordinary-dodge restart after leaving the field."""
+        """Discard an unfinished dodge string after leaving the field.
 
+        Live 2027-01-01 20:20:42: the rest of a counter string went on 4.5s later, in the gap of
+        Blackbird's A4.
+        """
+
+        self._pending_double_4a = None
         clear_coaxis_handoff(self)
         self.lw_clear_resource_handoff()
         self._coaxis_ordinary_dodge_restart_pending = False
