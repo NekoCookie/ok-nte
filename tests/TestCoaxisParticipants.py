@@ -334,9 +334,12 @@ class TestCoaxisParticipants(unittest.TestCase):
             combat_task.click.call_args_list, [mock.call(action_name="switch_landed_click")] * 2
         )
         self.assertAlmostEqual(combat_task.sleep.call_args.args[0], 0.1, delta=0.01)
+        # Whoever stood in: after Requiem 14 of 15 strings broke without it (2027-01-02).
+        combat_task.lw_switch_landed(requiem, blackbird)
+        self.assertEqual(combat_task.click.call_count, 4)
         combat_task.click.reset_mock()
         combat_task.lw_switch_landed(zankou, blackbird, send_switch_attack=False)
-        combat_task.lw_switch_landed(requiem, blackbird)
+        combat_task.lw_switch_landed(requiem, zankou)
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
         combat_task.lw_switch_landed(zankou, blackbird)
         combat_task.click.assert_not_called()

@@ -53,15 +53,20 @@ def _portrait_unreliable(char) -> bool:
     return callable(check) and check() is True
 
 
-def _returns_to_blackbird_string(current_char, switch_to) -> bool:
-    """Back from Zankou's overlap to Blackbird whose A4 is queued or A3 string still goes."""
+def _blackbird_string_goes_on(switch_to) -> bool:
+    """Blackbird, whose A4 is queued or whose A3 string still goes."""
 
     from src.lw import blackbird_coaxis
+
+    return blackbird_coaxis.a5_stint_pending(switch_to) or blackbird_coaxis.a3_continues(switch_to)
+
+
+def _returns_to_blackbird_string(current_char, switch_to) -> bool:
+    """Back to her from Zankou's overlap."""
+
     from src.lw.zankou_main_dps import ZankouMainDps
 
-    return isinstance(current_char, ZankouMainDps) and (
-        blackbird_coaxis.a5_stint_pending(switch_to) or blackbird_coaxis.a3_continues(switch_to)
-    )
+    return isinstance(current_char, ZankouMainDps) and _blackbird_string_goes_on(switch_to)
 
 
 def _state_redraws_portrait(char) -> bool:
@@ -1321,9 +1326,13 @@ class CombatExtMixin(
         """Logs 2026-10-18 (91 returns): she stood on field 0.23-0.41s without a normal
         between the detected switch and her stint's first one (the combat loop refreshes the
         frame and the chars first); two normals go in at once instead, 0.1s apart (user
-        2026-10-19)."""
+        2026-10-19).
 
-        if send_switch_attack and _returns_to_blackbird_string(current_char, switch_to):
+        Whoever she comes back from: up to 0.65s after A4's hit her first normal still gave A5
+        (44 of 46 returns, 2027-01-01/02). After Requiem it came at 0.66s and later, and 14 of 15
+        strings broke."""
+
+        if send_switch_attack and _blackbird_string_goes_on(switch_to):
             tick = clock.now()
             self.click(action_name="switch_landed_click")
             self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (clock.now() - tick)))
