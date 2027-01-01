@@ -382,6 +382,20 @@ class SakiriBuffSupport(BuffSupport):
     def skill_available(self, *args, **kwargs):
         return not nitsa_skips_sakiri_skill(self) and super().skill_available(*args, **kwargs)
 
+    def switch_next_char(self, post_action=None, free_intro=False):
+        """In Iroi's team the switch is waited for first, and who comes in is chosen after it.
+
+        Chosen before the wait, Zankou had left too recently and his ultimate was not lit yet:
+        Iroi came in and held the field for 2.5s with it ready (live 2027-01-02 04:05:29), or
+        Daffodill did. The wait is the same one either way.
+        """
+
+        from src.lw.zankou_iroi_team import iroi_team
+
+        if not free_intro and not self.is_cycle_full() and iroi_team(self) is not None:
+            self.wait_switch_cd()
+        super().switch_next_char(post_action=post_action, free_intro=free_intro)
+
     def lw_gap_skill(self, until):
         """[lw] Her E in a mate's gap: it hits 1.0s after the switch key, the rest off field.
 
