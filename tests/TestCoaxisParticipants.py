@@ -1136,8 +1136,20 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertFalse(blackbird_coaxis.a3_continues(char))
                 char.lw_skill_icon_ratio = lambda: 0.0  # A1-A3 does not reach A5
                 self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+                    # The bar on screen is the mate's: her own was low as she left.
+                    blackbird.left_with_low_health = True
+                    self.assertIsNone(blackbird_coaxis.switch_back_block_reason(mate))
+                    blackbird.left_with_low_health = False
                 self.assertEqual(set(self.inputs(char)), {"tap"})
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
+    def test_her_health_is_read_as_she_leaves(self):
+        # Live 2027-01-01 21:19:02: back on 27%, the stand-in's full bar kept the dodge off.
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        for health_low in (True, False):
+            with mock.patch.object(blackbird_coaxis, "low_health", return_value=health_low):
+                blackbird_coaxis.mark_stint_end(char)
+            self.assertEqual(char.left_with_low_health, health_low)
+
 
     def test_a_perfect_dodge_on_the_way_in_shortens_the_string_to_a3(self):
         # User 2026-12-26: after a perfect dodge the second normal is A3, usually the third.

@@ -330,7 +330,8 @@ def switch_back_block_reason(char) -> str | None:
     left_at = getattr(blackbird, "witch_stint_end", -1.0)
     if key_at <= left_at or blackbird.now() - key_at > SWITCH_BACK_WITHIN:
         return None
-    if low_health(char.task.frame):
+    # The bar on screen is the stand-in's; hers was read as she left.
+    if low_health(char.task.frame) or getattr(blackbird, "left_with_low_health", False):
         return None
     return "already switching back to blackbird for A5"
 
@@ -448,6 +449,7 @@ def run_q1_stint(char, since_q1: float) -> bool:
 
     intact, _ = _run_inputs(
         char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
+    char.left_with_low_health = low_health(getattr(getattr(char, "task", None), "frame", None))
         label=f"q1 stint from {since_q1:.2f}s after Q1", cast_when_lit=False,
     )
     mark_stint_end(char)
