@@ -1213,6 +1213,27 @@ class TestRequiemZankouAxis(unittest.TestCase):
         self.assertAxisHandoff(requiem, zankou, "requiem perfect-dodge double-4a complete")
         self.assertTrue(requiem._coaxis_switch_pending)
 
+    def test_requiem_leaves_in_time_for_blackbirds_a5(self):
+        # Live 2027-01-01 20:33:35: 1.1s from the shown switch were 1.63s from the key.
+        for waits, shown_after, expected in (
+            (True, 0.4, 0.9),
+            (True, 1.5, 0.0),
+            (False, 0.4, 1.1),
+        ):
+            with self.subTest(waits=waits, shown_after=shown_after):
+                config_task = make_config_task()
+                config_task.config[config_task.CONF_COAXIS_REQUIEM_DURATION] = 1.1
+                requiem = FakeCombatChar(config_task)
+                requiem._pending_double_4a = None
+                requiem._coaxis_ordinary_dodge_restart_pending = False
+                requiem.clock = 100.0 + shown_after
+                requiem.switch_in_key_at = 100.0
+                with mock.patch("src.lw.blackbird_coaxis.a5_waits_for", return_value=waits):
+                    perform_requiem_combat_axis(
+                        requiem, SimpleNamespace(), FakeCombatChar(config_task)
+                    )
+                self.assertAlmostEqual(requiem.clock - 100 - shown_after, expected, delta=0.02)
+
     def test_requiem_ordinary_dodge_restarts_full_axis_duration(self):
         config_task = make_config_task()
         requiem = FakeCombatChar(config_task)

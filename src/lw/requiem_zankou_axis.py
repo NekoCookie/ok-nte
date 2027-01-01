@@ -1502,6 +1502,21 @@ def _log_zankou_sound_dodge_recovery(
         )
 
 
+# While Blackbird's A5 waits, from the switch key: her fourth normal is queued after 1.2-1.4s, and
+# stand-ins of 1.2-1.35s kept A5 47 times out of 53. Her set time only started once the switch
+# showed: 1.63s on field, A5 lost (live 2027-01-01 20:33:35).
+REQUIEM_LEAVES_A5_GAP = 1.3
+
+
+def _requiem_field_time(char: "BaseChar", duration: float) -> float:
+    from src.lw.blackbird_coaxis import a5_waits_for
+
+    key_at = getattr(char, "switch_in_key_at", None)
+    if not isinstance(key_at, float) or not a5_waits_for(char):
+        return duration
+    return min(duration, max(0.0, key_at + REQUIEM_LEAVES_A5_GAP - char.now()))
+
+
 @overlap_stint_scope
 def perform_requiem_combat_axis(
     char: "BaseChar",
@@ -1513,7 +1528,7 @@ def perform_requiem_combat_axis(
     settings = coordinated_axis_settings(char)
     interrupted = _run_combat_normal_attacks(
         char,
-        settings.requiem_attack_duration,
+        _requiem_field_time(char, settings.requiem_attack_duration),
         COAXIS_NORMAL_ATTACK_INTERVAL,
         stop_when=lambda: _requiem_axis_interrupt_pending(char),
     )
