@@ -1225,6 +1225,9 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
     def lw_sound_dodge_block_reason(self):
         return blackbird_coaxis.dodge_block_reason(self)
 
+    def lw_sound_dodge_delay(self):
+        return blackbird_coaxis.dodge_delay(self)
+
     def prepare_for_sound_dodge(self):
         if getattr(self, "_coaxis_heavy_held", False):
             self.task.mouse_up()

@@ -206,6 +206,21 @@ class SoundDodgeConfirmationTests(unittest.TestCase):
         trigger.execute_dodge()
         self.assertEqual(events, ["release", "shift"])
 
+    def test_a_dodge_waits_for_the_skill_and_then_goes_out(self):
+        task, order = _FakeTask(), []
+        char = SimpleNamespace(
+            lw_sound_dodge_delay=lambda: 0.2,
+            lw_sound_dodge_block_reason=lambda: None if order else "too early",
+        )
+        task.get_current_char = lambda raise_exception=False: char
+        context = _SoundContextHarness(task)
+        trigger = mock.MagicMock(last_dodge_time=0.0, last_dodge_monotonic=0.0)
+        trigger.execute_dodge.side_effect = lambda: order.append("dodge")
+        with mock.patch("src.lw.sound_ext.time.sleep", side_effect=order.append) as sleep:
+            context.lw_execute_dodge_with_confirmation(trigger, task)
+        self.assertAlmostEqual(sleep.call_args_list[0].args[0], 0.21)
+        self.assertEqual(order[1], "dodge")
+
     def test_requiem_real_skill_departure_suppresses_automatic_dodge_input(self):
         task = _FakeTask()
         current_char = SimpleNamespace(

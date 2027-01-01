@@ -1061,6 +1061,25 @@ class TestBlackbirdOverlap(unittest.TestCase):
             self.assertEqual(blocked, since < blackbird_coaxis.ENHANCED_SKILL_HITS_FOR, since)
         self.assertIsNone(char.enhanced_skill_key_at)  # A5 of the next string is covered again
 
+    def test_a_dodge_heard_late_in_the_enhanced_e_waits_for_its_last_hit(self):
+        # Live 2027-01-01 21:18:56: warned at 0.92s and dropped, hit twice in the heavy at 1.28s.
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        char.heavy_tail_running, char.task.frame = True, None
+        ends = blackbird_coaxis.ENHANCED_SKILL_HITS_FOR
+        for key_at, since, health_low, expected in (
+            (None, 0.0, False, 0.0),  # still on the way to A5
+            (100.0, 0.3, False, 0.0),  # that hit lands within the E: taken
+            (100.0, 0.92, False, ends - 0.92),
+            (100.0, 1.1, False, 0.0),  # over: at once
+            (100.0, 0.92, True, 0.0),  # low health: at once
+        ):
+            with (
+                self.subTest(key_at=key_at, since=since, health_low=health_low),
+                mock.patch.object(blackbird_coaxis, "low_health", return_value=health_low),
+            ):
+                char.enhanced_skill_key_at, char.clock = key_at, 100.0 + since
+                self.assertAlmostEqual(blackbird_coaxis.dodge_delay(char), expected)
+
     def test_she_takes_hits_only_from_the_queued_a4_to_the_enhanced_e(self):
         # User 2026-12-31: super armor there, a dodge loses the round; A1-A3 dodge as usual.
         stages = blackbird_coaxis
@@ -1117,7 +1136,19 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 clock_now[0] = now
                 with mock.patch.object(blackbird_coaxis, "low_health", return_value=health_low):
                     reason = blackbird_coaxis.switch_back_block_reason(mate)
+                    # The bar on screen is the mate's: her own was low as she left.
+                    blackbird.left_with_low_health = True
+                    self.assertIsNone(blackbird_coaxis.switch_back_block_reason(mate))
+                    blackbird.left_with_low_health = False
                 self.assertEqual(reason is not None, blocked)
+
+    def test_her_health_is_read_as_she_leaves(self):
+        # Live 2027-01-01 21:19:02: back on 27%, the stand-in's full bar kept the dodge off.
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        for health_low in (True, False):
+            with mock.patch.object(blackbird_coaxis, "low_health", return_value=health_low):
+                blackbird_coaxis.mark_stint_end(char)
+            self.assertEqual(char.left_with_low_health, health_low)
 
     def test_a_missed_enhanced_e_restarts_the_string_at_a1(self):
         # Live 04:16: E stayed locked, no heavy or A3 normal followed, yet the stage stayed
@@ -1136,20 +1167,8 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertFalse(blackbird_coaxis.a3_continues(char))
                 char.lw_skill_icon_ratio = lambda: 0.0  # A1-A3 does not reach A5
                 self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
-                    # The bar on screen is the mate's: her own was low as she left.
-                    blackbird.left_with_low_health = True
-                    self.assertIsNone(blackbird_coaxis.switch_back_block_reason(mate))
-                    blackbird.left_with_low_health = False
                 self.assertEqual(set(self.inputs(char)), {"tap"})
                 self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_SECOND)
-    def test_her_health_is_read_as_she_leaves(self):
-        # Live 2027-01-01 21:19:02: back on 27%, the stand-in's full bar kept the dodge off.
-        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
-        for health_low in (True, False):
-            with mock.patch.object(blackbird_coaxis, "low_health", return_value=health_low):
-                blackbird_coaxis.mark_stint_end(char)
-            self.assertEqual(char.left_with_low_health, health_low)
-
 
     def test_a_perfect_dodge_on_the_way_in_shortens_the_string_to_a3(self):
         # User 2026-12-26: after a perfect dodge the second normal is A3, usually the third.

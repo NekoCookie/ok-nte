@@ -463,9 +463,26 @@ class SoundContextExtMixin:
             logger.error(f"Failed to read sound-dodge character policy: {exc}")
             return None
 
+    @staticmethod
+    def _lw_wait_before_dodge(task) -> None:
+        """Let a skill end that the character on field would rather finish first."""
+
+        get_current_char = getattr(task, "get_current_char", None)
+        try:
+            char = get_current_char(raise_exception=False) if callable(get_current_char) else None
+            delay = getattr(char, "lw_sound_dodge_delay", None)
+            seconds = delay() if callable(delay) else 0.0
+        except Exception as exc:
+            logger.error(f"Failed to read sound-dodge delay: {exc}")
+            return
+        if isinstance(seconds, float) and seconds > 0:
+            logger.info(f"声音闪避等技能打完: {seconds:.2f}s")
+            time.sleep(seconds + 0.01)
+
     def lw_execute_dodge_with_confirmation(self, trigger, task) -> bool | None:
         """Execute dodge, then return True for perfect, False for timeout, or None if cancelled."""
 
+        self._lw_wait_before_dodge(task)
         if block_reason := self._lw_sound_dodge_block_reason(task):
             logger.info(f"声音闪避跳过: {block_reason}")
             return None

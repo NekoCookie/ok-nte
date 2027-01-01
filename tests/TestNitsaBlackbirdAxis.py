@@ -69,6 +69,7 @@ def _gap(points=0.0, skill_in=0.0, dodge_at=()):
     with (
         mock.patch.object(axis, "_switch", side_effect=switch),
         mock.patch.object(blackbird_coaxis, "perform_blackbird_axis", side_effect=stint),
+        mock.patch.object(blackbird_coaxis, "low_health", return_value=False),
         mock.patch.object(axis, "finish_axis_turn") as finish,
         mock.patch.object(axis, "clear_coaxis_handoff"),
     ):

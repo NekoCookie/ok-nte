@@ -239,9 +239,12 @@ PLAIN_OVERLAP_NORMALS = 1.0
 # While the switch back to her is on its way a dodge makes it 0.85s instead of 0.37s (601
 # switches) and A5 is lost.
 SWITCH_BACK_WITHIN = 1.0  # s from the switch key
-# From its key the last hit of the enhanced E lands after 0.92s (95% within 1.13s), the first of
-# the heavy after 1.25s (124 casts).
-ENHANCED_SKILL_HITS_FOR = 1.15
+# From its key the last of the enhanced E's four hits lands after 0.92s (124 casts; 95% within
+# 1.13s, so a dodge at 1.0s now and then costs that one). A hit comes 0.41s after its warning sound
+# (0.30-0.51s, 48 of them), so one heard in the E's last 0.35s lands in the heavy: that dodge waits
+# for the E to end. Dropped, such a warning cost 43% (live 2027-01-01 21:18:56).
+ENHANCED_SKILL_HITS_FOR = 1.0
+DODGE_WAITS_FOR_SKILL = 0.35
 # User 2026-12-26: after a perfect dodge her second normal is A3 (counter -> A3), usually the
 # third (A1 -> A2 -> A3). Battle reports 2026-12-26, 17 entries: A3 lands 1.47-1.73s after the
 # dodge key in 13 of them, whenever the switch showed; she leaves once it has landed.
@@ -316,6 +319,16 @@ def dodge_block_reason(char) -> str | None:
     if low_health(char.task.frame):
         return None
     return "blackbird A5 -> enhanced E in super armor"
+
+
+def dodge_delay(char) -> float:
+    """How long a dodge asked for now waits for the last hit of her enhanced E."""
+
+    key_at = getattr(char, "enhanced_skill_key_at", None)
+    if key_at is None or dodge_block_reason(char) is None:
+        return 0.0
+    left = key_at + ENHANCED_SKILL_HITS_FOR - char.now()
+    return max(0.0, left) if left <= DODGE_WAITS_FOR_SKILL else 0.0
 
 
 def switch_back_block_reason(char) -> str | None:
@@ -436,6 +449,7 @@ def mark_stint_end(char) -> None:
 
     stamp = getattr(char, "_stamp", None)
     char.witch_stint_end = stamp() if callable(stamp) else clock.now()
+    char.left_with_low_health = low_health(getattr(getattr(char, "task", None), "frame", None))
 
 
 @overlap_stint_scope
@@ -449,7 +463,6 @@ def run_q1_stint(char, since_q1: float) -> bool:
 
     intact, _ = _run_inputs(
         char, q1_inputs(char, since_q1), last_sound_dodge_time(char),
-    char.left_with_low_health = low_health(getattr(getattr(char, "task", None), "frame", None))
         label=f"q1 stint from {since_q1:.2f}s after Q1", cast_when_lit=False,
     )
     mark_stint_end(char)
