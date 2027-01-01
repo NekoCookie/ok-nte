@@ -169,6 +169,7 @@ def _team(game, chars=()):
         can_element_react=lambda _a, _b: True,
         box_highlighted=lambda _name: 1,
         get_cd=lambda _name: max(0.0, game.skill_ready_at - game.now),
+        note_skill_on_cd=mock.Mock(),
         mouse_down=game.press,
         mouse_up=lambda: setattr(game, "held_since", None),
     )

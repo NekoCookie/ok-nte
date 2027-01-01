@@ -281,12 +281,10 @@ class TestHerPart(unittest.TestCase):
         self.assertAlmostEqual(team.game.pressed[0][1], 100.65, delta=0.05)
         self.assertGreaterEqual(team.nitsa.gap_points, axis.SKILL_GIVES)
 
-    def test_the_queued_e_is_not_taken_for_ready_again(self):
+    def test_the_queued_e_starts_her_cooldown(self):
+        # Off field the last reading, "ready", stayed: 110 of 159 returns (logs to 2027-01-02).
         team = run_gap()
-        team.nitsa.skill_available = lambda *_a: True
-        self.assertFalse(axis._skill_ready(team.nitsa))
-        team.game.advance(axis.SKILL_REMEMBERED + 0.1)
-        self.assertTrue(axis._skill_ready(team.nitsa))
+        team.nitsa.task.note_skill_on_cd.assert_called_once_with(team.nitsa.index, cd=16.0)
 
     def test_a_lost_e_is_pressed_again_while_blackbird_can_wait(self):
         # Live 2027-01-01 20:37:20: hit at 0.67s, E never went out and nobody pressed it again.

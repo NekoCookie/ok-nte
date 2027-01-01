@@ -180,6 +180,7 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
     cn_name = "妮夏主C"
 
     CHARGE_LIMIT = 8.0  # one stay; E, five normals and E take about 7.5s
+    SKILL_COOLDOWN = 16.0
     CHARGE_GUARD = 15.0  # Sakiri's ready Q waits no longer than this for her
     WAIT_LIMIT = 5.0  # full for this long without Sakiri's Q: burst without it
     SKILL_CD = 16.0
@@ -226,7 +227,6 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.last_burst_at = -1.0
         self.mates_busy_at = -1.0
         self.gap_points = 0  # with Blackbird (nitsa_blackbird_axis): off field, not readable
-        self.gap_skill_at = float("-inf")
 
     # With Blackbird
 
@@ -751,6 +751,12 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
 
     # Inputs
 
+    def skill_went_out(self) -> None:
+        """Her cooldown starts now. She often leaves before its number shows, and off field the
+        last reading, "ready", then stayed: wrong 110 times out of 159, by 7s (logs of 3 days)."""
+
+        self.task.note_skill_on_cd(self.index, cd=self.SKILL_COOLDOWN)
+
     def press_skill(self) -> None:
         self.send_skill_key(down_time=0.05)
         self.last_skill_time = self.now()
@@ -799,6 +805,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         self.last_burst_at = start
         checkmate = self._checkmate()
         ultimate = False
+        sakiri = self.team_sakiri()
+        buff_age = self._elapsed(sakiri.last_ultimate_time) if sakiri is not None else -1
         if spend_ultimate and self.ultimate_available():
             ultimate = bool(self.click_ultimate())
         self._heart_kept = not ultimate and (checkmate or self._heart_kept)
@@ -806,7 +814,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         skill = nitsa_quick_skill(self)
         self.logger.info(
             f"nitsa burst: {flames} layers after {entered:.1f}s, checkmate {checkmate}, "
-            f"ultimate {ultimate}, sakiri buff {buffed}, skill {skill}"
+            f"ultimate {ultimate}, sakiri buff {buffed}, skill {skill}, "
+            f"sakiri's Q {buff_age:.1f}s before hers"
         )
         return True
 

@@ -41,7 +41,6 @@ FULL = 100
 SKILL_GIVES = 33  # E and the normal before it, once all of it has arrived
 SKILL_PRESS = 0.65
 SKILL_AGAIN = 0.2
-SKILL_REMEMBERED = 8.0  # her cooldown is not seen when she leaves with E still queued
 NORMALS_GIVE = 8  # what still arrives after she left
 GAPS_LIMIT = 4  # one after the other before the planner has a look
 NEARLY_FULL = 92  # two normals more and she bursts: no gap goes to Requiem's E any more
@@ -248,7 +247,7 @@ def _mate_is_ready(blackbird, nitsa) -> bool:
 
 
 def _skill_ready(nitsa) -> bool:
-    return nitsa.now() - nitsa.gap_skill_at > SKILL_REMEMBERED and bool(nitsa.skill_available())
+    return bool(nitsa.skill_available())
 
 
 def _switch(task, target, attack=False) -> bool:
@@ -345,7 +344,7 @@ def _queue_skill(nitsa, key: float) -> bool:
         nitsa.task.next_frame()
         dark = 0 if nitsa.skill_available() else dark + 1
         if dark >= 2:
-            nitsa.gap_skill_at = nitsa.now()
+            nitsa.skill_went_out()
             return True
         nitsa.sleep(0.02)
     return False
@@ -359,6 +358,7 @@ def _skill_until_full(nitsa, key: float) -> bool:
         return True
     if not _press_until_dark(nitsa, nitsa.press_skill, until=key + SKILL_PRESS_LIMIT):
         return False
+    nitsa.skill_went_out()
     return _normals_until_full(nitsa)
 
 
