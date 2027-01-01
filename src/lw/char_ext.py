@@ -1,7 +1,7 @@
 # [lw] BaseChar 的用户扩展: 技能打断恢复、空闲平A填充、输入模式重试和大招演出保护等。
 # 接线: class BaseChar(CharExtMixin), self 即角色实例。
 from typing import TYPE_CHECKING
-from src.lw.game_clock import STOP_SEEN_LATE
+from src.lw.game_clock import STOP_SEEN_LATE, STOP_SHORTEST
 from src.utils import clock
 
 if TYPE_CHECKING:
@@ -90,7 +90,13 @@ class CharExtMixin(_CharProxy):
         return measured - STOP_SEEN_LATE if known is None else known
 
     def lw_note_ultimate_stop(self, start, measured) -> None:
-        self.task.lw_game_clock().add_stop(start, self.lw_ultimate_stop(measured))
+        """Live 2027-01-02 03:48:33 Daffodill's Q counted as cast after 1.1s without a cutscene.
+
+        The battle report has no stop there.
+        """
+
+        if measured >= STOP_SHORTEST:
+            self.task.lw_game_clock().add_stop(start, self.lw_ultimate_stop(measured))
 
     def lw_skill_went_out(self) -> None:
         """Her E is out: its cooldown runs from here, whoever pressed it and by which way.

@@ -26,6 +26,7 @@ ZANKOU_STOP = 5.69
 ZANKOU_SECOND_STOP = 5.18  # the awakened second Q
 ZANKOU_LAST_STOP = 5.97  # the Q that gives no second one: its end shows after 4.5s already
 ZANKOU_LAST_SEEN_BY = 4.7
+STOP_SHORTEST = 2.0  # measured; Blackbird's Q2, the shortest to see, takes 2.3s and more
 STOP_SEEN_LATE = 0.1  # a measured end is the number changing, read one look later
 
 _KEPT = 40

@@ -51,6 +51,15 @@ class TestStopLengths(unittest.TestCase):
             with self.subTest(stop=stop), at(100.0):
                 self.assertEqual(zankou.lw_ultimate_stop(measured), stop)
 
+    def test_a_q_that_never_went_out_stops_nothing(self):
+        sakiri = SakiriBuffSupport.__new__(SakiriBuffSupport)
+        for measured, passed in ((1.11, 10.0), (3.62, 10.0 - game_clock.SAKIRI_STOP)):
+            game = GameClock()
+            sakiri.task = SimpleNamespace(lw_game_clock=lambda game=game: game)
+            sakiri.lw_note_ultimate_stop(100.0, measured)
+            with self.subTest(measured=measured), at(110.0):
+                self.assertAlmostEqual(game.since(100.0), passed)
+
     def test_blackbird_has_one_for_each_q(self):
         blackbird = BlackbirdSubDps.__new__(BlackbirdSubDps)
         blackbird.in_ult = True
