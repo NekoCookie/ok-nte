@@ -1678,6 +1678,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.witch_q1_tail_stage = None
         self.witch_stint_end = -1.0
         self.heavy_tail_running = False
+        self.enhanced_skill_key_at = None
         self.dark_star_after_heavy = False
         self.witch_q1_pending = False
         self.witch_q1_casting = False

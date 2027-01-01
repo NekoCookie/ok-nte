@@ -1041,7 +1041,27 @@ class TestBlackbirdOverlap(unittest.TestCase):
         self.assert_clicked_until_skill(char, ["gold_skill", "hold", "tap", "tap"])
         self.assertEqual(char.witch_axis_stage, blackbird_coaxis.STAGE_A3_QUEUED)
 
-    def test_she_takes_hits_only_from_the_queued_a4_to_the_heavy(self):
+    def test_she_dodges_again_once_the_enhanced_e_has_hit(self):
+        # User 2027-01-01: the heavy deals little and took half of the health lost since A5.
+        char = self.attack_char(blackbird_coaxis.STAGE_SECOND)
+        seen, sleep = [], char.sleep
+
+        def watched(duration, *args, **kwargs):
+            pressed = [at for name, at in char.events if name == "gold_skill"]
+            if pressed:
+                blocked = blackbird_coaxis.dodge_block_reason(char) is not None
+                seen.append((char.clock - pressed[-1], blocked))
+            return sleep(duration, *args, **kwargs)
+
+        char.sleep, char.task.frame = watched, None
+        with mock.patch.object(blackbird_coaxis, "low_health", return_value=False):
+            self.assertTrue(blackbird_coaxis.perform_blackbird_axis(char, None))
+        self.assertTrue({blocked for _since, blocked in seen} == {True, False}, seen)
+        for since, blocked in seen:
+            self.assertEqual(blocked, since < blackbird_coaxis.ENHANCED_SKILL_HITS_FOR, since)
+        self.assertIsNone(char.enhanced_skill_key_at)  # A5 of the next string is covered again
+
+    def test_she_takes_hits_only_from_the_queued_a4_to_the_enhanced_e(self):
         # User 2026-12-31: super armor there, a dodge loses the round; A1-A3 dodge as usual.
         stages = blackbird_coaxis
         for stage, stand_in, protected in (
@@ -1058,11 +1078,13 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 low = [False]
 
                 def normal_attack(char=char, seen=seen, attack=attack):
+                    if any(event[0] == "gold_skill" for event in char.events):
+                        return attack()  # the normals behind the heavy: dodged as usual
                     seen.append(blackbird_coaxis.dodge_block_reason(char) is not None)
                     low[0] = True
                     self.assertIsNone(blackbird_coaxis.dodge_block_reason(char))
                     low[0] = False
-                    attack()
+                    return attack()
 
                 char.normal_attack = normal_attack
                 char.task.frame = None

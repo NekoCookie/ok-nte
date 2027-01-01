@@ -232,11 +232,16 @@ STAND_IN_LEAVES = 1.3
 PLAIN_OVERLAP_NORMALS = 1.0
 # Her Witch-form normals, enhanced E and heavy have super armor for their whole length (the
 # game's HTSuperArmor montage notifies): 34 hits taken in 11 fights of 2026-12-31 broke none of
-# them, a dodge does. User 2026-12-31: only A5 -> enhanced E -> heavy is worth the hit; A1-A3
-# have just started, so she dodges there and lives through long fights.
+# them, a dodge does. They all cost health (enhanced E: 11 hits in 185 casts). User 2026-12-31
+# and 2027-01-01: only A5 -> enhanced E is worth that, 57% of a string's damage in 1.6s. A1-A3 have
+# just started, and the heavy deals 13% but took 49% of the health lost from A5 on (126 strings);
+# on 2027-01-01 21:05:29 two hits in it cost 43% and she died 12s later.
 # While the switch back to her is on its way a dodge makes it 0.85s instead of 0.37s (601
 # switches) and A5 is lost.
 SWITCH_BACK_WITHIN = 1.0  # s from the switch key
+# From its key the last hit of the enhanced E lands after 0.92s (95% within 1.13s), the first of
+# the heavy after 1.25s (124 casts).
+ENHANCED_SKILL_HITS_FOR = 1.15
 # User 2026-12-26: after a perfect dodge her second normal is A3 (counter -> A3), usually the
 # third (A1 -> A2 -> A3). Battle reports 2026-12-26, 17 entries: A3 lands 1.47-1.73s after the
 # dodge key in 13 of them, whenever the switch showed; she leaves once it has landed.
@@ -299,15 +304,18 @@ def stand_in_until(char) -> float | None:
 
 
 def dodge_block_reason(char) -> str | None:
-    """No automatic dodge from the queued A4 to the end of the heavy, unless health is low."""
+    """No automatic dodge from the queued A4 to the end of the enhanced E, unless health is low."""
 
     if getattr(char, "witch_axis_stage", None) is None:
         return None
     if not (a5_stint_pending(char) or getattr(char, "heavy_tail_running", False)):
         return None
+    key_at = getattr(char, "enhanced_skill_key_at", None)
+    if key_at is not None and char.now() - key_at >= ENHANCED_SKILL_HITS_FOR:
+        return None
     if low_health(char.task.frame):
         return None
-    return "blackbird A5 -> enhanced E -> heavy in super armor"
+    return "blackbird A5 -> enhanced E in super armor"
 
 
 def switch_back_block_reason(char) -> str | None:
@@ -515,7 +523,7 @@ def resolve_a3_queued(char) -> int:
 def heavy_tail(char) -> tuple[list[tuple[str, float]], int]:
     """Enhanced E -> heavy -> the A3 normal, and the stage after it."""
 
-    char.heavy_tail_running = True
+    char.heavy_tail_running, char.enhanced_skill_key_at = True, None
     return [
         ("skill", 0.0),
         ("wait", seconds(char, SKILL_HEAVY)),
@@ -650,7 +658,7 @@ def _run_inputs(
                     return False, tail_stage
         return True, tail_stage
     finally:
-        char.heavy_tail_running = False
+        char.heavy_tail_running, char.enhanced_skill_key_at = False, None
         normals.report(label)
 
 
@@ -814,6 +822,7 @@ def _cast_enhanced_skill(char, dodge_at, normals: _NormalLog, icon: _IconWatch) 
         f"(icon {_skill_icon_ratio(char):.3f}); casting"
     )
     normals.capture("enhanced_e")
+    char.enhanced_skill_key_at = char.now()
     char.send_skill_key(down_time=0.05, action_name="blackbird_enhanced_skill")
     return outcome(SKILL_CAST)
 
@@ -845,7 +854,7 @@ def _recast_skill_lost_to_parry(char, pressed_at, dodge_at, icon: _IconWatch) ->
             wait = SKILL_RECAST_AFTER if presses == 1 else SKILL_RECAST_INTERVAL
             if now - last_press >= wait - BEAT_TOLERANCE:
                 char.send_skill_key(down_time=0.05, action_name="blackbird_enhanced_skill")
-                last_press = char.now()
+                last_press = char.enhanced_skill_key_at = char.now()
                 presses += 1
         char.sleep(SKILL_POLL_INTERVAL)
         if last_sound_dodge_time(char) != dodge_at:
