@@ -43,7 +43,7 @@ SKILL_PRESS = 0.65
 SKILL_AGAIN = 0.2
 SKILL_REMEMBERED = 8.0  # her cooldown is not seen when she leaves with E still queued
 NORMALS_GIVE = 8  # what still arrives after she left
-A4_GAPS_LIMIT = 4  # strings that break one after the other before the planner has a look
+GAPS_LIMIT = 4  # one after the other before the planner has a look
 NEARLY_FULL = 92  # two normals more and she bursts: no gap goes to Requiem's E any more
 SKILL_PRESS_LIMIT = 1.15  # E that fills her up is watched until its icon is dark
 FILL_LIMIT = 2.5  # after that E
@@ -79,44 +79,44 @@ def gap_is_open(task) -> bool:
         if isinstance(char, BlackbirdSubDps):
             return (
                 not char.is_current_char
-                and (blackbird_coaxis.a5_stint_pending(char) or char.heavy_gap_open)
+                and (blackbird_coaxis.a5_stint_pending(char) or char.gap_leaves_after is not None)
                 and gap_nitsa(char) is not None
             )
     return False
 
 
 def perform_axis(blackbird, context):
-    """Blackbird's next stint, with Nitsa in the gaps after it: while A4 is queued and once
-    after the heavy, then the planner has its turn.
+    """Blackbird's next stint, with Nitsa in the gaps after it, then the planner has its turn.
 
-    A broken string queues A4 again. Left to the planner, that gap went to Requiem's ring entry
-    and broke too (live 2027-01-02 00:45:17).
+    The planner does not see Nitsa in Blackbird's team (``rides_along``). Every gap she did not
+    get went to Requiem, E or not: 12 times on 2027-01-02, 2.5s each and mostly for nothing
+    (reported by the user). Left to the planner, a string queued again broke as well (00:45:17).
     """
 
     done = blackbird_coaxis.perform_blackbird_axis(blackbird, context)
     nitsa = gap_nitsa(blackbird)
     if nitsa is None:
         return done
-    done = _a4_gaps(blackbird, nitsa, context, done)
-    if done and _burst_is_due(blackbird, nitsa, context):
-        return _burst_after_heavy(blackbird, nitsa)
-    if done and _heavy_gap_is_hers(blackbird, nitsa, context):
-        blackbird.heavy_gap_open = True
+    after_heavy = False
+    for _ in range(GAPS_LIMIT):
+        if done and _a4_gap_is_hers(blackbird, nitsa):
+            leaves_after = None  # timed by the queued A4
+        elif done and _burst_is_due(blackbird, nitsa, context):
+            return _burst_after_heavy(blackbird, nitsa)
+        elif done and _heavy_gap_is_hers(blackbird, nitsa, context, again=after_heavy):
+            leaves_after, after_heavy = blackbird_coaxis.HEAVY_STAND_IN_LEAVES, True
+        elif not done and _broken_gap_is_hers(blackbird, nitsa, context):
+            leaves_after = blackbird_coaxis.STAND_IN_LEAVES  # nothing waits: her own two normals
+        else:
+            break
+        blackbird.gap_leaves_after = leaves_after
         try:
             done = _gap(blackbird, nitsa, context)
         finally:
-            blackbird.heavy_gap_open = False
-        done = _a4_gaps(blackbird, nitsa, context, done)
+            blackbird.gap_leaves_after = None
+    else:
         if done and _burst_is_due(blackbird, nitsa, context):
             return _burst_after_heavy(blackbird, nitsa)
-    return done
-
-
-def _a4_gaps(blackbird, nitsa, context, done) -> bool:
-    for _ in range(A4_GAPS_LIMIT):
-        if not done or not _a4_gap_is_hers(blackbird, nitsa):
-            break
-        done = _gap(blackbird, nitsa, context)
     return done
 
 
@@ -192,7 +192,7 @@ def _gap(blackbird, nitsa, context) -> bool:
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
         finish_axis_turn(blackbird, reason="blackbird closes the witch form in time")
         return True
-    blackbird.heavy_gap_open = False  # she is back: her own stint has its own rules
+    blackbird.gap_leaves_after = None  # she is back: her own stint has its own rules
     return blackbird_coaxis.perform_blackbird_axis(blackbird, context)
 
 
@@ -207,14 +207,43 @@ def _a4_gap_is_hers(blackbird, nitsa) -> bool:
     return requiem is None or not requiem.skill_available()
 
 
-def _heavy_gap_is_hers(blackbird, nitsa, context) -> bool:
+def _heavy_gap_is_hers(blackbird, nitsa, context, again: bool) -> bool:
+    """Hers once; ``again`` in the same turn only when nobody else has something to do."""
+
+    return (
+        blackbird.witch_axis_stage == blackbird_coaxis.STAGE_A3_QUEUED
+        and _witch_goes_on(blackbird, context)
+        and not (again and _mate_is_ready(blackbird, nitsa))
+    )
+
+
+def _broken_gap_is_hers(blackbird, nitsa, context) -> bool:
+    """A dodge broke the string: nothing is queued and the next one starts at A1."""
+
+    return (
+        blackbird.witch_axis_stage == blackbird_coaxis.STAGE_FIRST
+        and _witch_goes_on(blackbird, context)
+        and not _mate_is_ready(blackbird, nitsa)
+    )
+
+
+def _witch_goes_on(blackbird, context) -> bool:
     return not (
         not blackbird.is_current_char
-        or blackbird.witch_axis_stage != blackbird_coaxis.STAGE_A3_QUEUED
         or blackbird.is_cycle_full()
         or (context is not None and context.has_strict_route())
         or blackbird.witch_q2_goes_next()
-        or blackbird.witch_field_time() > WITCH_LAST_RETURN - 1.0
+        or blackbird.witch_field_time() > WITCH_LAST_RETURN
+    )
+
+
+def _mate_is_ready(blackbird, nitsa) -> bool:
+    """Requiem's E or ultimate or Haniel's ultimate: the planner's turn."""
+
+    requiem, haniel = blackbird.team_requiem(), nitsa.team_haniel()
+    return bool(
+        (requiem is not None and (requiem.skill_available() or requiem.ultimate_available()))
+        or (haniel is not None and haniel.ultimate_buff_pending())
     )
 
 

@@ -124,7 +124,7 @@ class TestWhoTakesTheGap(unittest.TestCase):
     def test_the_gap_after_the_heavy_is_hers_too(self):
         def after_heavy(team):
             team.black.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
-            team.black.witch_q2_goes_next = lambda: False
+            team.requiem.skill_available = lambda *_a: True  # her turn after this one
 
         team = run_gap(after_heavy, skill_in=9)
         first, nitsa, back, second = team.entries
@@ -133,7 +133,7 @@ class TestWhoTakesTheGap(unittest.TestCase):
         self.assertIs(back[0], team.black)
         # Blackbird's queued A3 goes on for a stand-in of 1.35s.
         self.assertLessEqual(back[1] - nitsa[1], blackbird_coaxis.HEAVY_STAND_IN_LEAVES + 0.1)
-        self.assertFalse(team.black.heavy_gap_open)
+        self.assertIsNone(team.black.gap_leaves_after)
 
         def ring_full(team):
             team.black.is_cycle_full = lambda: True
@@ -142,7 +142,7 @@ class TestWhoTakesTheGap(unittest.TestCase):
             team.black.witch_q2_goes_next = lambda: True
 
         def witch_form_ends(team):
-            team.black.witch_field_time = lambda: 11.5
+            team.black.witch_field_time = lambda: 12.5
 
         for change in (ring_full, q2_due, witch_form_ends):
             with self.subTest(change=change.__name__):
@@ -154,8 +154,10 @@ class TestWhoTakesTheGap(unittest.TestCase):
                 self.assertFalse(self._came_in(run_gap(prepare)))
 
     def test_both_gaps_of_a_round_then_the_planner(self):
-        def prepare(team):
-            team.black.witch_q2_goes_next = lambda: False
+        def prepare(team, requiem_ready=True):
+            # E ready: the A4 gap is Nitsa's only because she is nearly full.
+            team.nitsa.gap_points = axis.NEARLY_FULL
+            team.requiem.skill_available = lambda *_a: requiem_ready
             stints = []
 
             def stint(char, _context):
@@ -171,9 +173,57 @@ class TestWhoTakesTheGap(unittest.TestCase):
         self.assertEqual([entry[0] for entry in team.entries].count(team.nitsa), 2)
         self.assertEqual(len(team.stints), 3)
 
+        # Live 2027-01-02 01:21:09: nobody had anything to do and Requiem came for normals.
+        team = run_gap(lambda team: prepare(team, False), skill_in=9)
+        came = [entry[0] for entry in team.entries].count(team.nitsa)
+        self.assertEqual(came, axis.GAPS_LIMIT)
+
+    def test_a_string_broken_by_a_dodge_is_hers_unless_a_mate_is_ready(self):
+        # Live 2027-01-02 01:20:16 and 01:20:20: 2.6s of Requiem each, without E or ultimate.
+        def prepare(team, change=lambda _team: None):
+            team.black.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+            stints = []
+
+            def stint(_char, _context):
+                stints.append(team.game.now)
+                return len(stints) > 1  # the first one was broken
+
+            blackbird_coaxis.perform_blackbird_axis.side_effect = stint
+            change(team)
+
+        team = run_gap(prepare, skill_in=9)
+        nitsa, back = team.entries
+        self.assertEqual((nitsa[0], back[0]), (team.nitsa, team.black))
+        self.assertAlmostEqual(back[1] - nitsa[1], blackbird_coaxis.STAND_IN_LEAVES, delta=0.12)
+        self.assertTrue(back[2])  # normals through the switch queue her third
+        self.assertTrue(team.done)
+        self.assertIsNone(team.black.gap_leaves_after)
+
+        def requiem_skill(team):
+            team.requiem.skill_available = lambda *_a: True
+
+        def requiem_ultimate(team):
+            team.requiem.ultimate_available = lambda *_a: True
+
+        def haniel_ultimate(team):
+            haniel = mock.Mock(ultimate_buff_pending=lambda: True)
+            team.nitsa.team_haniel = lambda: haniel
+
+        def ring_full(team):
+            team.black.is_cycle_full = lambda: True
+
+        def q2_due(team):
+            team.black.witch_q2_goes_next = lambda: True
+
+        for change in (requiem_skill, requiem_ultimate, haniel_ultimate, ring_full, q2_due):
+            with self.subTest(change=change.__name__):
+                team = run_gap(lambda team, change=change: prepare(team, change), skill_in=9)
+                self.assertFalse(self._came_in(team))
+                self.assertFalse(team.done)
+
     def test_a_broken_string_gets_her_again_and_not_the_ring(self):
         # Live 2027-01-02 00:45:17: Requiem's ring entry took the second A4 gap and broke it too.
-        for broken, came in ((1, 2), (9, axis.A4_GAPS_LIMIT)):
+        for broken, came in ((1, 2), (9, axis.GAPS_LIMIT)):
             with self.subTest(broken=broken):
 
                 def prepare(team, broken=broken):

@@ -360,7 +360,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     en_name = "Blackbird Sub DPS"
     cn_name = "黑羽副C"
-    heavy_gap_open = False  # Nitsa stands in after the heavy (nitsa_blackbird_axis)
+    gap_leaves_after = None  # s Nitsa stands in while no A4 is queued (nitsa_blackbird_axis)
     SECOND_ULTIMATE_WAIT = 1.5
     SECOND_ULTIMATE_POLL_INTERVAL = 0.1
     DARK_STAR_REACTION_WAIT = 3.0
@@ -1691,7 +1691,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.dark_star_opened = False
         self.first_dark_star_tried = False
         self.a3_left_at = -1.0
-        self.heavy_gap_open = False
+        self.gap_leaves_after = None
         self.switch_in_requested_at = -1.0
         self.q1_retry_after = -1.0
         self.q1_switch_out_pending = False

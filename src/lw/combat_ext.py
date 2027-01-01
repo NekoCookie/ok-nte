@@ -54,11 +54,15 @@ def _portrait_unreliable(char) -> bool:
 
 
 def _blackbird_string_goes_on(switch_to) -> bool:
-    """Blackbird, whose A4 is queued or whose A3 string still goes."""
+    """Blackbird, whose A4 is queued or whose A3 string still goes, or back from Nitsa's gap."""
 
     from src.lw import blackbird_coaxis
 
-    return blackbird_coaxis.a5_stint_pending(switch_to) or blackbird_coaxis.a3_continues(switch_to)
+    return (
+        blackbird_coaxis.a5_stint_pending(switch_to)
+        or blackbird_coaxis.a3_continues(switch_to)
+        or isinstance(getattr(switch_to, "gap_leaves_after", None), float)
+    )
 
 
 def _state_redraws_portrait(char) -> bool:

@@ -320,17 +320,18 @@ def stand_in_until(char) -> float | None:
     if not isinstance(key_at, float):
         return None
     if not a5_waits_for(char):
-        return key_at + HEAVY_STAND_IN_LEAVES if _heavy_gap_open(char) else None
+        leaves_after = _gap_leaves_after(char)
+        return None if leaves_after is None else key_at + leaves_after
     until = key_at + STAND_IN_LEAVES
     a4_heard_at = cue_heard_at(getattr(char, "task", None), BLACKBIRD_A4)
     return min(until, a4_heard_at) if a4_heard_at > key_at else until
 
 
-def _heavy_gap_open(char) -> bool:
+def _gap_leaves_after(char) -> float | None:
     from src.lw.blackbird_sub_dps import team_blackbird
 
     blackbird = team_blackbird(char)
-    return blackbird is not None and blackbird is not char and blackbird.heavy_gap_open
+    return None if blackbird is None or blackbird is char else blackbird.gap_leaves_after
 
 
 def dodge_block_reason(char) -> str | None:
