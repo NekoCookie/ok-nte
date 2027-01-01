@@ -671,6 +671,7 @@ class BaseCombatTask(CombatExtMixin, CharElementUIMixin, CombatCheck):  # [lw]
             post_action(switch_to, has_intro)
 
         logger.info(f"{log_prefix} end {(self.clock.now() - start_time):.3f}s")
+        self.lw_pay_owed_dodge(switch_to)  # [lw]
 
     def _mark_dead_char_if_detected(self, switch_to: "BaseChar"):
         if self.find_confirm(self.box_of_screen(0.655, 0.694, 0.709, 0.787, hcenter=True)):

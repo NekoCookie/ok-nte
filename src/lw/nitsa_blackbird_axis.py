@@ -132,13 +132,14 @@ def _burst_is_due(blackbird, nitsa, context) -> bool:
 
 
 def _burst_after_heavy(blackbird, nitsa) -> bool:
+    back = _burst_returns_to(blackbird)
     clear_coaxis_handoff(blackbird)
     blackbird_coaxis.mark_stint_end(blackbird)
     nitsa.logger.info("nitsa is full: burst right after blackbird's heavy")
     if not _switch(blackbird.task, nitsa, attack=True):
         return True
     if _normals_until_full(nitsa):
-        _burst_turn(blackbird, nitsa)
+        _burst_turn(blackbird, nitsa, back)
     else:  # what she hit off field was less than expected
         gauge = nitsa._look()
         nitsa.gap_points = gauge.points if gauge is not None else 0
@@ -146,8 +147,18 @@ def _burst_after_heavy(blackbird, nitsa) -> bool:
     return True
 
 
-def _burst_turn(blackbird, nitsa) -> None:
-    """Full and on field: her burst, then Blackbird again."""
+def _burst_returns_to(blackbird) -> bool:
+    """Blackbird has something to do right after Nitsa's burst: her full ring or Q2.
+
+    Otherwise the planner goes on from Nitsa. Live 2027-01-02 01:06:26 and 01:09:37 she came in
+    only to leave for Requiem's ready ultimate, 0.6s each (seen by the user).
+    """
+
+    return bool(blackbird.is_cycle_full() or blackbird.witch_q2_goes_next())
+
+
+def _burst_turn(blackbird, nitsa, back: bool) -> None:
+    """Full and on field: her burst, then Blackbird or whoever the planner wants."""
 
     nitsa.gap_points = 0
     # The burst outlasts A5, so she waits for it no longer: until then every teammate's Q is
@@ -156,7 +167,7 @@ def _burst_turn(blackbird, nitsa) -> None:
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
     if _buff_before_burst(nitsa):
         _burst(nitsa)
-    if _switch_back(blackbird):
+    if back and _switch_back(blackbird):
         finish_axis_turn(blackbird, reason="nitsa burst in blackbird's gap")
 
 
@@ -164,12 +175,13 @@ def _gap(blackbird, nitsa, context) -> bool:
     """Nitsa in, and Blackbird's stint after it."""
 
     done = True
+    back = _burst_returns_to(blackbird)
     clear_coaxis_handoff(blackbird)
     blackbird_coaxis.mark_stint_end(blackbird)
     if not _switch(blackbird.task, nitsa, attack=not _skill_ready(nitsa)):
         return done
     if _fill_up(nitsa):
-        _burst_turn(blackbird, nitsa)
+        _burst_turn(blackbird, nitsa, back)
         return True
     if not _switch_back(blackbird, attack=True):
         return done

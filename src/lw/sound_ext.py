@@ -463,6 +463,13 @@ class SoundContextExtMixin:
             logger.error(f"Failed to read sound-dodge character policy: {exc}")
             return None
 
+    def lw_dodge_again(self) -> None:
+        """Ask once more for a dodge that was refused for somebody who has left since."""
+
+        if self.should_interrupt_combat():
+            self.clear_priority()  # the refused one still holds its window
+        self._queue_action("dodge")
+
     @staticmethod
     def _lw_wait_before_dodge(task) -> None:
         """Let a skill end that the character on field would rather finish first."""
@@ -485,6 +492,7 @@ class SoundContextExtMixin:
         self._lw_wait_before_dodge(task)
         if block_reason := self._lw_sound_dodge_block_reason(task):
             logger.info(f"声音闪避跳过: {block_reason}")
+            task._lw_owed_dodge_at = clock.now()
             return None
         attempt = self._lw_begin_dodge_confirmation(task)
         try:

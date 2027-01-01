@@ -1332,6 +1332,26 @@ class CombatExtMixin(
             self.sleep(max(0.0, self.A5_RETURN_ATTACK_INTERVAL - (clock.now() - tick)))
             self.click(action_name="switch_landed_click")
 
+    OWED_DODGE_WITHIN = 0.45  # s from the cue; its hit lands 0.41-0.83s after it
+
+    def lw_pay_owed_dodge(self, char) -> None:
+        """A dodge cue refused for who was leaving is for whoever has come in.
+
+        Blackbird does not dodge while A5 waits. A cue during her switch out was dropped with
+        that, and the stand-in took the hit right after coming in: 8 of 8 (2026-12-31 to
+        2027-01-02). Whoever came in may refuse it again by their own rules.
+        """
+
+        owed_at = getattr(self, "_lw_owed_dodge_at", None)
+        self._lw_owed_dodge_at = None
+        if char.has_intro or owed_at is None or clock.now() - owed_at > self.OWED_DODGE_WITHIN:
+            return
+        from src.sound_trigger.SoundCombatContext import SoundCombatContext
+
+        logger.info(f"{char} dodges for the cue during the switch")
+        SoundCombatContext().lw_dodge_again()
+        char.sleep(0.01)  # sound actions run inside a sleep
+
     def lw_refresh_dead_from_portraits(self) -> None:
         """Mark teammates whose portrait shows them dead; unmark them once it shows them alive.
 

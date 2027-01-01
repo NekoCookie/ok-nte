@@ -590,7 +590,8 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                 self.witch_stint_start = self._stamp()
                 if not self.witch_q2_wanted():
                     yield coaxis
-                    if not self.witch_q2_right_after_heavy():
+                    # Off field after Nitsa's burst: her Q key would be somebody else's.
+                    if not self.is_current_char or not self.witch_q2_right_after_heavy():
                         return
                     # User: Q2 due once the heavy is done goes out now, not after a round trip.
                     clear_coaxis_handoff(self)
@@ -1268,6 +1269,10 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         super().wait_switch_cd()
 
     def switch_next_char(self, post_action=None, free_intro=False):
+        on_field = None if self.is_current_char else self.task.get_current_char()
+        if on_field is not None:  # Nitsa burst in her gap: the next switch is from Nitsa
+            on_field.switch_next_char(post_action=post_action, free_intro=free_intro)
+            return
         super().switch_next_char(post_action=post_action, free_intro=free_intro)
         if self.is_current_char:
             clear_coaxis_handoff(self)

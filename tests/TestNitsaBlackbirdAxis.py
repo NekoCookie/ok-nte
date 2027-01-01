@@ -30,6 +30,7 @@ def _gap(points=0.0, skill_in=0.0, dodge_at=()):
     black.now = black._stamp = lambda: game.now
     black.is_cycle_full = lambda: False
     black.witch_field_time = lambda: 5.0
+    black.witch_q2_goes_next = lambda: False
     black.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
     team.task.chars.append(black)
     team.task.is_cycle_full = lambda: False
@@ -288,9 +289,27 @@ class TestHerPart(unittest.TestCase):
             with self.subTest(state=state):
                 team = run_gap(**state)
                 team.nitsa._burst.assert_called_once()
-                self.assertEqual(team.entries[-1][0], team.black)
                 self.assertEqual(team.black.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
                 self.assertEqual(team.nitsa.gap_points, 0)
+
+    def test_after_the_burst_blackbird_only_comes_back_for_her_ring_or_q2(self):
+        # Live 2027-01-02 01:06:26 and 01:09:37: she came in and left for Requiem at once.
+        for ring, q2 in ((False, False), (True, False), (False, True)):
+            with self.subTest(ring=ring, q2=q2):
+
+                def prepare(team, ring=ring, q2=q2):
+                    team.black.is_cycle_full = lambda: ring
+                    team.black.witch_q2_goes_next = lambda: q2
+
+                team = run_gap(prepare, points=100)
+                back = ring or q2
+                self.assertIs(team.entries[-1][0], team.black if back else team.nitsa)
+                self.assertEqual(team.finish.called, back)
+                if not back:
+                    team.nitsa.switch_next_char = mock.Mock()
+                    team.task.get_current_char = lambda: team.nitsa
+                    team.black.switch_next_char()
+                    team.nitsa.switch_next_char.assert_called_once()
 
     def test_full_she_bursts_right_after_the_heavy(self):
         # Live 2027-01-02 00:25:57: full, and Q2, the ring and Q1 went first. She waited 22s.
@@ -335,7 +354,7 @@ class TestHerPart(unittest.TestCase):
 
                 team = run_gap(prepare, points=100)
                 self.assertEqual(order, ["haniel", "burst"] if ready else ["burst"])
-                self.assertEqual(team.entries[-1][0], team.black)
+                self.assertEqual(team.entries[-1][0], team.nitsa)
 
     def test_no_burst_when_nitsa_does_not_come_back_from_haniels_buff(self):
         nitsa = mock.Mock()

@@ -242,6 +242,37 @@ class SoundDodgeConfirmationTests(unittest.TestCase):
             "声音闪避跳过: requiem real skill waiting for off-field switch"
         )
 
+    def test_a_refused_cue_is_dodged_by_who_comes_in(self):
+        # Reports 2026-12-31 to 2027-01-02: the stand-in took that hit 8 times out of 8.
+        task = _FakeTask()
+        leaving = SimpleNamespace(lw_sound_dodge_block_reason=lambda: "A5 waits")
+        task.get_current_char = lambda raise_exception=False: leaving
+        trigger = mock.MagicMock(last_dodge_time=0.0, last_dodge_monotonic=0.0)
+        _SoundContextHarness(task).lw_execute_dodge_with_confirmation(trigger, task)
+        refused_at = task._lw_owed_dodge_at
+
+        combat = CombatExtMixin.__new__(CombatExtMixin)
+        for late, intro, paid in ((0.3, False, 1), (0.3, True, 0), (0.6, False, 0)):
+            with (
+                self.subTest(late=late, intro=intro),
+                mock.patch("src.lw.combat_ext.clock.now", return_value=refused_at + late),
+                mock.patch.object(SoundCombatContext, "lw_dodge_again") as again,
+            ):
+                combat._lw_owed_dodge_at = refused_at
+                char = mock.Mock(has_intro=intro)
+                combat.lw_pay_owed_dodge(char)
+                combat.lw_pay_owed_dodge(char)
+                self.assertEqual(again.call_count, paid)
+
+    def test_a_dodge_is_asked_again_while_the_refused_one_holds_its_window(self):
+        context = _CombatContextHarness()
+        task = SimpleNamespace(executor=SimpleNamespace(paused=False))
+        context._trigger = SimpleNamespace(task=task)
+        with mock.patch.object(context, "_can_sound_trigger", return_value=True):
+            context.enter_priority()
+            context.lw_dodge_again()
+        self.assertEqual(context._pending_action, "dodge")
+
     def test_ordinary_dodge_waits_then_resumes_normal_flow(self):
         task = _FakeTask()
         context = _SoundContextHarness(task)
