@@ -1376,8 +1376,9 @@ class TestBlackbirdOverlap(unittest.TestCase):
         team.blackbird._lw_config().update({
             MODE: MODE_ZANKOU_OPENING_WITCH,
         })
-        # Q1 is off cooldown: one enhanced E -> heavy round and Q2 is due.
+        # Q1 is off cooldown and charged: one enhanced E -> heavy round and Q2 is due.
         team.blackbird.q1_cooldown_left = lambda: 0.0
+        team.blackbird._q1_has_energy = lambda: True
         team.zankou.lw_stored_flame = True
         team.blackbird.opening_turn_complete = True
         team.blackbird.dark_star_opened = True
@@ -1633,6 +1634,16 @@ class TestBlackbirdOverlap(unittest.TestCase):
                 self.assertEqual(blackbird.witch_q2_due(), due)
                 self.enter(blackbird)
                 self.assertEqual(casts[:1], ["Q2"] if due else [])
+
+    def test_q2_waits_for_q1s_energy(self):
+        # Live 2027-01-02 01:56:37: closed after 5.6s with Q1 off cooldown at 72% energy.
+        team, _ = self.witch_team()
+        blackbird = team.blackbird
+        del blackbird._q1_has_energy
+        blackbird.witch_heavy_rounds = 1
+        for used, due in ((5.6, False), (blackbird_coaxis.Q1_ENERGY_AT, True)):
+            blackbird.witch_field_used = used
+            self.assertEqual(blackbird.witch_q2_due(), due)
 
     def test_a_due_q2_does_not_cut_off_what_she_left_queued(self):
         for stage in (blackbird_coaxis.STAGE_SECOND, blackbird_coaxis.STAGE_A3_QUEUED):

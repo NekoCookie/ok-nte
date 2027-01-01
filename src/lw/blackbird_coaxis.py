@@ -209,6 +209,9 @@ WITCH_Q2_AT = 12.0
 # Q1's cooldown, time stops not counted: 326 forms up to 2027-01-02, Q1 lit right after Q2 0 times
 # out of 87 before 19s and nearly always from 20.5s, whatever the number of rounds.
 Q1_COOLDOWN = 20.0
+# Q1's energy refills from her hits in the form: full after 10.5s of it on field in half of 55
+# forms (battle reports), 72-87% at 5.6s and 7.5s, where Q2 left her without Q1.
+Q1_ENERGY_AT = 10.5
 # Her plain E after Q2 takes 2.2s and more until Q1 is pressed.
 Q1_AFTER_SKILL = 2.0
 # Q2 comes due during that detour (live 2026-12-27 01:21:14 it cut A5 -> E -> heavy off): she

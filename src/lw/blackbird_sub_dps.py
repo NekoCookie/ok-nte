@@ -1230,8 +1230,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             return True
         return (
             getattr(self, "witch_heavy_rounds", 0) > 0
+            and self._q1_has_energy()
             and self.q1_cooldown_left() <= blackbird_coaxis.Q1_AFTER_SKILL
         )
+
+    def _q1_has_energy(self) -> bool:
+        """By the time the form was on field; its Q icon shows Q2, not Q1's energy."""
+
+        return self.witch_field_time() >= blackbird_coaxis.Q1_ENERGY_AT
 
     def _witch_form_is_ending(self) -> bool:
         return self.witch_field_time() >= blackbird_coaxis.WITCH_Q2_AT
