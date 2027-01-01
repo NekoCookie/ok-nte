@@ -360,6 +360,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
 
     en_name = "Blackbird Sub DPS"
     cn_name = "黑羽副C"
+    heavy_gap_open = False  # Nitsa stands in after the heavy (nitsa_blackbird_axis)
     SECOND_ULTIMATE_WAIT = 1.5
     SECOND_ULTIMATE_POLL_INTERVAL = 0.1
     DARK_STAR_REACTION_WAIT = 3.0
@@ -483,6 +484,14 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
             priority_ready=lambda _: coaxis_enabled
             and (self.witch_axis_stage is not None or self.requiem_return_locked()),
         )
+
+        def coaxis_after_q1():
+            # A new Witch form in the entry that closed the last one: the planner took this stint
+            # for the one already done and skipped it 121 times out of 121 (logs to 2027-01-02).
+            # Her full ring then went to Requiem while A4 was queued and A5 was lost.
+            if nitsa_blackbird_axis.gap_nitsa(self) is not None:
+                return coaxis.repeat_for_entry()
+            return coaxis
 
         def quick_turn():
             # Q1 -> Q2 -> E: the Witch form only lingers when Q2 did not come out, which
@@ -641,12 +650,12 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
                     # Zankou's overlap first, Dark Star after the enhanced E and heavy.
                     self.stint_opens_dark_star = False
                     self.dark_star_after_heavy = True
-                    yield coaxis
+                    yield coaxis_after_q1()
                     return
                 if self.open_dark_star_with_requiem(context):
                     return
             if coaxis_enabled:
-                yield coaxis
+                yield coaxis_after_q1()
 
         return self.plan(skill, ultimate, close_witch, coaxis, claims=claims, entry=entry)
 
@@ -1669,6 +1678,7 @@ class BlackbirdSubDps(LWCombatTestPolicyMixin, Blackbird):
         self.dark_star_opened = False
         self.first_dark_star_tried = False
         self.a3_left_at = -1.0
+        self.heavy_gap_open = False
         self.switch_in_requested_at = -1.0
         self.q1_retry_after = -1.0
         self.q1_switch_out_pending = False

@@ -231,6 +231,8 @@ A3_RETURN_WINDOW = 1.35  # a stand-in on field no longer leaves her queued A3 st
 # herself, her A4 lands sooner (0.84s, 21:24:16, A5 lost): its sound, 0.15s after the hit, ends the
 # gap as well. Nitsa's queued third normal hardly came out at 1.3s either (5 of 48).
 STAND_IN_LEAVES = 1.25
+# The same after the heavy, in the team where Nitsa fills that gap: 3 of 3 went on (2027-01-02).
+HEAVY_STAND_IN_LEAVES = 1.2
 PLAIN_OVERLAP_NORMALS = 1.0
 # Her Witch-form normals, enhanced E and heavy have super armor for their whole length (the
 # game's HTSuperArmor montage notifies): 34 hits taken in 11 fights of 2026-12-31 broke none of
@@ -309,17 +311,26 @@ def _a5_is_lost(blackbird) -> bool:
 def stand_in_until(char) -> float | None:
     """When whoever stands in for her presses the key back, so that A5 still goes on.
 
-    None while no A5 waits. The time is hers and the same for everybody; what a stand-in does
-    until then is his own. One that ends sooner (Nitsa's queued E) leaves sooner. It moves up to
-    now once her A4 is heard, so it is asked for again while he attacks.
+    None while nothing of hers waits. The time is hers and the same for everybody; what a stand-in
+    does until then is his own. One that ends sooner (Nitsa's queued E) leaves sooner. It moves up
+    to now once her A4 is heard, so it is asked for again while he attacks.
     """
 
     key_at = getattr(char, "switch_in_key_at", None)
-    if not isinstance(key_at, float) or not a5_waits_for(char):
+    if not isinstance(key_at, float):
         return None
+    if not a5_waits_for(char):
+        return key_at + HEAVY_STAND_IN_LEAVES if _heavy_gap_open(char) else None
     until = key_at + STAND_IN_LEAVES
     a4_heard_at = cue_heard_at(getattr(char, "task", None), BLACKBIRD_A4)
     return min(until, a4_heard_at) if a4_heard_at > key_at else until
+
+
+def _heavy_gap_open(char) -> bool:
+    from src.lw.blackbird_sub_dps import team_blackbird
+
+    blackbird = team_blackbird(char)
+    return blackbird is not None and blackbird is not char and blackbird.heavy_gap_open
 
 
 def dodge_block_reason(char) -> str | None:

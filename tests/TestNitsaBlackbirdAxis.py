@@ -102,12 +102,69 @@ class TestWhoTakesTheGap(unittest.TestCase):
             team.requiem.skill_available = lambda *_a: True
 
         def ring_full(team):
+            requiem_ready(team)
             team.black.is_cycle_full = lambda: True
 
-        for prepare in (requiem_ready, ring_full):
+        def nearly_full(team):
+            requiem_ready(team)
+            team.nitsa.gap_points = axis.NEARLY_FULL
+
+        self.assertFalse(self._came_in(run_gap(requiem_ready, skill_in=9)))
+        self.assertTrue(self._came_in(run_gap(requiem_ready, skill_in=0)))
+        # User 2027-01-02: a ring entry never came back in time for A5; it waits for the heavy.
+        for prepare in (ring_full, nearly_full):
             with self.subTest(prepare=prepare.__name__):
-                self.assertFalse(self._came_in(run_gap(prepare, skill_in=9)))
-                self.assertTrue(self._came_in(run_gap(prepare, skill_in=0)))
+                self.assertTrue(self._came_in(run_gap(prepare, skill_in=9)))
+
+    def test_the_gap_after_the_heavy_is_hers_too(self):
+        def after_heavy(team):
+            team.black.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
+            team.black.witch_q2_goes_next = lambda: False
+
+        team = run_gap(after_heavy, skill_in=9)
+        first, nitsa, back, second = team.entries
+        self.assertEqual((first[0], second[0]), ("stint", "stint"))
+        self.assertIs(nitsa[0], team.nitsa)
+        self.assertIs(back[0], team.black)
+        # Blackbird's queued A3 goes on for a stand-in of 1.35s.
+        self.assertLessEqual(back[1] - nitsa[1], blackbird_coaxis.HEAVY_STAND_IN_LEAVES + 0.1)
+        self.assertFalse(team.black.heavy_gap_open)
+
+        def ring_full(team):
+            team.black.is_cycle_full = lambda: True
+
+        def q2_due(team):
+            team.black.witch_q2_goes_next = lambda: True
+
+        def witch_form_ends(team):
+            team.black.witch_field_time = lambda: 11.5
+
+        for change in (ring_full, q2_due, witch_form_ends):
+            with self.subTest(change=change.__name__):
+
+                def prepare(team, change=change):
+                    after_heavy(team)
+                    change(team)
+
+                self.assertFalse(self._came_in(run_gap(prepare)))
+
+    def test_both_gaps_of_a_round_then_the_planner(self):
+        def prepare(team):
+            team.black.witch_q2_goes_next = lambda: False
+            stints = []
+
+            def stint(char, _context):
+                stints.append(char.witch_axis_stage)
+                if len(stints) > 1:
+                    char.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
+                return True
+
+            blackbird_coaxis.perform_blackbird_axis.side_effect = stint
+            team.stints = stints
+
+        team = run_gap(prepare, skill_in=9)
+        self.assertEqual([entry[0] for entry in team.entries].count(team.nitsa), 2)
+        self.assertEqual(len(team.stints), 3)
 
     def test_other_teams_keep_their_axis(self):
         def zankou(team):
@@ -313,7 +370,7 @@ class TestUltimatesInTheGap(unittest.TestCase):
         black.is_dead, black.witch_axis_stage = False, stage
         support = make_buff(ult_ready=ult_ready, buff_pending=ult_ready)
         support.__class__ = template
-        support.should_switch_for_ready_skill = lambda: True
+        support.is_current_char = False
         support._support_setting_enabled = lambda _key: True
         support.task = SimpleNamespace(chars=[support, black])
         return support
@@ -329,6 +386,17 @@ class TestUltimatesInTheGap(unittest.TestCase):
                     haniel = self.support(BuffSupport, stage, ult_ready)
                     self.assertEqual(bool(haniel.resource_field_claims(False)), called)
                     self.assertEqual(haniel.skill_priority_ready(), called)
+
+    def test_haniel_comes_in_for_e_only_with_her_ultimate_beside_nitsa(self):
+        # User 2027-01-02: E alone is not worth her time on field.
+        for nitsa in (object(), None):
+            for ult_ready in (True, False):
+                with self.subTest(nitsa=bool(nitsa), ult_ready=ult_ready):
+                    haniel = self.support(BuffSupport, blackbird_coaxis.STAGE_FIRST, ult_ready)
+                    with mock.patch.object(axis, "gap_nitsa", return_value=nitsa):
+                        called = ult_ready or nitsa is None
+                        self.assertEqual(haniel.skill_priority_ready(), called)
+                        self.assertEqual(bool(haniel.resource_field_claims(False)), called)
 
     def test_sakiri_only_keeps_her_reserved_ultimate_back(self):
         sakiri = self.support(SakiriBuffSupport, blackbird_coaxis.STAGE_SECOND, True)

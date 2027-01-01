@@ -1644,6 +1644,38 @@ class TestBlackbirdOverlap(unittest.TestCase):
             _run_entry(blackbird)
         return team, casts
 
+    def test_beside_nitsa_the_new_witch_form_gets_its_own_stint_after_q1(self):
+        # Live 2027-01-02 00:09:18: the planner skipped the second overlap of one entry, her full
+        # ring took Requiem in while A4 was queued and A5 was lost.
+        from src.lw import nitsa_blackbird_axis
+
+        from src.combat.planner import ActionIntent
+
+        for nitsa, stints in ((object(), 2), (None, 1)):
+            with self.subTest(nitsa=bool(nitsa)):
+                ran, yielded = [], set()
+
+                def axis(char, _context, ran=ran):
+                    ran.append(char.witch_axis_stage)
+                    if len(ran) == 1:
+                        char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+                        char.witch_heavy_rounds += 1
+                    return True
+
+                def first_time(action, _context, yielded=yielded):  # as the planner does
+                    new = action.identity_key() not in yielded
+                    yielded.add(action.identity_key())
+                    return new
+
+                with (
+                    mock.patch.object(nitsa_blackbird_axis, "gap_nitsa", return_value=nitsa),
+                    mock.patch.object(nitsa_blackbird_axis, "perform_axis", side_effect=axis),
+                    mock.patch.object(ActionIntent, "is_allowed", first_time),
+                ):
+                    _team, casts = self.heavy_turn("never")
+                self.assertEqual(casts, ["Q2", "E", "Q1"])
+                self.assertEqual(len(ran), stints)
+
     def test_a_ready_sakiri_q_ends_her_turn_between_heavy_q2_e_and_q1(self):
         # User 2026-12-26; live 05:29:27: heavy -> Q2 -> E -> Q1 kept her on field for 12s.
         for after, expected in (
