@@ -806,7 +806,9 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         checkmate = self._checkmate()
         ultimate = False
         sakiri = self.team_sakiri()
-        buff_age = self._elapsed(sakiri.last_ultimate_time) if sakiri is not None else -1
+        buff_age = ""
+        if sakiri is not None:
+            buff_age = f", sakiri's Q {self._elapsed(sakiri.last_ultimate_time):.1f}s before hers"
         if spend_ultimate and self.ultimate_available():
             ultimate = bool(self.click_ultimate())
         self._heart_kept = not ultimate and (checkmate or self._heart_kept)
@@ -814,8 +816,8 @@ class NitsaMainDps(LWCombatTestPolicyMixin, Nitsa):
         skill = nitsa_quick_skill(self)
         self.logger.info(
             f"nitsa burst: {flames} layers after {entered:.1f}s, checkmate {checkmate}, "
-            f"ultimate {ultimate}, sakiri buff {buffed}, skill {skill}, "
-            f"sakiri's Q {buff_age:.1f}s before hers"
+            f"ultimate {ultimate}, sakiri buff {buffed}, skill {skill}"
+            f"{buff_age}"
         )
         return True
 
