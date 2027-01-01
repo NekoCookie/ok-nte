@@ -139,9 +139,28 @@ class TestIroiTeam(unittest.TestCase):
         team.daffodill.ultimate_breaks_boss = lambda: False
         team.daffodill.get_teammate_by_class = lambda _cls: (team.zankou, 0)
         team.ready.append(team.daffodill)
+        team.sakiri.last_perform, team.task.get_cd = 0.0, lambda *_: 9.0
         self.assertTrue(team.daffodill.lw_zankou_ultimate_claims())
         team.ready.append(team.zankou)
         self.assertEqual(team.daffodill.lw_zankou_ultimate_claims(), [])
+
+    def test_his_ultimate_goes_first_when_it_is_ready_on_arrival(self):
+        """Sakiri still waits for the switch after the planner chose (live 2027-01-02)."""
+
+        team = self.team
+        team.on_field(team.sakiri)
+        for left, entered_ago, flame, his_first in (
+            (0.7, 0.3, True, True),
+            (0.7, 5.0, True, False),  # she leaves at once: Daffodill fills the time
+            (1.6, 0.3, True, False),
+            (-2.0, 0.3, True, False),  # cooled long ago and still not lit: no energy
+            (0.7, 0.3, False, False),
+        ):
+            team.sakiri.last_perform = team.clock.now - entered_ago
+            team.zankou.lw_stored_flame = flame
+            team.task.get_cd = lambda _box, _index, left=left: left
+            with self.subTest(left=left, entered_ago=entered_ago, flame=flame):
+                self.assertEqual(team.daffodill._zankou_ultimate_next(), his_first)
 
     def test_iroi_keeps_her_skill_while_her_shots_fly(self):
         iroi, clock = self.team.iroi, self.team.clock

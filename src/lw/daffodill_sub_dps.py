@@ -102,7 +102,7 @@ class DaffodillSubDps(LWCombatTestPolicyMixin, Daffodill):
 
         team = iroi_team(self)
         if team is not None:
-            return bool(team.zankou.ultimate_available())
+            return team.ultimate_ready_on_arrival()
         blackbird = team_blackbird(self)
         return blackbird is not None and blackbird.zankou_ultimate_next()
 

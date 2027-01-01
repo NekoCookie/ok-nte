@@ -24,6 +24,9 @@ from src.combat.planner import FieldClaim
 if TYPE_CHECKING:
     from src.char.BaseChar import BaseChar
 
+SWITCH_TAKES = 0.3
+PORTRAIT_LIGHTS_UP = 0.3
+
 
 def _alive(char) -> bool:
     return not getattr(char, "is_dead", False)
@@ -55,6 +58,24 @@ class IroiTeam:
             and self.zankou.ultimate_available()
             and not (_alive(self.sakiri) and self.sakiri.ultimate_available())
         )
+
+    def ultimate_ready_on_arrival(self) -> bool:
+        """Ready by the time the switch happens, which is up to 1s after the planner chose.
+
+        Until 2027-01-02 Daffodill came first 12 times after Sakiri's second ultimate, and 10
+        times his was ready when she entered. Still cooling then, her Q fills that time.
+        """
+
+        zankou, task = self.zankou, self.zankou.task
+        if zankou.ultimate_available():
+            return True
+        current = task.get_current_char(raise_exception=False)
+        if not zankou.lw_stored_flame or current is None or current is zankou:
+            return False
+        switch_wait = 1.0 - task.time_elapsed_accounting_for_freeze(current.last_perform)
+        left = task.get_cd("ultimate", zankou.index)
+        # Long off cooldown and not lit: it lacks energy.
+        return -PORTRAIT_LIGHTS_UP <= left <= max(0.0, switch_wait) + SWITCH_TAKES
 
 
 def iroi_team(char) -> IroiTeam | None:
