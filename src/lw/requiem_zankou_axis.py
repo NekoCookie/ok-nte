@@ -1338,7 +1338,8 @@ def run_coaxis_heavy_until_sound_dodge(
     if held_at is None:
         held_at = char.now()
         mouse_down()
-    deadline = max(held_at, _charges_from(char), _counter_over_at(char)) + max(0.0, duration)
+    char.lw_heavy_from = max(held_at, _charges_from(char), _counter_over_at(char))
+    deadline = char.lw_heavy_from + max(0.0, duration)
     char._coaxis_heavy_held = True
     try:
         while (left := deadline - char.now()) > 0 or (still_waiting and still_waiting()):
@@ -1742,17 +1743,19 @@ def _real_skill_handoff_running(char: "BaseChar", partner: "BaseChar") -> bool:
 # held 1.47s, 0.7s past the tail, and still gave none). So it goes down when the tail is over.
 # No normals until then: one of them would come between the tail and the heavy.
 # Back within the tail it is the same (live 2027-01-01 18:55:28: pressed 0.14s before the
-# tail's last hit, no heavy; 0.15s after it 12 of 12). That hit comes about 1.9s after a stint.
+# tail's last hit, no heavy; 0.15s after it 12 of 12). That hit comes 2.76s after the heavy's
+# press (114 stints), and the fastest two heavies that both played whole were 2.8-2.9s apart.
 # Pressed 0.15-0.3s after the last hit he still recovers: the heavy came 0.2s late, and let go
 # after 0.55s as usual it lost its tail (19:06:37, 19:08:09; held 0.8s it did not).
-TAIL_COVER_UNTIL = 0.8  # a stint begun sooner than this only covers the tail
-TAIL_PLAYS_FOR = 2.1
-TAIL_RECOVERED_AT = 2.4
+# All from the moment the heavy charges:
+TAIL_COVER_UNTIL = 1.6  # a stint begun sooner than this only covers the tail
+TAIL_PLAYS_FOR = 2.85
+TAIL_RECOVERED_AT = 3.0
 TAIL_WAIT_POLL = 0.05
 
 
 def _tail_playing_for(char: "BaseChar", dodge_at: float) -> float | None:
-    """Seconds since his last whole stint while its tail still plays."""
+    """Seconds since the heavy of his last whole stint while its tail still plays."""
 
     played = getattr(char, "lw_axis_played", None)
     if played is None:
@@ -1789,7 +1792,7 @@ def perform_zankou_combat_axis(
     tail_for = _tail_playing_for(char, dodge_at)
     covers_tail = tail_for is not None and tail_for < TAIL_COVER_UNTIL
     if tail_for is not None and not covers_tail:
-        char.logger.info(f"zankou on field {tail_for:.2f}s into his tail; heavy after it")
+        char.logger.info(f"zankou on field {tail_for:.2f}s after his heavy; waits for its tail")
         tail_over = char.now() + TAIL_PLAYS_FOR - tail_for
         recovered_at = char.now() + TAIL_RECOVERED_AT - tail_for
         char.lw_charges_from = max(_charges_from(char), recovered_at)
@@ -1863,7 +1866,7 @@ def perform_zankou_combat_axis(
                 # His heavy becomes the counter then (battle reports 2026-12-26, 6 rounds).
                 char.logger.info(f"zankou parried {parried_ago:.2f}s ago; the heavy may be lost")
             if not covers_tail:
-                char.lw_axis_played = (char.now(), dodge_at)
+                char.lw_axis_played = (getattr(char, "lw_heavy_from", char.now()), dodge_at)
             _finish_zankou_axis(char, partner, reason="zankou coordinated axis complete")
             return True
 

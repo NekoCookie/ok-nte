@@ -1450,38 +1450,42 @@ class TestRequiemZankouAxis(unittest.TestCase):
         for earlier, later in zip(taps, taps[1:]):
             self.assertAlmostEqual(later - earlier, 0.1, delta=0.011)
 
-    def test_zankou_staying_on_field_begins_the_next_heavy_after_his_tail(self):
+    def test_zankou_begins_the_next_heavy_after_his_tail(self):
         # Live 2026-12-26 23:54:26: the second stint covers the tail of the first; the third began
         # its hold in that tail, and only normals came out.
         config_task = make_config_task(
-            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.8}
+            **{RequiemCombatConfigTask.CONF_COAXIS_ZANKOU_HOLD_DURATION: 0.55}
         )
         zankou = FakeCombatChar(config_task)
         zankou.clock = 100.0
 
-        def stint(gap=0.03):
-            zankou.clock += gap
+        def stint(at):
+            """Begun at this clock: when the button went down and came up."""
+            zankou.clock = at
             zankou.events.clear()
-            begun = zankou.clock
             with mock.patch("src.lw.requiem_zankou_axis._finish_zankou_axis"):
                 perform_zankou_combat_axis(zankou, SimpleNamespace(), FakeCombatChar(config_task))
-            first_tap = next(at for name, at, *_ in zankou.events if name == "tap")
-            return first_tap - begun
+            down = next(e[1] for e in zankou.events if e[0] == "hold_start")
+            return down, down + next(e[1] for e in zankou.events if e[0] == "hold")
 
-        usual = stint()
-        played_at = zankou.clock
-        self.assertAlmostEqual(stint(), usual, delta=0.02)  # covers the tail
-        zankou.clock = played_at + 1.2
-        self.assertAlmostEqual(stint(0.0) + 1.2, TAIL_RECOVERED_AT + usual, delta=0.05)
-        self.assertAlmostEqual(stint(), usual, delta=0.02)  # the tail of the third
+        def check(actual, down, up):
+            self.assertAlmostEqual(actual[0], down, delta=0.03)
+            self.assertAlmostEqual(actual[1], up, delta=0.03)
+
+        check(stint(100.0), 100.0, 100.55)
+        check(stint(100.8), 100.8, 101.35)  # covers the tail
+        over, recovered = 100.0 + TAIL_PLAYS_FOR, 100.0 + TAIL_RECOVERED_AT
+        check(stint(102.0), over, recovered + 0.55)
         # Live 2027-01-01 18:55:28: back from Iroi while it still played, the same happened. A
         # mate's dodge meanwhile does not end it.
-        played_at = zankou.clock
-        zankou.lw_axis_played = (played_at, 0.0)
-        zankou.lw_entry_started_at, zankou._last_dodge_time = played_at + 1.7, played_at + 0.5
-        self.assertAlmostEqual(stint(1.7) + 1.7, TAIL_RECOVERED_AT + usual, delta=0.05)
-        zankou.lw_entry_started_at = zankou.clock + 2.5
-        self.assertAlmostEqual(stint(2.5), usual, delta=0.02)
+        zankou.lw_entry_started_at, zankou._last_dodge_time = recovered + 2.0, recovered + 1.0
+        check(
+            stint(recovered + 2.0),
+            recovered + TAIL_PLAYS_FOR,
+            recovered + TAIL_RECOVERED_AT + 0.55,
+        )
+        zankou.lw_entry_started_at = 120.0  # long over
+        check(stint(120.0), 120.0, 120.55)
 
     def test_zankou_and_requiem_stints_play_out_without_combat_checks(self):
         # User 2026-10-19: a check never breaks an overlap stint.

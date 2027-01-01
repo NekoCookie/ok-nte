@@ -103,10 +103,10 @@ def zankou_on(task):
 
 
 class TestEarlyHeavySwitch(unittest.TestCase):
-    def switch(self, task, wanted=True, axis_ended=None, **kwargs):
+    def switch(self, task, wanted=True, heavy_ago=None, **kwargs):
         zankou = zankou_on(task)
-        if axis_ended is not None:
-            zankou.lw_axis_played = (task.clock.time - axis_ended, 0.0)
+        if heavy_ago is not None:
+            zankou.lw_axis_played = (task.clock.time - heavy_ago, 0.0)
             zankou.lw_entry_started_at = zankou.lw_axis_played[0] - 1.0
         blackbird = SimpleNamespace(
             ufn_name="blackbird", index=1, is_cycle_full=lambda: False, has_intro=False
@@ -134,10 +134,10 @@ class TestEarlyHeavySwitch(unittest.TestCase):
 
     def test_no_hold_in_the_tail_of_his_last_stint(self):
         # Live 2027-01-01 18:55:28: a hold begun in it gave normals, no heavy.
-        for axis_ended, names in ((1.0, []), (2.5, ["down"])):
-            with self.subTest(axis_ended=axis_ended):
+        for heavy_ago, names in ((1.9, []), (3.0, ["down"])):
+            with self.subTest(heavy_ago=heavy_ago):
                 task = FakeTask(lands_after=0.42)
-                self.switch(task, axis_ended=axis_ended)
+                self.switch(task, heavy_ago=heavy_ago)
                 self.assertEqual(task.names(), names)
 
     def test_slow_switch_rounds_do_not_push_the_hold_past_the_limit(self):
