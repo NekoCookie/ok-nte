@@ -31,7 +31,6 @@ SKILL_GIVES = 33  # E and the normal before it, once all of it has arrived
 SKILL_PRESS = 0.65
 SKILL_LEAVE = 0.75
 SKILL_REMEMBERED = 8.0  # her cooldown is not seen when she leaves with E still queued
-NORMALS_LEAVE = 1.3
 NORMALS_GIVE = 8  # what still arrives after she left
 SKILL_PRESS_LIMIT = 1.15  # E that fills her up is watched until its icon is dark
 FILL_LIMIT = 2.5  # after that E
@@ -179,7 +178,8 @@ def _fill_up(nitsa) -> bool:
     before = gauge.points if gauge is not None else -1
     nitsa.normal_attack()
     if not nitsa.skill_available():
-        how, gives, full = "normals", NORMALS_GIVE, _normals(nitsa, key + NORMALS_LEAVE)
+        leave = blackbird_coaxis.stand_in_until(nitsa) or nitsa.now()
+        how, gives, full = "normals", NORMALS_GIVE, _normals(nitsa, leave)
     elif before + SKILL_GIVES < FULL:
         how, gives, full = "E queued", SKILL_GIVES, False
         _queue_skill(nitsa, key)

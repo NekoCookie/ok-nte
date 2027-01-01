@@ -225,6 +225,10 @@ RESTARTED_FINISH_UNTIL = 13.1  # s of the form used on her return
 # Logs 2026-10-17/18, 144 Zankou stints: median 1.24s, 95% within 1.39s. Her own string sets
 # it, not how long he stays: he leaves sooner since 2027-01-01.
 A3_RETURN_WINDOW = 1.35  # a stand-in on field no longer leaves her queued A3 string going
+# While A5 waits, from the stand-in's switch key: 1.2-1.35s on field kept A5 47 times out of 53,
+# 1.5s and more 1 of 8. Nitsa's third and Requiem's fourth normal are queued by then. Requiem's
+# own time started once the switch showed: 1.63s on field, A5 lost (live 2027-01-01 20:33:35).
+STAND_IN_LEAVES = 1.3
 PLAIN_OVERLAP_NORMALS = 1.0
 # Her Witch-form normals, enhanced E and heavy have super armor for their whole length (the
 # game's HTSuperArmor montage notifies): 34 hits taken in 11 fights of 2026-12-31 broke none of
@@ -277,6 +281,19 @@ def a5_waits_for(char) -> bool:
         and not getattr(blackbird, "is_dead", False)
         and a5_stint_pending(blackbird)
     )
+
+
+def stand_in_until(char) -> float | None:
+    """When whoever stands in for her presses the key back, so that A5 still goes on.
+
+    None while no A5 waits. The time is hers and the same for everybody; what a stand-in does
+    until then is his own. One that ends sooner (Nitsa's queued E) leaves sooner.
+    """
+
+    key_at = getattr(char, "switch_in_key_at", None)
+    if not isinstance(key_at, float) or not a5_waits_for(char):
+        return None
+    return key_at + STAND_IN_LEAVES
 
 
 def dodge_block_reason(char) -> str | None:

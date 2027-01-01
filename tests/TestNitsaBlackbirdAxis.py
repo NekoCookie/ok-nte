@@ -162,7 +162,7 @@ class TestHerPart(unittest.TestCase):
 
     def test_without_e_she_leaves_with_the_third_normal_queued(self):
         team = run_gap(skill_in=9)
-        self.assertAlmostEqual(self._stay(team), axis.NORMALS_LEAVE, delta=0.12)
+        self.assertAlmostEqual(self._stay(team), blackbird_coaxis.STAND_IN_LEAVES, delta=0.12)
         self.assertEqual(team.game.pressed, [])
         self.assertTrue(team.entries[1][2])  # the switch click is her first normal
 
@@ -204,6 +204,23 @@ class TestHerPart(unittest.TestCase):
         team = run_gap(kept, points=100)
         self.assertEqual(team.nitsa.click_ultimate.call_count, 2)
         self.assertFalse(team.nitsa._heart_kept)
+
+
+class TestBlackbirdSetsTheTime(unittest.TestCase):
+    def test_every_stand_in_gets_the_same_time_from_her(self):
+        # User 2027-01-01: the gap is Blackbird's, so its end is not written once per teammate.
+        for stage, waits in (
+            (blackbird_coaxis.STAGE_SECOND, True),
+            (blackbird_coaxis.STAGE_FIRST, False),
+        ):
+            black = BlackbirdSubDps.__new__(BlackbirdSubDps)
+            black.is_dead, black.witch_axis_stage = False, stage
+            for name in ("nitsa", "requiem"):
+                with self.subTest(stage=stage, name=name):
+                    mate = SimpleNamespace(switch_in_key_at=100.0)
+                    mate.task = SimpleNamespace(chars=[mate, black])
+                    until = 100.0 + blackbird_coaxis.STAND_IN_LEAVES if waits else None
+                    self.assertEqual(blackbird_coaxis.stand_in_until(mate), until)
 
 
 class TestUltimatesInTheGap(unittest.TestCase):
