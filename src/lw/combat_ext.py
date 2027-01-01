@@ -61,14 +61,6 @@ def _blackbird_string_goes_on(switch_to) -> bool:
     return blackbird_coaxis.a5_stint_pending(switch_to) or blackbird_coaxis.a3_continues(switch_to)
 
 
-def _returns_to_blackbird_string(current_char, switch_to) -> bool:
-    """Back to her from Zankou's overlap."""
-
-    from src.lw.zankou_main_dps import ZankouMainDps
-
-    return isinstance(current_char, ZankouMainDps) and _blackbird_string_goes_on(switch_to)
-
-
 def _state_redraws_portrait(char) -> bool:
     """The character's current state (e.g. Blackbird's Witch form) redraws its portrait."""
 
@@ -1273,8 +1265,11 @@ class CombatExtMixin(
     def lw_switch_attack_interval(self, current_char, switch_to) -> float | None:
         """Attack interval while the switch key repeats, or None for no attack.
 
-        User rule: back from Zankou's overlap to a Blackbird whose A4 is queued, normals go
-        on every 0.1s through the switch; a pause there breaks her attack string.
+        User rule: back to a Blackbird whose A4 is queued, whoever stood in, normals go on
+        every 0.1s through the switch; a pause there breaks her attack string.
+
+        They also queue the stand-in's own last normal: Nitsa's third counts from 0.08s after
+        her second hit, about when she leaves. Without them it landed in 3 of 76 gaps.
 
         User rule: out of Blackbird's Q1 stint the game takes the switch only after a normal
         triggered A3, so normals go on every 0.1s with the switch key until the switch shows
@@ -1293,7 +1288,7 @@ class CombatExtMixin(
             if getattr(self, "_lw_switch_in_progress", False):
                 return None
             return self.A5_RETURN_ATTACK_INTERVAL
-        if _returns_to_blackbird_string(current_char, switch_to):
+        if _blackbird_string_goes_on(switch_to):
             return self.A5_RETURN_ATTACK_INTERVAL
         if not self.lw_switch_attack_allowed(switch_to):
             return None

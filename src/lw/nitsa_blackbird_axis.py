@@ -171,7 +171,7 @@ def _gap(blackbird, nitsa, context) -> bool:
     if _fill_up(nitsa):
         _burst_turn(blackbird, nitsa)
         return True
-    if not _switch_back(blackbird):
+    if not _switch_back(blackbird, attack=True):
         return done
     if blackbird.witch_field_time() > WITCH_LAST_RETURN:
         blackbird.logger.info(
@@ -235,10 +235,13 @@ def _switch(task, target, attack=False) -> bool:
     return True
 
 
-def _switch_back(blackbird) -> bool:
-    """Her entry flow does not run here, so the clock of the Witch form starts again by hand."""
+def _switch_back(blackbird, attack=False) -> bool:
+    """Her entry flow does not run here, so the clock of the Witch form starts again by hand.
 
-    if not _switch(blackbird.task, blackbird):
+    ``attack``: normals through the switch, for Nitsa's queued third and Blackbird's A5.
+    """
+
+    if not _switch(blackbird.task, blackbird, attack=attack):
         return False
     if blackbird.witch_axis_stage is not None and blackbird.witch_stint_start < 0:
         blackbird.witch_stint_start = blackbird._stamp()

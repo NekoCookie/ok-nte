@@ -98,6 +98,7 @@ class TestWhoTakesTheGap(unittest.TestCase):
         self.assertIs(nitsa[0], team.nitsa)
         self.assertIs(back[0], team.black)
         self.assertEqual(first, second)
+        self.assertTrue(back[2])  # normals through the switch queue her third (3 of 76 without)
         self.assertEqual(first, ("stint", blackbird_coaxis.STAGE_SECOND))
 
     def test_a_ready_requiem_goes_before_nitsas_normals(self):

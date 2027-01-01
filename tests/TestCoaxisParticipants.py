@@ -311,7 +311,8 @@ class TestCoaxisParticipants(unittest.TestCase):
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
         self.assertIsNone(combat_task.lw_switch_attack_interval(zankou, blackbird))
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_SECOND
-        self.assertIsNone(combat_task.lw_switch_attack_interval(requiem, blackbird))
+        # Whoever stood in (user 2027-01-02): it queues their own last normal as well.
+        self.assertEqual(combat_task.lw_switch_attack_interval(requiem, blackbird), 0.1)
         # Her A3 string from the heavy is still going: the same normals through the switch.
         blackbird.witch_axis_stage = blackbird_coaxis.STAGE_A3_QUEUED
         blackbird.a3_left_at = _Clock.now
