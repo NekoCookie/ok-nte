@@ -174,13 +174,12 @@ class CombatExtMixin(
 
     def _detect_current_char_once(self, frame=None, char_count=None):
         """Two slots with an on-field ring: the element icon by the level number decides, and
-        the dimmed slot number between slots of one element."""
+        the faded slot number in the whole team when that leaves more than one."""
 
         frame = self.frame if frame is None else frame
         detection = super()._detect_current_char_once(frame=frame, char_count=char_count)
-        slots = current_char_number.rival_slots(
-            detection.active_scores, normalize_char_count(char_count)
-        )
+        count = normalize_char_count(char_count)
+        slots = current_char_number.rival_slots(detection.active_scores, count)
         if frame is None or len(slots) < 2:
             return detection
         chars = getattr(self, "chars", None) or ()
@@ -188,8 +187,8 @@ class CombatExtMixin(
         if len(same_element) == 1:
             index = same_element[0]
         else:
-            index = current_char_number.dimmest_slot(
-                same_element or slots, lambda slot: self._lw_slot_number_brightness(frame, slot)
+            index = current_char_number.faded_slot(
+                range(count), lambda slot: self._lw_slot_number_contrast(frame, slot)
             )
         if index is None or (detection.accepted and index == detection.index):
             return detection
@@ -198,7 +197,7 @@ class CombatExtMixin(
                 f"on-field ring on slots {[slot + 1 for slot in slots]} "
                 f"{[round(float(detection.active_scores[slot]), 3) for slot in slots]}; "
                 f"slot {index + 1} is on field "
-                f"({f'{element} icon' if same_element else 'dimmed number'})"
+                f"({f'{element} icon' if len(same_element) == 1 else 'faded number'})"
             ),
             0.5,
             action_name="lw_current_char_second_ring",
@@ -211,7 +210,7 @@ class CombatExtMixin(
             scores=self._build_current_char_scores(index, score, accepted=True),
             accepted=True,
             strong=True,
-            reason="field_element" if len(same_element) == 1 else "dimmed_number",
+            reason="field_element" if len(same_element) == 1 else "faded_number",
         )
 
     def _lw_slots_of_field_element(self, frame, chars, slots):
@@ -275,7 +274,7 @@ class CombatExtMixin(
         self._lw_mark_current_char(found)
         return found
 
-    def _lw_slot_number_brightness(self, frame, index):
+    def _lw_slot_number_contrast(self, frame, index):
         box = self._get_char_text_box(index)
         # The number moves sideways between scenes (999: 21-33px right on 2560).
         side = round(self.width * self.LW_CHAR_TEXT_VARIANCE)
@@ -287,7 +286,7 @@ class CombatExtMixin(
             height_offset=2 * margin,
         ).crop_frame(frame)
         template = self.get_feature_by_name(f"char_{index + 1}_text").mat
-        return current_char_number.number_brightness(search, template)
+        return current_char_number.number_contrast(search, template)
 
     def lw_add_freeze_duration(self, start, duration=-1.0, freeze_time=0.1, cause=""):
         """Record LW diagnostic context without changing the RU freeze tuple contract."""

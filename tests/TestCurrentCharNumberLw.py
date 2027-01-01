@@ -9,13 +9,13 @@ from src.lw import current_char_number
 from src.tasks.trigger.AutoCombatTask import AutoCombatTask
 
 
-class TestDimmestSlot(unittest.TestCase):
+class TestFadedSlot(unittest.TestCase):
     def test_only_a_clear_gap_between_readable_numbers_decides(self):
         read = {0: 100.0, 1: 224.0, 2: 90.0, 3: None}.get
-        self.assertEqual(current_char_number.dimmest_slot([0, 1], read), 0)
-        self.assertIsNone(current_char_number.dimmest_slot([0, 2], read))  # too close
-        self.assertIsNone(current_char_number.dimmest_slot([0, 3], read))  # one unreadable
-        self.assertIsNone(current_char_number.dimmest_slot([0], read))
+        self.assertEqual(current_char_number.faded_slot([0, 1], read), 0)
+        self.assertIsNone(current_char_number.faded_slot([0, 2], read))  # too close
+        self.assertIsNone(current_char_number.faded_slot([0, 3], read))  # one unreadable
+        self.assertIsNone(current_char_number.faded_slot([0], read))
 
     def test_rival_slots_ignore_weak_scores_and_empty_slots(self):
         self.assertEqual(current_char_number.rival_slots([0.26, 0.09, 0.27, 0.3], 3), [0, 2])
@@ -64,6 +64,21 @@ class TestCurrentCharNumberLw(TaskTestCase):
                     checked += 1
         if not checked:
             self.skipTest("no screenshots")
+
+    def test_the_number_on_field_stands_out_least(self):
+        # Bright and dark backgrounds, covered numbers, 1920 and 2560 wide.
+        shots = sorted(Path("tests/images/current_char").glob("current_[0-3]*.png"))
+        if not shots:
+            self.skipTest("no screenshots")
+        for shot in shots:
+            with self.subTest(shot=shot.name):
+                self.set_image(str(shot))
+                self.task.in_team()
+                frame = self.task.frame
+                slot = current_char_number.faded_slot(
+                    range(4), lambda i, frame=frame: self.task._lw_slot_number_contrast(frame, i)
+                )
+                self.assertEqual(slot, int(shot.name.split("_")[1][0]))
 
     def _ext_index(self):
         names = [cls.__name__ for cls in type(self.task).__mro__]
