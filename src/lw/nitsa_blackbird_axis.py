@@ -14,6 +14,10 @@ only the queued A3 is lost then.
 The gap after the heavy, where her queued A3 plays out, is Nitsa's too (user 2027-01-02) unless the
 ring is full or Q2 is due. Live 2027-01-02: Blackbird went on 3 times out of 3.
 
+Full, she bursts as soon as Blackbird's heavy is done, before Q2 and the ring (user 2027-01-02).
+Live 00:25:57 she was full, and Q2, Requiem's ring turn and Q1 kept her out for 22s. Simulated 1.5s
+faster at 5 million health and 5s at 30 million.
+
 A Nitsa who fills up in the gap bursts at once, after E and Q of Haniel if her Q is ready (user
 2027-01-01); Blackbird's string starts over then.
 
@@ -39,6 +43,7 @@ SKILL_PRESS = 0.65
 SKILL_AGAIN = 0.2
 SKILL_REMEMBERED = 8.0  # her cooldown is not seen when she leaves with E still queued
 NORMALS_GIVE = 8  # what still arrives after she left
+A4_GAPS_LIMIT = 4  # strings that break one after the other before the planner has a look
 NEARLY_FULL = 92  # two normals more and she bursts: no gap goes to Requiem's E any more
 SKILL_PRESS_LIMIT = 1.15  # E that fills her up is watched until its icon is dark
 FILL_LIMIT = 2.5  # after that E
@@ -81,22 +86,78 @@ def gap_is_open(task) -> bool:
 
 
 def perform_axis(blackbird, context):
-    """Blackbird's next stint, with Nitsa in the gaps after it: one while A4 is queued and one
-    after the heavy, then the planner has its turn."""
+    """Blackbird's next stint, with Nitsa in the gaps after it: while A4 is queued and once
+    after the heavy, then the planner has its turn.
+
+    A broken string queues A4 again. Left to the planner, that gap went to Requiem's ring entry
+    and broke too (live 2027-01-02 00:45:17).
+    """
 
     done = blackbird_coaxis.perform_blackbird_axis(blackbird, context)
     nitsa = gap_nitsa(blackbird)
     if nitsa is None:
         return done
-    if done and _a4_gap_is_hers(blackbird, nitsa):
-        done = _gap(blackbird, nitsa, context)
+    done = _a4_gaps(blackbird, nitsa, context, done)
+    if done and _burst_is_due(blackbird, nitsa, context):
+        return _burst_after_heavy(blackbird, nitsa)
     if done and _heavy_gap_is_hers(blackbird, nitsa, context):
         blackbird.heavy_gap_open = True
         try:
             done = _gap(blackbird, nitsa, context)
         finally:
             blackbird.heavy_gap_open = False
+        done = _a4_gaps(blackbird, nitsa, context, done)
+        if done and _burst_is_due(blackbird, nitsa, context):
+            return _burst_after_heavy(blackbird, nitsa)
     return done
+
+
+def _a4_gaps(blackbird, nitsa, context, done) -> bool:
+    for _ in range(A4_GAPS_LIMIT):
+        if not done or not _a4_gap_is_hers(blackbird, nitsa):
+            break
+        done = _gap(blackbird, nitsa, context)
+    return done
+
+
+def _burst_is_due(blackbird, nitsa, context) -> bool:
+    """She left her last gap full and no A5 waits."""
+
+    return (
+        nitsa.gap_points >= FULL
+        and blackbird.is_current_char
+        and not blackbird_coaxis.a5_stint_pending(blackbird)
+        and not (context is not None and context.has_strict_route())
+    )
+
+
+def _burst_after_heavy(blackbird, nitsa) -> bool:
+    clear_coaxis_handoff(blackbird)
+    blackbird_coaxis.mark_stint_end(blackbird)
+    nitsa.logger.info("nitsa is full: burst right after blackbird's heavy")
+    if not _switch(blackbird.task, nitsa, attack=True):
+        return True
+    if _normals_until_full(nitsa):
+        _burst_turn(blackbird, nitsa)
+    else:  # what she hit off field was less than expected
+        gauge = nitsa._look()
+        nitsa.gap_points = gauge.points if gauge is not None else 0
+        _switch_back(blackbird)
+    return True
+
+
+def _burst_turn(blackbird, nitsa) -> None:
+    """Full and on field: her burst, then Blackbird again."""
+
+    nitsa.gap_points = 0
+    # The burst outlasts A5, so she waits for it no longer: until then every teammate's Q is
+    # reserved, and Nitsa's went out in 2 of 30 fights (2026-12-31 to 2027-01-01).
+    if blackbird.witch_axis_stage is not None:
+        blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+    if _buff_before_burst(nitsa):
+        _burst(nitsa)
+    if _switch_back(blackbird):
+        finish_axis_turn(blackbird, reason="nitsa burst in blackbird's gap")
 
 
 def _gap(blackbird, nitsa, context) -> bool:
@@ -108,16 +169,7 @@ def _gap(blackbird, nitsa, context) -> bool:
     if not _switch(blackbird.task, nitsa, attack=not _skill_ready(nitsa)):
         return done
     if _fill_up(nitsa):
-        nitsa.gap_points = 0
-        # The burst outlasts A5, so she waits for it no longer: until then every teammate's Q is
-        # reserved, and Nitsa's went out in 2 of 30 fights (2026-12-31 to 2027-01-01).
-        if blackbird.witch_axis_stage is not None:
-            blackbird.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
-        if _buff_before_burst(nitsa):
-            _burst(nitsa)
-        back = _switch_back(blackbird)
-        if back:
-            finish_axis_turn(blackbird, reason="nitsa burst in blackbird's gap")
+        _burst_turn(blackbird, nitsa)
         return True
     if not _switch_back(blackbird):
         return done
@@ -263,6 +315,10 @@ def _skill_until_full(nitsa, key: float) -> bool:
         return True
     if not _press_until_dark(nitsa, nitsa.press_skill, until=key + SKILL_PRESS_LIMIT):
         return False
+    return _normals_until_full(nitsa)
+
+
+def _normals_until_full(nitsa) -> bool:
     until = nitsa.now() + FILL_LIMIT
     while nitsa.now() < until:
         if _is_full(nitsa):
@@ -285,7 +341,10 @@ def _normals(nitsa) -> bool:
         if _is_full(nitsa):
             return True
         left = leave - nitsa.now()
-        nitsa.sleep(max(0.01, left if left < 1.6 * NORMAL_INTERVAL else NORMAL_INTERVAL))
+        again = nitsa.now() + (left if left < 1.6 * NORMAL_INTERVAL else NORMAL_INTERVAL)
+        nitsa.sleep(0.01)
+        while nitsa.now() < min(again, _leave_at(nitsa, 0.0)):  # A4 heard: out at once
+            nitsa.sleep(0.02)
     return False
 
 

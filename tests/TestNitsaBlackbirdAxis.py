@@ -46,6 +46,9 @@ def _gap(points=0.0, skill_in=0.0, dodge_at=()):
 
     def stint(char, _context):
         team.entries.append(("stint", char.witch_axis_stage))
+        played = any(entry[0] == "stint" for entry in team.entries[:-1])
+        if played and char.witch_axis_stage == blackbird_coaxis.STAGE_SECOND:
+            char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST  # A5 to the heavy is done
         return True
 
     advance, arriving = game.advance, []
@@ -166,6 +169,26 @@ class TestWhoTakesTheGap(unittest.TestCase):
         self.assertEqual([entry[0] for entry in team.entries].count(team.nitsa), 2)
         self.assertEqual(len(team.stints), 3)
 
+    def test_a_broken_string_gets_her_again_and_not_the_ring(self):
+        # Live 2027-01-02 00:45:17: Requiem's ring entry took the second A4 gap and broke it too.
+        for broken, came in ((1, 2), (9, axis.A4_GAPS_LIMIT)):
+            with self.subTest(broken=broken):
+
+                def prepare(team, broken=broken):
+                    team.black.is_cycle_full = lambda: True
+                    left = [broken]
+
+                    def stint(char, _context):
+                        left[0] -= 1
+                        if left[0] < -1:
+                            char.witch_axis_stage = blackbird_coaxis.STAGE_FIRST
+                        return True
+
+                    blackbird_coaxis.perform_blackbird_axis.side_effect = stint
+
+                team = run_gap(prepare, skill_in=9)
+                self.assertEqual([e[0] for e in team.entries].count(team.nitsa), came)
+
     def test_other_teams_keep_their_axis(self):
         def zankou(team):
             team.black.team_zankou = lambda: object()
@@ -267,6 +290,35 @@ class TestHerPart(unittest.TestCase):
                 self.assertEqual(team.entries[-1][0], team.black)
                 self.assertEqual(team.black.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
                 self.assertEqual(team.nitsa.gap_points, 0)
+
+    def test_full_she_bursts_right_after_the_heavy(self):
+        # Live 2027-01-02 00:25:57: full, and Q2, the ring and Q1 went first. She waited 22s.
+        def prepare(team, stage=blackbird_coaxis.STAGE_A3_QUEUED):
+            team.black.witch_axis_stage = stage
+            team.black.is_cycle_full = lambda: True
+            team.black.witch_q2_goes_next = lambda: True
+            team.black.witch_field_time = lambda: 14.0
+            team.nitsa.gap_points = axis.FULL
+
+        for stage in (blackbird_coaxis.STAGE_A3_QUEUED, blackbird_coaxis.STAGE_FIRST):
+            with self.subTest(stage=stage):
+                team = run_gap(lambda team, stage=stage: prepare(team, stage), points=100)
+                team.nitsa._burst.assert_called_once()
+                self.assertEqual(team.nitsa.gap_points, 0)
+                self.assertTrue(team.black.is_current_char)
+                self.assertEqual(team.black.witch_axis_stage, blackbird_coaxis.STAGE_FIRST)
+
+        def not_full(team):
+            prepare(team)
+            team.nitsa.gap_points = axis.FULL - 1
+
+        self.assertFalse(any(e[0] is team.nitsa for e in run_gap(not_full).entries))
+
+        # Less than expected arrived after she left: no burst, and Blackbird is back.
+        team = run_gap(prepare, points=60, skill_in=9)
+        team.nitsa._burst.assert_not_called()
+        self.assertAlmostEqual(team.nitsa.gap_points, team.game.points, delta=1)
+        self.assertTrue(team.black.is_current_char)
 
     def test_haniels_ready_ultimate_goes_before_the_burst(self):
         # User 2027-01-01; simulated about 4% faster.
